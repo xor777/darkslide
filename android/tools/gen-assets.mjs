@@ -142,9 +142,9 @@ console.log('model-fixture.json:', cases.length, 'cases');
 
 if (args.indexOf('--scene') >= 0) {
   const at = args.indexOf('--driver');
-  const driver = at >= 0 ? args[at + 1] : process.env.DARKSLIDE_DRIVE_JS;
+  const driver = at >= 0 ? args[at + 1] : process.env.DARKSLIDE_DRIVE_JS || path.join(here, 'drive.js');
   if (!driver || !fs.existsSync(driver)) {
-    throw new Error('--scene needs the DevTools driver: --driver /path/to/drive.js (or DARKSLIDE_DRIVE_JS)');
+    throw new Error('--scene needs the DevTools driver: tools/drive.js, or --driver /path/to/drive.js (or DARKSLIDE_DRIVE_JS)');
   }
   const named = args[args.indexOf('--scene') + 1];
   const ids = named && named.indexOf('--') !== 0 ? named.split(',') : ['night', 'golden', 'target'];

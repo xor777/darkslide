@@ -3,7 +3,7 @@ set -euo pipefail
 SDK="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 ADB_BIN="$SDK/platform-tools/adb"
 EMULATOR_BIN="$SDK/emulator/emulator"
-AVD=proyavka_api35
+AVD="${EMU_AVD:-proyavka_api35}"   # the AVD of this project (it keeps the working title); EMU_AVD names another one
 PORT="${EMU_PORT:-5580}"
 SERIAL="emulator-$PORT"
 APP=app.darkslide
