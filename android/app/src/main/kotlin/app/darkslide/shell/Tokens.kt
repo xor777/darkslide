@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.em
@@ -82,9 +83,13 @@ class Role(val family: FontFamily, val weight: Int, val size: Float, val line: F
     private fun of(k: Float) = cache.getOrPut(k) { at(k) }
     /** Reads the text scale: call it in composition. */
     fun free(): TextStyle = of(Page.layout.ts)
+    /** The same for a text of a few lines: they come out about even, without a last line of one short word. */
+    fun even(): TextStyle = free().copy(lineBreak = EVEN)
     fun bound(): TextStyle = of(minOf(Page.layout.ts, 1.15f))
     fun fixed(): TextStyle = of(1f)
 }
+
+private val EVEN = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
 
 /** The type roles of spec 2.1 and the slots of app.css that set their own line height or tracking. */
 object Type {

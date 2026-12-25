@@ -71,7 +71,7 @@
   // «Все плёнки»
   // ---------------------------------------------------------------------------
 
-  var cs = null;               // { root, own, grid, who, motif, btnStrip, btnAbout, close }
+  var cs = null;               // { root, own, grid, who, btnStrip, btnAbout, close }
   var undo = null;             // { token, name, timer }: «Своя N удалена · Вернуть» in the footer
   var fromFilms = false;       // the label card was opened from the contact sheet (phone)
 
@@ -143,14 +143,12 @@
     var st = UI.state, applied = st.applied(), own = applied.indexOf('own:') === 0;
     if (undo) {
       cs.who.textContent = UI.t('own.deleted', { name: undo.name });
-      cs.motif.hidden = true;
       cs.btnStrip.textContent = UI.t('act.undo');
       cs.btnStrip.classList.add('is-on');
       cs.btnAbout.hidden = true;
       return;
     }
-    cs.who.textContent = own ? UI.lenta.name(applied) : '~ ' + UI.lenta.name(applied);
-    cs.motif.hidden = false;
+    cs.who.textContent = UI.lenta.name(applied);
     cs.btnStrip.textContent = stripWord();
     cs.btnStrip.classList.toggle('is-on', st.onStrip());
     cs.btnAbout.hidden = false;
@@ -190,7 +188,6 @@
     var f = body.appendChild(el('div', 'cs-foot'));
     var who = f.appendChild(el('div', 'cs-who'));
     cs.who = who.appendChild(el('span', 'cs-name t-name t-bound'));
-    cs.motif = who.appendChild(el('span', 'cs-motif t-label t-bound', UI.t('films.motif')));
     cs.btnStrip = f.appendChild(button('cs-btn t-name t-bound'));
     cs.btnStrip.id = 'btn-strip';
     cs.btnAbout = f.appendChild(button('cs-btn t-name t-bound'));
@@ -259,7 +256,6 @@
     var head = body.appendChild(el('div', 'lb-head'));
     lb.name = head.appendChild(el('div', 'lb-name t-title'));
     lb.facts = head.appendChild(el('div', 'lb-facts t-code'));
-    head.appendChild(el('div', 'lb-motif t-label', UI.t('label.motif')));
     lb.body = body.appendChild(el('div', 'lb-body v-scroll'));
     var f = body.appendChild(el('div', 'lb-foot'));
     lb.btnStrip = f.appendChild(button('cs-btn t-name t-bound'));

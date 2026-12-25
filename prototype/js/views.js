@@ -28,7 +28,7 @@
   var noHost = false;        // saving is impossible in this host
   var fsRefused = false;     // a fullscreen request was refused: the row is gone for the session
   var bodies = {};           // name -> body element, once built
-  var card = null;           // 'how' | 'honest' while a text card is open inside «Ещё»
+  var card = false;          // the text «Жесты» is open inside «Ещё»
   var listTop = 0;           // where the list of «Ещё» stood when a card was opened over it
   var pasting = false;       // the paste field of «Рецепт» is open
   var speedTimer = 0;        // runs only while «Ещё» is on screen
@@ -196,7 +196,6 @@
     });
     body.appendChild(open);
     body.appendChild(el('p', 'vw-cap t-label', UI.t('frames.cap')));
-    body.appendChild(el('p', 'vw-cap t-label', UI.t('frames.one')));
   }
 
   // ---- «Рецепт» ----------------------------------------------------------------------------------
@@ -228,7 +227,7 @@
     var res = UI.state.paste(area.value);
     if (!res || !res.understood) { say(UI.t('paste.fail')); return; }
     var text = UI.t('paste.ok');
-    if (res.skipped > 0) text += ' ' + UI.t('paste.skipped', { n: res.skipped });
+    if (res.skipped > 0) text += ' · ' + UI.t('paste.skipped', { n: res.skipped });
     pasting = false;
     area.blur();
     if (phone()) { UI.sheets.close(); UI.edge.note(text); }
@@ -355,17 +354,6 @@
     var body = bodies.more, n = body && body.querySelector('.vw-speed-t');
     if (!n) return;
     n.textContent = speedText();
-    var slow = body.querySelector('.vw-slow'), tier = UI.perf.tier;
-    if (slow) {
-      var on = tier < 2;
-      if (on) {
-        // the pixel ratio the photo is drawn at during a drag, and the one it has at rest (js/stage.js onDrag)
-        var rest = Math.min(root.devicePixelRatio || 1, 2), low = Math.max(0.5, rest * tier / 2);
-        var dec = function (v) { return v % 1 === 0 ? 0 : (v * 10 % 1 === 0 ? 1 : 2); };
-        slow.textContent = UI.t('more.slow', { r: UI.fmt.number(low, dec(low)), n: UI.fmt.number(rest, dec(rest)) });
-      }
-      if (slow.hidden === on) { slow.hidden = !on; resized(); }
-    }
   }
 
   function drawCheck() {
@@ -401,17 +389,17 @@
   }
 
   function drawCard(body) {
-    var back = button('vw-row vw-back t-word', function () { card = null; drawMore(); resized(); body.scrollTop = listTop; });
+    var back = button('vw-row vw-back t-word', function () { card = false; drawMore(); resized(); body.scrollTop = listTop; });
     var ic = el('span', 'vw-back-i');
     ic.innerHTML = UI.icon('back');
     back.appendChild(ic);
     back.appendChild(el('span', 'vw-row-l', UI.t('more.back')));
     body.appendChild(back);
     var box = el('div', 'vw-card');
-    if (card === 'how') box.appendChild(mark());
-    box.appendChild(el('h2', 'vw-card-t t-title', UI.t(card === 'how' ? 'more.how' : 'more.honest')));
-    UI.paras(card === 'how' ? 'how.text' : 'honest.text').forEach(function (p) {
-      box.appendChild(el('p', 't-body', p));
+    box.appendChild(mark());
+    box.appendChild(el('h2', 'vw-card-t t-title', UI.t('more.how')));
+    UI.paras('how.text').forEach(function (p) {
+      box.appendChild(el('p', 't-body', p));               // an empty line stands between two groups
     });
     body.appendChild(box);
   }
@@ -450,7 +438,6 @@
         return { text: UI.t('more.type.' + t), on: type === t, mono: true,
                  tap: function () { S.setting('exportType', t); drawMore(); } };
       }), 'is-main'));
-      body.appendChild(el('p', 'vw-cap t-label', UI.t('more.grain')));
     }
 
     body.appendChild(el('div', 'vw-rule'));
@@ -476,9 +463,6 @@
     var speed = el('div', 'vw-row vw-speed t-word');
     speed.appendChild(el('span', 'vw-row-l vw-speed-t', ''));
     body.appendChild(speed);
-    var slow = el('p', 'vw-cap vw-slow t-label');
-    slow.hidden = true;
-    body.appendChild(slow);
 
     var any = S.anyModified();
     var all = row(UI.t('more.resetAll'), null, function () {
@@ -506,15 +490,13 @@
       if (chk) body.appendChild(el('p', 'vw-cap vw-check t-label'));
     }
 
-    function openCard(name) {
+    body.appendChild(row(UI.t('more.how'), null, function () {
       listTop = body.scrollTop;
-      card = name;
+      card = true;
       drawMore();
       body.scrollTop = 0;
       resized();
-    }
-    body.appendChild(row(UI.t('more.how'), null, function () { openCard('how'); }));
-    body.appendChild(row(UI.t('more.honest'), null, function () { openCard('honest'); }));
+    }));
 
     // the platform's own controls: each brings its 48 px box and hides itself when not offered, so the
     // row has no height of its own and leaves no gap outside the host
@@ -565,7 +547,7 @@
         body.scrollTop = 0;
       },
       onClose: function () {
-        if (name === 'more') { root.clearInterval(speedTimer); speedTimer = 0; card = null; }
+        if (name === 'more') { root.clearInterval(speedTimer); speedTimer = 0; card = false; }
         if (name === 'recipe') {
           pasting = false;
           try { root.getSelection().removeAllRanges(); } catch (e) { /* no selection */ }

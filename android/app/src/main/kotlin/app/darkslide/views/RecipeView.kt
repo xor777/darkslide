@@ -92,7 +92,7 @@ internal object RecipeView {
         if (r.understood == 0) { Edge.note(UI.t("paste.fail")); return }
         pasting = false
         if (!Page.layout.wide) Sheets.close()
-        Edge.note(UI.t("paste.ok") + if (r.skipped > 0) " " + UI.t("paste.skipped", "n" to r.skipped) else "")
+        Edge.note(UI.t("paste.ok") + if (r.skipped > 0) " · " + UI.t("paste.skipped", "n" to r.skipped) else "")
     }
 
     @Composable

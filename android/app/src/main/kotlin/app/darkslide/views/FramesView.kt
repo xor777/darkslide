@@ -175,8 +175,7 @@ internal object FramesView {
         val tight = own != null && !Page.layout.wide && Page.layout.ts == 1.15f
         Scroller(place, if (tight) 0f else 8f) {
             Line(UI.t("frames.open"), main = true) { Views.clearWay(); Io.pick() }
-            Caption(UI.t("frames.cap"), 0f)
-            Caption(UI.t("frames.one"), 4f)
+            Caption(UI.t("frames.cap"), 4f)
             if (own != null) FrameRow("own", UI.t("frames.own"), UI.t("frames.size", "w" to own.width, "h" to own.height), own, now == "own", tight)
             for (s in FilmLab.scenes.orEmpty()) FrameRow(s.id, s.name, s.hint, size(s.id), now == s.id, tight)
         }

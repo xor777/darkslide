@@ -67,7 +67,7 @@ object Grade {
         return clamp(jsRound(200 * log2(gr / 1.65)), -100.0, 100.0) + 0.0
     }
 
-    /** Seats of the tape as stored values; the two ends read «~0» and «~3½». */
+    /** Seats of the tape as stored values; the two ends read «0» and «3½». */
     val seats: List<Seat> = listOf(
         -100.0 to 0.0, -80.0 to 0.5, -47.0 to 1.0, -23.0 to 1.5, 0.0 to 2.0, 29.0 to 2.5, 56.0 to 3.0, 100.0 to 3.5,
     ).map { (v, h) -> Seat(v, h, Fmt.half(h), v == -100.0 || v == 100.0) }

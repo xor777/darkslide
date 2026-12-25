@@ -16,7 +16,7 @@ data class FormulaPart(val id: String, val lead: String, val text: String, val t
 
 data class Formula(val text: String, val parts: List<FormulaPart>)
 
-/** The edge formula in path order, modified controls only: «~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35». */
+/** The edge formula in path order, modified controls only: «CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35». */
 fun UI.formula(frame: Frame): Formula {
     val film = filmRec(frame.film) ?: return Formula("", emptyList())
     val parts = ArrayList<FormulaPart>()
@@ -26,7 +26,7 @@ fun UI.formula(frame: Frame): Formula {
     fun code(id: String) = Fmt.code(id, frameGet(frame, id), film).replace('\u00A0', ' ').replace('\u202F', ' ')
     fun item(id: String) = add(id, " \u00B7 ", code(id))
 
-    add("film", "~ ", film.code)                                     // «~» says «по мотивам»
+    add("film", "", film.code)
     val light = listOf("exposure", "temp", "tint").filter(::mod)     // the frame's own values, in parentheses
     light.forEachIndexed { i, id -> add(id, if (i == 0) " (" else " \u00B7 ", code(id), if (i == light.size - 1) ")" else "") }
     listOf("strength", "push", "chroma").forEach { if (mod(it)) item(it) }
@@ -58,7 +58,7 @@ object Recipe {
     /** The recipe as plain text, lines separated by '\n'. */
     fun text(frame: Frame): String {
         val film = filmRec(frame.film) ?: return ""
-        val lines = arrayListOf(UI.t("recipe.head"), keyOf("film", film) + ": ~ " + film.name)
+        val lines = arrayListOf(UI.t("recipe.head"), keyOf("film", film) + ": " + film.name)
         (listOf("strength", "push", "chroma", "paper", "density", "grade", "lamp") + TEXTURE).filter { available(it, film) }
             .mapTo(lines) { keyOf(it, film) + ": " + Fmt.cell(it, UI.frameGet(frame, it), film) }
         return lines.joinToString("\n")
@@ -140,10 +140,11 @@ object Recipe {
         val patch = LinkedHashMap<String, Any>()
         var understood = 0
         var skipped = 0
-        val ignore = listOf(norm(UI.t("recipe.head")), norm("Проявка · рецепт"), norm(UI.t("recipe.frame")), norm(UI.t("recipe.frame.old")))
+        // by letters alone: «Свет — в рецепт не входит» of an older recipe is the caption of today without its dash
+        val ignore = listOf("recipe.head", "recipe.head.old", "recipe.frame", "recipe.frame.old").map { bare(UI.t(it)) }
         for (line in (source ?: "").replace("\r\n", "\n").replace('\r', '\n').split('\n')) {
             val plain = norm(line)
-            if (plain.isEmpty() || plain in ignore) continue
+            if (plain.isEmpty() || bare(line) in ignore) continue
             val at = line.indexOf(':')
             var id = if (at < 0) null else keys[norm(line.substring(0, at))]
             if (id == null) { skipped++; continue }

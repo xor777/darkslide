@@ -25,7 +25,7 @@ class NativeDeckTest {
             assertTrue(id, hole.findAll(text).all { it.value in names })
             // the variables are sizes of four digits
             val length = hole.replace(text, "0000").length
-            assertTrue("$id: $length of ${was.first}", was.first == 0 || length <= was.first || id == "app.name")
+            assertTrue("$id: $length of ${was.first}", was.first == 0 || length <= was.first)
             assertFalse(id, Regex("(^|[ \\n])[ВКСОУИАвксоуиа] | —| %").containsMatchIn(text))
         }
         assertEquals("Шрифты и\u00A0лицензии", UI.t("more.licences"))

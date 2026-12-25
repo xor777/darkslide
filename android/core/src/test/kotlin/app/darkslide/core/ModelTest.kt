@@ -30,7 +30,7 @@ class ModelTest {
         val heard = ArrayList<ValueEvent>()
         val off = UI.on<ValueEvent> { heard.add(it) }
         State.load()
-        assertEquals("~ CINESTILL 800T (ЭКСП +0,30) \u203A 2383", UI.state.formula().text)
+        assertEquals("CINESTILL 800T (ЭКСП +0,30) \u203A 2383", UI.state.formula().text)
         State.set("grain", 40, true)
         State.commit()
         off()

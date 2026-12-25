@@ -185,8 +185,7 @@ object FilmViews {
         val own = entry.startsWith("own:")
         // cut at its end, as in the mockup, should it ever be too long
         Column(Modifier.weight(1f).clipToBounds(), Arrangement.Center) {
-            Txt(if (u != null) UI.t("own.deleted", "name" to u.name) else if (own) Lenta.name(entry) else "~ " + Lenta.name(entry), Type.name.bound(), T.ink)
-            if (u == null) Txt(UI.t("films.motif"), Type.label.bound(), T.ink3)
+            Txt(if (u != null) UI.t("own.deleted", "name" to u.name) else Lenta.name(entry), Type.name.bound(), T.ink)
         }
         if (u != null) {
             FootButton(UI.t("act.undo"), true, first) { restore(u); Edge.clear() }
@@ -250,7 +249,6 @@ object FilmViews {
             val group = "label.group." + film.group
             Txt(UI.t("label.facts", "iso" to film.iso, "group" to if (UI.has(group)) UI.t(group) else "").uppercase(),
                 Type.code.free(), T.ink2, Modifier.padding(top = 6.dp), wrap = true)
-            Txt(UI.t("label.motif"), Type.label.free(), T.ink3, Modifier.padding(top = 4.dp), wrap = true)
         }
         Spacer(Modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(T.line) })
         key(film.id) {

@@ -74,7 +74,7 @@ object Edge {
 
     /**
      * The hint 'hint.<id>' for 4 s, once ever, only while the formula shows and not within 8 s of another one. Call it
-     * right after the user's own action. ids: hold, fine, reset, face.grain, face.halation, peek, hide, cell, grain.
+     * right after the user's own action. ids: hold, fine, reset, face.grain, face.halation, peek, cell, turn, choose, drawer.
      */
     fun hint(id: String): Boolean {
         if (Page.hidden || Drawer.out) return false   // the line is out of sight or leaving: said there, a hint would be lost

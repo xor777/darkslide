@@ -125,7 +125,7 @@ var G0 = D('grain', cs);                 // CineStill's own grain
 var G = G0 + 4;                          // a grain set by hand: that of the frame in draft() below
 var H0 = D('halation', cs);              // its own halo
 var H1 = off('halation', cs, -20);       // a halo the user chose
-var OPEN = '~ CINESTILL 800T (ЭКСП +0,30) › 2383';      // the formula of the opening state
+var OPEN = 'CINESTILL 800T (ЭКСП +0,30) › 2383';      // the formula of the opening state
 // two values no film has as a default: where a check needs a value that stays touched on every film
 var FAR_GRAIN = 97, FAR_HALO = 3;
 
@@ -161,8 +161,8 @@ eq('«Плотность» +0,30', rd('density', 0.3, cs), '+0,30 плотнее
 eq('«Плотность» −0,30', rd('density', -0.3, cs), '−0,30 светлее');
 eq('«Контраст» +15', rd('grade', 15, cs), '+15 жёстче');
 eq('«Контраст» −15', rd('grade', -15, cs), '−15 мягче');
-eq('«Градация» ~2½ (b/w)', rd('grade', 29, trix), '~2½ нормальная');
-eq('«Градация» at its default reads ~2 нормальная', rd('grade', 0, trix), '~2 нормальная');
+eq('«Градация» 2½ (b/w)', rd('grade', 29, trix), '2½ нормальная');
+eq('«Градация» at its default reads 2 нормальная', rd('grade', 0, trix), '2 нормальная');
 eq('«Лампа» +0,30', rd('lamp', 0.3, velvia), '+0,30 ярче');
 eq('«Лампа» −0,30', rd('lamp', -0.3, velvia), '−0,30 тусклее');
 eq('«Зерно» 35', rd('grain', 35, cs, true), '35');
@@ -185,7 +185,7 @@ eq('the percent sign stands after U+202F', UI.fmt.read('strength', 80, cs).num, 
 group('Spec 3, cells');
 eq('«+0,30»', UI.fmt.cell('exposure', 0.3, cs), '+0,30');
 eq('«80 %»', plain(UI.fmt.cell('strength', 80, cs)), '80 %');
-eq('«~2½»', UI.fmt.cell('grade', 29, trix), '~2½');
+eq('«2½»', UI.fmt.cell('grade', 29, trix), '2½');
 eq('«35 мм»', plain(UI.fmt.cell('grainSize', 1, cs)), '35 мм');
 eq('«×1,40»', UI.fmt.cell('halationRadius', 1.4, cs), '×1,40');
 eq('the cell «Бумага» shows the short name', UI.fmt.cell('paper', 'portra_endura', cs), 'Endura');
@@ -210,7 +210,7 @@ eq('labels follow the film type', [UI.label('temp', cs), UI.label('temp', trix),
   ['Тепло', 'Фильтр', 'Контраст', 'Градация', 'Плотность', 'Лампа']);
 eq('scale ends as text', [UI.fmt.range('exposure', cs), UI.fmt.range('temp', cs), UI.fmt.range('grain', cs), UI.fmt.range('halationRadius', cs)],
   [{ min: '−3', max: '+3' }, { min: '−100', max: '+100' }, { min: '0', max: '100' }, { min: '×0,50', max: '×2,00' }]);
-eq('the limit note of spec 16.27', UI.t('limit', { v: UI.fmt.range('exposure', cs).max }), 'Предел шкалы: +3');
+eq('the limit note of spec 16.27', UI.t('limit', { v: UI.fmt.range('exposure', cs).max }), 'Предел: +3');
 eq('the keypad range', UI.t('kp.range', UI.fmt.range('exposure', cs)), 'от −3 до +3');
 
 // ---------------------------------------------------------------------------
@@ -241,8 +241,8 @@ group('«Градация»');
 eq('the gradient at grade 0 is 1,65: Harman 2', [UI.grade.gradient(0), UI.grade.harman(0)], [1.65, 2]);
 near('G = 1,65 · 2^(0,5 · g)', UI.grade.gradient(100), 1.65 * Math.SQRT2, 1e-9);
 eq('seats as stored values', UI.grade.seats.map(function (s) { return s.v + '=' + s.name; }), ['-100=0', '-80=½', '-47=1', '-23=1½', '0=2', '29=2½', '56=3', '100=3½']);
-eq('every seat reads as its own half grade', UI.grade.seats.map(function (s) { return UI.fmt.cell('grade', s.v, trix); }), ['~0', '~½', '~1', '~1½', '~2', '~2½', '~3', '~3½']);
-eq('the ends read ~0 and ~3½', [UI.fmt.cell('grade', -100, trix), UI.fmt.cell('grade', 100, trix)], ['~0', '~3½']);
+eq('every seat reads as its own half grade', UI.grade.seats.map(function (s) { return UI.fmt.cell('grade', s.v, trix); }), ['0', '½', '1', '1½', '2', '2½', '3', '3½']);
+eq('the ends read 0 and 3½', [UI.fmt.cell('grade', -100, trix), UI.fmt.cell('grade', 100, trix)], ['0', '3½']);
 eq('words: мягкая below 1½, нормальная 1½ to 3, жёсткая above 3',
   [-100, -80, -47, -23, 0, 29, 56, 100].map(function (v) { return UI.fmt.read('grade', v, trix).word; }),
   ['мягкая', 'мягкая', 'мягкая', 'нормальная', 'нормальная', 'нормальная', 'нормальная', 'жёсткая']);
@@ -431,26 +431,26 @@ ok('the catalogue lets the examples be shown: their numbers are not those films\
   var f = UI.frameNew('cs800t');
   UI.frameSet(f, 'exposure', 0.3); UI.frameSet(f, 'grain', 35);
   var first = UI.formula(f);
-  eq('exposure and grain', first.text, '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35');
-  eq('it has 47 characters', first.text.length, 47);
+  eq('exposure and grain', first.text, 'CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35');
+  eq('it has 45 characters', first.text.length, 45);
   UI.frameSet(f, 'bloom', 22);
-  eq('with «Свечение»', UI.formula(f).text, '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35 · СВЕЧЕНИЕ 22');
+  eq('with «Свечение»', UI.formula(f).text, 'CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35 · СВЕЧЕНИЕ 22');
   var t = UI.frameNew('trix400');
   UI.frameSet(t, 'temp', 20); UI.frameSet(t, 'push', 1); UI.frameSet(t, 'grade', 56); UI.frameSet(t, 'grain', 70);
-  eq('black-and-white', UI.formula(t).text, '~ TRI-X 400 (ФИЛЬТР +20) · ПУШ +1,00 › MULTIGRADE ~3 · ЗЕРНО 70');
+  eq('black-and-white', UI.formula(t).text, 'TRI-X 400 (ФИЛЬТР +20) · ПУШ +1,00 › MULTIGRADE 3 · ЗЕРНО 70');
   var v = UI.frameNew('velvia50');
   UI.frameSet(v, 'strength', 80); UI.frameSet(v, 'lamp', -0.3); UI.frameSet(v, 'vignette', 20);
-  eq('slide', UI.formula(v).text, '~ VELVIA 50 · СИЛА 80 · ЛАМПА −0,30 · ВИНЬЕТКА 20');
-  eq('nothing modified', UI.formula(UI.frameNew('portra400')).text, '~ PORTRA 400 › ENDURA');
+  eq('slide', UI.formula(v).text, 'VELVIA 50 · СИЛА 80 · ЛАМПА −0,30 · ВИНЬЕТКА 20');
+  eq('nothing modified', UI.formula(UI.frameNew('portra400')).text, 'PORTRA 400 › ENDURA');
   var all = UI.frameNew('cs800t');
   ['exposure', 'temp', 'tint'].forEach(function (id, i) { UI.frameSet(all, id, [0.3, 12, -5][i]); });
   UI.frameSet(all, 'strength', 80); UI.frameSet(all, 'push', 1); UI.frameSet(all, 'chroma', 10); UI.frameSet(all, 'paper', 'edge');
   UI.frameSet(all, 'density', 0.3); UI.frameSet(all, 'grade', 15); UI.frameSet(all, 'grain', 35); UI.frameSet(all, 'grainSize', 0.5);
   UI.frameSet(all, 'halation', 60); UI.frameSet(all, 'halationRadius', 1.2); UI.frameSet(all, 'bloom', 22); UI.frameSet(all, 'vignette', 20);
   eq('everything modified, in path order', UI.formula(all).text,
-    '~ CINESTILL 800T (ЭКСП +0,30 · ТЕПЛО +12 · ОТТЕНОК −5) · СИЛА 80 · ПУШ +1,00 · НАСЫЩЕННОСТЬ +10 › EDGE · ПЛОТНОСТЬ +0,30 · КОНТРАСТ +15 · ЗЕРНО 35 · ФОРМАТ 6×7 · ОРЕОЛ 60 · РАДИУС ×1,20 · СВЕЧЕНИЕ 22 · ВИНЬЕТКА 20');
+    'CINESTILL 800T (ЭКСП +0,30 · ТЕПЛО +12 · ОТТЕНОК −5) · СИЛА 80 · ПУШ +1,00 · НАСЫЩЕННОСТЬ +10 › EDGE · ПЛОТНОСТЬ +0,30 · КОНТРАСТ +15 · ЗЕРНО 35 · ФОРМАТ 6×7 · ОРЕОЛ 60 · РАДИУС ×1,20 · СВЕЧЕНИЕ 22 · ВИНЬЕТКА 20');
   var bw = UI.frameWithFilm(all, 'hp5');
-  eq('b/w leaves out «Оттенок» and «Насыщенность», the grade follows the paper', UI.formula(bw).text.indexOf('ОТТЕНОК') < 0 && UI.formula(bw).text.indexOf('НАСЫЩЕННОСТЬ') < 0 && UI.formula(bw).text.indexOf('› MULTIGRADE ~2½ · ПЛОТНОСТЬ +0,30') > 0, true);
+  eq('b/w leaves out «Оттенок» and «Насыщенность», the grade follows the paper', UI.formula(bw).text.indexOf('ОТТЕНОК') < 0 && UI.formula(bw).text.indexOf('НАСЫЩЕННОСТЬ') < 0 && UI.formula(bw).text.indexOf('› MULTIGRADE 2½ · ПЛОТНОСТЬ +0,30') > 0, true);
   eq('the parts join into the text', first.parts.map(function (p) { return p.lead + p.text + p.tail; }).join(''), first.text);
   eq('ids of the parts', first.parts.map(function (p) { return p.id; }), ['film', 'exposure', 'paper', 'grain']);
   ok('the line never holds a no-break space', !/[\u00A0\u202F]/.test(UI.formula(all).text) && !/[\u00A0\u202F]/.test(UI.formula(UI.frameWith(all, 'grainSize', D('grainSize', cs) === 1 ? 1.4 : 1)).text));
@@ -464,12 +464,12 @@ group('Recipe text, spec 10');
   var f = UI.frameNew('cs800t');
   UI.frameSet(f, 'exposure', 0.3); UI.frameSet(f, 'grain', 35); UI.frameSet(f, 'halation', 80); UI.frameSet(f, 'halationRadius', 1.4); UI.frameSet(f, 'bloom', 18);
   eq('the example of the specification', plain(UI.recipe.text(f)), [
-    'Darkslide · рецепт', 'плёнка: ~ CineStill 800T', 'сила: 100 %', 'пуш: 0', 'насыщенность: 0', 'бумага: Vision 2383',
+    'Darkslide · рецепт', 'плёнка: CineStill 800T', 'сила: 100 %', 'пуш: 0', 'насыщенность: 0', 'бумага: Vision 2383',
     'плотность: 0', 'контраст: 0', 'зерно: 35', 'формат: 35 мм', 'ореол: 80', 'радиус: ×1,40', 'свечение: 18', 'виньетка: 0'].join('\n'));
   var t = UI.frameNew('trix400');
   UI.frameSet(t, 'grade', 29);
   var bw = plain(UI.recipe.text(t)).split('\n');
-  ok('b/w has «градация: ~2½» for «контраст»', bw.indexOf('градация: ~2½') >= 0 && bw.join(' ').indexOf('контраст') < 0);
+  ok('b/w has «градация: 2½» for «контраст»', bw.indexOf('градация: 2½') >= 0 && bw.join(' ').indexOf('контраст') < 0);
   ok('b/w leaves out «насыщенность»', bw.join(' ').indexOf('насыщенность') < 0);
   eq('the lines of a b/w film with one paper: no «бумага» either, the film has no such control', bw.map(function (l) { return l.split(':')[0]; }),
     ['Darkslide · рецепт', 'плёнка', 'сила', 'пуш', 'плотность', 'градация', 'зерно', 'формат', 'ореол', 'радиус', 'свечение', 'виньетка']);
@@ -520,6 +520,7 @@ group('Recipe parsing');
   eq('an empty text', [UI.recipe.parse(''), UI.recipe.parse(null), UI.recipe.parse(undefined)], [{ patch: {}, understood: 0, skipped: 0 }, { patch: {}, understood: 0, skipped: 0 }, { patch: {}, understood: 0, skipped: 0 }]);
   eq('the header and the caption are not counted', UI.recipe.parse('Проявка · рецепт\nКадр — в рецепт не входит\nзерно: 40'), { patch: { grain: 40 }, understood: 1, skipped: 0 });
   eq('nor is the caption as it reads now', UI.recipe.parse('Проявка · рецепт\nСвет — в рецепт не входит\nзерно: 40'), { patch: { grain: 40 }, understood: 1, skipped: 0 });
+  eq('nor is the caption without its dash', UI.recipe.parse('Darkslide · рецепт\nСвет в рецепт не входит\nзерно: 40'), { patch: { grain: 40 }, understood: 1, skipped: 0 });
   eq('nor is the header the app writes now', UI.recipe.parse('Darkslide · рецепт\nСвет — в рецепт не входит\nзерно: 40'), { patch: { grain: 40 }, understood: 1, skipped: 0 });
   eq('the density of a negative is the lamp of a slide, turned over', UI.frameGet(UI.recipe.apply(UI.frameNew('velvia50'), UI.recipe.parse('плотность: +0,30').patch), 'lamp'), -0.3);
   var touchedBy = UI.recipe.apply(UI.frameNew('portra400'), UI.recipe.parse('зерно: ' + D('grain', portra) + '\nореол: ' + off('halation', portra, 28)).patch);
@@ -542,6 +543,8 @@ group('«В этом кадре», spec 5.4');
     'Ореол ' + gh + ' вместо ' + D('halation', gold) + '.', 'Свечение ' + gb + ' вместо ' + D('bloom', gold) + '.', 'Остальное — как у плёнки.']);
   eq('slide', UI.recipe.facts(UI.frameNew('velvia50')).map(plain), ['Без бумаги: слайд смотрят на просвет.', 'Остальное — как у плёнки.']);
   eq('black-and-white', plain(UI.recipe.facts(UI.frameNew('trix400'))[0]), 'Бумага — Multigrade, как обычно.');
+  UI.frameSet(g, 'push', 1);
+  eq('another control changed: the last sentence says so', UI.recipe.facts(g).map(plain).pop(), 'Остальные поправки — в рецепте.');
   eq('the facts line of the card', UI.t('label.facts', { iso: cs.iso, group: UI.t('label.group.' + cs.group) }), 'ISO 800 · КИНОНЕГАТИВ');
 })();
 
@@ -557,7 +560,7 @@ eq('everything else at its default', ['strength', 'temp', 'tint', 'push', 'chrom
 eq('the other flags are clear', [S.isTouched('grainSize'), S.isTouched('halation'), S.isTouched('halationRadius'), S.isTouched('bloom')], [false, false, false, false]);
 eq('«Свет» / «Экспозиция» selected', [S.frame.sel.place, S.frame.sel.control], ['light', 'exposure']);
 eq('the formula', S.formula().text, OPEN);
-eq('it has 36 characters', S.formula().text.length, 36);
+eq('it has 34 characters', S.formula().text.length, 34);
 eq('the frame has the shape of spec 8.1', S.frame, {
   film: 'cs800t', paperHand: null, ownId: null, strength: 100,
   light: { exposure: 0.3, temp: 0, tint: 0 },
@@ -673,13 +676,13 @@ tick(2000);
 S.applyFilm('velvia50');
 eq('slide: no paper, the hand-picked one waits', [S.paper(), S.frame.paperHand, S.get('paper'), S.isModified('paper')], [null, 'portra_endura', null, false]);
 eq('slide: the print value shows as «Лампа», turned over', [S.get('lamp'), plain(S.read('lamp').num + ' ' + S.read('lamp').word), S.isModified('lamp'), S.isModified('density'), S.isModified('grade')], [-0.3, '−0,30 тусклее', true, false, false]);
-eq('slide: the formula has no «›»', S.formula().text, '~ VELVIA 50 (ЭКСП +0,30 · ОТТЕНОК −5) · СИЛА 80 · ПУШ +0,50 · НАСЫЩЕННОСТЬ +10 · ЛАМПА −0,30 · ЗЕРНО 97 · ОРЕОЛ 3 · ВИНЬЕТКА 20');
+eq('slide: the formula has no «›»', S.formula().text, 'VELVIA 50 (ЭКСП +0,30 · ОТТЕНОК −5) · СИЛА 80 · ПУШ +0,50 · НАСЫЩЕННОСТЬ +10 · ЛАМПА −0,30 · ЗЕРНО 97 · ОРЕОЛ 3 · ВИНЬЕТКА 20');
 eq('slide: the fourth place', [S.places()[3].label, S.places()[3].controls], ['Проектор', ['lamp']]);
 S.applyFilm('trix400');
 eq('b/w: Multigrade, the hand-picked paper still waits', [S.paper().id, S.frame.paperHand, S.isModified('paper')], ['multigrade', 'portra_endura', false]);
-eq('b/w: the grade shows as «Градация», the density is back', [plain(S.read('grade').num + ' ' + S.read('grade').word), S.label('grade'), S.get('density'), S.label('temp')], ['~2½ нормальная', 'Градация', 0.3, 'Фильтр']);
+eq('b/w: the grade shows as «Градация», the density is back', [plain(S.read('grade').num + ' ' + S.read('grade').word), S.label('grade'), S.get('density'), S.label('temp')], ['2½ нормальная', 'Градация', 0.3, 'Фильтр']);
 eq('b/w: tint and chroma are not in force', [S.isModified('tint'), S.isModified('chroma'), UI.toEngine(S.frame).params.tint, UI.toEngine(S.frame).params.chroma, S.frame.light.tint, S.frame.recipe.chroma], [false, false, 0, 0, -5, 10]);
-eq('b/w: the formula', S.formula().text, '~ TRI-X 400 (ЭКСП +0,30) · СИЛА 80 · ПУШ +0,50 › MULTIGRADE ~2½ · ПЛОТНОСТЬ +0,30 · ЗЕРНО 97 · ОРЕОЛ 3 · ВИНЬЕТКА 20');
+eq('b/w: the formula', S.formula().text, 'TRI-X 400 (ЭКСП +0,30) · СИЛА 80 · ПУШ +0,50 › MULTIGRADE 2½ · ПЛОТНОСТЬ +0,30 · ЗЕРНО 97 · ОРЕОЛ 3 · ВИНЬЕТКА 20');
 S.applyFilm('portra400');
 eq('back on a negative: the hand-picked paper applies again; being this film\'s usual one it is not a modification (D5)', [S.paper().id, S.frame.paperHand, S.isModified('paper')], ['portra_endura', 'portra_endura', false]);
 eq('and tint and chroma are back', [S.get('tint'), S.get('chroma'), S.isModified('tint'), S.isModified('chroma')], [-5, 10, true, true]);
@@ -770,7 +773,7 @@ S.applyFilm('velvia50'); tick(2000); S.select('print'); S.set('lamp', 0.5); tick
 eq('undo across a film change', [UI.stepText(S.undo()), S.frame.sel.control, UI.stepText(S.undo()), S.film().id, S.frame.sel.place, S.frame.sel.control], ['Лампа 0 → +0,50', 'lamp', 'Плёнка Velvia 50', 'cs800t', 'film', 'film']);
 eq('labels of other steps', [UI.stepText({ label: { id: 'exposure', from: 0, to: 0.3 }, state: S.frame }), plain(UI.stepText({ label: { id: 'strength', from: 100, to: 80 }, state: S.frame })),
   UI.stepText({ label: { id: 'grade', from: 0, to: 29 }, state: UI.frameNew('trix400') }), UI.stepText({ label: { id: 'temp', from: 0, to: 20 }, state: UI.frameNew('trix400') })],
-  ['Экспозиция 0 → +0,30', 'Сила 100 % → 80 %', 'Градация ~2 → ~2½', 'Фильтр 0 → +20']);
+  ['Экспозиция 0 → +0,30', 'Сила 100 % → 80 %', 'Градация 2 → 2½', 'Фильтр 0 → +20']);
 
 group('Jump');
 draft();
@@ -892,7 +895,7 @@ eq('an own recipe without corrections stays applied through a full reset', [UI.s
   eq('a second reset of an untouched default does nothing', [S.redo() === step, S.reset('grain'), S.history().steps.length - n], [true, null, 1]);
 })();
 eq('a step label whose two values differ keeps its arrow', UI.stepLabel({ label: { id: 'grain', from: 31, to: 35 }, state: { film: 'cs800t' } }), [{ text: 'Зерно 31' }, { icon: 'arrow' }, { text: '35' }]);
-eq('two grades that read the same half grade: one reading', UI.stepText({ label: { id: 'grade', from: 50, to: 56 }, state: { film: 'trix400' } }), 'Градация ~3');
+eq('two grades that read the same half grade: one reading', UI.stepText({ label: { id: 'grade', from: 50, to: 56 }, state: { film: 'trix400' } }), 'Градация 3');
 
 // ---------------------------------------------------------------------------
 group('Pasted recipe');
@@ -909,7 +912,7 @@ fresh();
   eq('the recipe is the pasted one', [S.film().id, S.paper().id, S.get('push'), S.get('halation'), S.get('strength'), S.get('grain'), S.isTouched('grain'), S.isTouched('halation')], ['gold200', 'crystal', 1, FAR_HALO, 70, D('grain', gold), false, true]);
   eq('the light stays with the frame', S.get('exposure'), 0.3);
   eq('its events', types(), 'look commit history');
-  eq('the notes', [UI.t('paste.ok'), UI.t('paste.skipped', { n: r.skipped })], ['Рецепт применён.', 'Не разобрано строк: 1.']);
+  eq('the notes', [UI.t('paste.ok'), UI.t('paste.skipped', { n: r.skipped })], ['Рецепт применён', 'Не разобрано строк: 1']);
   eq('the same text again changes nothing', [S.paste(text).step, S.history().steps.length], [null, 2]);
   eq('nothing understood: nothing changes', [S.paste('привет'), S.history().steps.length], [{ understood: 0, skipped: 1, step: null }, 2]);
   var mine = S.saveOwn();
@@ -1307,7 +1310,7 @@ group('Hot snapshot, spec 8.1');
   S.openFrame('golden'); S.openFrame('own', { base: {}, width: 10, height: 10 }); S.set('push', 1);
   var withOwn = JSON.parse(JSON.stringify(S.dump()));
   eq('an own photo is not in the snapshot', [withOwn.lostOwn, withOwn.store.frame, Object.keys(withOwn.store.frames).sort(), Object.keys(withOwn.histories).sort()], [true, 'golden', ['golden', 'night'], ['golden', 'night']]);
-  eq('the page returns to the last demo frame and says so', [S.load(withOwn), S.frameId, S.ownPhoto(), plain(UI.t('hot.own'))], [{ from: 'hot', lostOwn: true, ui: { hidden: false, view: null } }, 'golden', null, 'Страница обновилась. Открой фото заново.']);
+  eq('the page returns to the last demo frame and says so', [S.load(withOwn), S.frameId, S.ownPhoto(), plain(UI.t('hot.own'))], [{ from: 'hot', lostOwn: true, ui: { hidden: false, view: null } }, 'golden', null, 'Страница обновилась. Открой фото заново']);
 
   // D7: the state of the lost own photo waits for the file to be opened again, until a step is written
   eq('the lost photo\'s state is kept through the reload', [S.dump().store.ownOpen, S.dump().store.ownLast.recipe.push, S.get('push')], [true, 1, 0]);
@@ -1336,7 +1339,7 @@ group('Copy deck, spec 11');
 var SPEC = {
   'app.name': 'Darkslide',
   'top.frame': 'Кадр', 'top.save': 'Сохранить', 'top.more': 'Ещё',
-  'plate.print': 'Печатаю…', 'plate.pack': 'Сжимаю…', 'plate.confirm': 'Подтверди…', 'plate.done': 'Готово',
+  'plate.print': 'Печать…', 'plate.pack': 'Сжатие…', 'plate.confirm': 'Подтверди…', 'plate.done': 'Готово',
   'win.was': 'Было', 'win.about': 'О плёнке', 'win.strength': 'Сила {n} %',
   'place.film': 'Плёнка', 'place.light': 'Свет', 'place.dev': 'Проявка', 'place.print': 'Печать', 'place.projector': 'Проектор', 'place.texture': 'Фактура',
   'ctl.film': 'Плёнка', 'ctl.strength': 'Сила', 'ctl.exposure': 'Экспозиция', 'ctl.temp': 'Тепло', 'ctl.filter': 'Фильтр', 'ctl.tint': 'Оттенок',
@@ -1349,22 +1352,20 @@ var SPEC = {
   'word.grade.plus': 'жёстче', 'word.grade.minus': 'мягче', 'word.lamp.plus': 'ярче', 'word.lamp.minus': 'тусклее',
   'word.film': 'как у плёнки', 'word.soft': 'мягкая', 'word.normal': 'нормальная', 'word.hard': 'жёсткая',
   'fmt.67': '6×7', 'fmt.645': '6×4,5', 'fmt.35': '35 мм', 'fmt.half': 'полукадр', 'fmt.110': '110',
-  'slide.note': 'Слайд не печатают — его смотрят на просвет.',
+  'slide.note': 'Слайд смотрят на просвет',
   'cell.proba': 'Проба', 'strip.all': 'Все',
   'kp.reset': 'Сброс', 'kp.cancel': 'Отмена', 'kp.done': 'Готово', 'kp.range': 'от {min} до {max}',
   'fine.tag': 'ТОНКО',
   'tag.was': 'БЫЛО', 'tag.without': 'БЕЗ: {NAME}', 'tag.proba': 'ПРОБА: {CODE}', 'tag.zoom': '{n} %',
-  'stage.restoring': 'Возвращаю картинку…', 'stage.opening': 'Открываю…', 'stage.drop': 'Отпусти — проявлю',
-  'stage.nogl': 'Этому браузеру не хватает WebGL 2. Открой макет в свежем Chrome.',
-  'hint.hold': 'Подержи кадр — увидишь, как было.',
-  'hint.fine': 'Тяни за число — в десять раз тоньше.',
-  'hint.reset': 'Коснись линейки дважды — число вернётся.',
-  'hint.face.grain': 'Коснись ещё раз — там формат плёнки.',
-  'hint.face.halation': 'Коснись ещё раз — там радиус ореола.',
-  'hint.peek': 'Подержи плёнку — примеришь, не меняя.',
-  'hint.hide': 'Коснись кадра — останется только он.',
-  'hint.cell': 'Подержи ручку — увидишь кадр без неё.',
-  'hint.grain': 'О зерне суди при 100 %: дважды по кадру.',
+  'stage.restoring': 'Восстановление…', 'stage.opening': 'Открытие…', 'stage.drop': 'Отпусти файл',
+  'stage.nogl': 'Нужен WebGL 2. Открой в свежем Chrome',
+  'hint.hold': 'Держать кадр — было',
+  'hint.fine': 'Тянуть за число — тоньше',
+  'hint.reset': 'Дважды по линейке — сброс',
+  'hint.face.grain': 'Ещё касание — формат',
+  'hint.face.halation': 'Ещё касание — радиус',
+  'hint.peek': 'Держать плёнку — примерка',
+  'hint.cell': 'Держать ручку — кадр без неё',
   'undo.undo': 'Отменено: {step}', 'undo.redo': 'Возвращено: {step}',
   'step.value': '{label} {from} → {to}', 'step.film': 'Плёнка {short}', 'step.paper': 'Бумага {short}', 'step.own': 'Своя {n}',
   'step.paste': 'Рецепт из текста', 'step.open': 'Кадр открыт',
@@ -1373,60 +1374,54 @@ var SPEC = {
   'act.undo': 'Вернуть', 'act.retry': 'Ещё раз', 'act.save': 'Сохранить',
   'strip.on': '{short} — на ленте', 'strip.off': '{short} убрана с ленты',
   'own.name': 'Своя {n}', 'own.saved': 'Сохранена: {name}', 'own.deleted': '{name} удалена',
-  'limit': 'Предел шкалы: {v}',
-  'copy.ok': 'Рецепт скопирован.', 'copy.fail': 'Не вышло. Текст выделен — скопируй его.',
-  'paste.ok': 'Рецепт применён.', 'paste.skipped': 'Не разобрано строк: {n}.', 'paste.fail': 'Не получилось разобрать рецепт.',
-  'save.ok': 'Сохранено: {w} × {h}, {type}', 'save.stopped': 'Печать остановлена.',
-  'save.declined': 'Сохранение отменено. Файл готов',
-  'save.rate': 'Слишком часто. Подожди немного',
-  'save.large': 'Файл слишком большой. Уменьши в «Ещё».',
-  'save.nohost': 'Здесь не сохранить. Открой в браузере.',
-  'save.nohost.more': 'Здесь файл не сохранить. Открой макет в браузере или на компьютере.',
-  'save.fail': 'Не вышло сохранить',
-  'open.type': 'Файл не открылся. Подойдут JPEG и PNG.',
-  'open.heavy': 'Файл больше 40 МБ — для макета много.',
-  'open.big': 'Кадр больше 64 Мп — для макета много.',
-  'hot.own': 'Страница обновилась. Открой фото заново.',
-  'src.lost': 'Фото потерялось. Открой его заново.', 'ctx.fail': 'Картинка не вернулась. Обнови страницу.',
-  'fs.fail': 'Здесь на весь экран не раскрыть.',
+  'limit': 'Предел: {v}',
+  'copy.ok': 'Скопировано', 'copy.fail': 'Не скопировалось. Текст выделен',
+  'paste.ok': 'Рецепт применён', 'paste.skipped': 'Не разобрано строк: {n}', 'paste.fail': 'Рецепт не разобран',
+  'save.ok': 'Сохранено: {w} × {h}, {type}', 'save.stopped': 'Остановлено',
+  'save.declined': 'Не сохранено. Файл готов',
+  'save.rate': 'Подожди немного',
+  'save.large': 'Файл слишком большой. Уменьши в «Ещё»',
+  'save.nohost': 'Здесь не сохранить. Открой в браузере',
+  'save.nohost.more': 'Здесь не сохранить. Открой в браузере',
+  'save.fail': 'Не сохранилось',
+  'open.type': 'Не открылось. Нужен JPEG или PNG',
+  'open.heavy': 'Не открылось. Файл больше 40 МБ',
+  'open.big': 'Не открылось. Кадр больше 64 Мп',
+  'hot.own': 'Страница обновилась. Открой фото заново',
+  'src.lost': 'Фото не найдено. Открой заново', 'ctx.fail': 'Сбой графики. Обнови страницу',
+  'fs.fail': 'На весь экран здесь нельзя',
   'frames.title': 'Кадр', 'frames.own': 'Своё фото', 'frames.open': 'Открыть фото',
-  'frames.cap': 'JPEG или PNG. Файл остаётся на устройстве.', 'frames.one': 'Своё фото одно: новое заменит прежнее.',
+  'frames.cap': 'JPEG · PNG',
   'films.title': 'Все плёнки', 'films.tab.neg': 'НЕГ', 'films.tab.cine': 'КИНО', 'films.tab.slide': 'СЛАЙД', 'films.tab.bw': 'Ч/Б',
-  'films.save': 'Сохранить как свою', 'films.motif': 'по мотивам', 'films.strip.add': 'На ленту', 'films.strip.on': 'На ленте',
+  'films.save': 'Сохранить как свою', 'films.strip.add': 'На ленту', 'films.strip.on': 'На ленте',
   'films.delete': 'Удалить', 'films.close': 'Закрыть',
-  'films.empty': 'Что получилось — сохрани и держи под рукой.',
+  'films.empty': 'Своих пока нет',
   'label.character': 'Характер', 'label.goodFor': 'Хороша для', 'label.careful': 'Осторожно', 'label.pair': 'Пара', 'label.grainNote': 'Зерно',
   'label.haloNote': 'Ореол', 'label.tryIt': 'Попробуй', 'label.honest': 'Честно', 'label.here': 'В этом кадре',
   'label.group.neg': 'НЕГАТИВ', 'label.group.cine': 'КИНОНЕГАТИВ', 'label.group.slide': 'СЛАЙД', 'label.group.bw': 'Ч/Б НЕГАТИВ',
-  'label.motif': 'по мотивам · подобрано на глаз, не по замерам',
   'label.fact.usual': 'Бумага — {short}, как обычно.', 'label.fact.hand': 'Бумага — {short}, выбрана тобой.',
   'label.fact.slide': 'Без бумаги: слайд смотрят на просвет.', 'label.fact.strength': 'Сила {n} %.',
   'label.fact.changed': '{name} {v} вместо {d}.', 'label.fact.rest': 'Остальное — как у плёнки.',
   'paper.portra_endura': 'мягкая, портретная', 'paper.edge': 'альбомная, лёгкая', 'paper.crystal': 'чистая, прохладная',
   'paper.endura_premier': 'плотная, звонкая', 'paper.v2383': 'кино, глубокая', 'paper.v2393': 'кино, жёсткая',
-  'recipe.title': 'Рецепт', 'recipe.head': 'Darkslide · рецепт', 'recipe.frame': 'Свет — в рецепт не входит', 'recipe.copy': 'Скопировать',
-  'recipe.paste': 'Вставить рецепт', 'recipe.apply': 'Применить', 'recipe.cancel': 'Отмена', 'recipe.placeholder': 'Вставь сюда текст рецепта',
+  'recipe.title': 'Рецепт', 'recipe.head': 'Darkslide · рецепт', 'recipe.frame': 'Свет в рецепт не входит', 'recipe.copy': 'Скопировать',
+  'recipe.paste': 'Вставить рецепт', 'recipe.apply': 'Применить', 'recipe.cancel': 'Отмена', 'recipe.placeholder': 'Текст рецепта',
   'more.recipe': 'Рецепт', 'more.history': 'История', 'more.resetPlace': 'Сбросить: {place}', 'more.size': 'Размер файла', 'more.type': 'Формат файла',
   'more.type.jpeg': 'JPEG', 'more.type.png': 'PNG', 'more.mock': 'Только в макете', 'more.ruler': 'Линейка', 'more.ruler.tape': 'едет лента',
-  'more.ruler.needle': 'едет стрелка', 'more.click': 'Щелчок на засечке', 'more.on': 'вкл', 'more.off': 'выкл', 'more.hist': 'Гистограмма',
-  'more.fs': 'На весь экран', 'more.fs.exit': 'Выйти из полного экрана', 'more.speed': 'Скорость: {a} мс кадр · {b} мс миниатюра',
+  'more.ruler.needle': 'едет стрелка', 'more.click': 'Щелчок', 'more.on': 'вкл', 'more.off': 'выкл', 'more.hist': 'Гистограмма',
+  'more.fs': 'На весь экран', 'more.fs.exit': 'Выйти из полного экрана', 'more.speed': 'Кадр {a} мс · миниатюра {b} мс',
   'more.resetAll': 'Сбросить поправки', 'more.font': 'Шрифт', 'more.font.100': '100 %', 'more.font.115': '115 %', 'more.font.130': '130 %',
-  'more.check': 'Проверка', 'more.how': 'Как это устроено', 'more.honest': 'Честно о плёнках',
-  'more.grain': 'В уменьшенном файле зерно считается под его размер.',
-  'more.slow': 'Пока линейка движется, кадр грубее: ×{r} вместо ×{n}. Так плавнее.',
+  'more.check': 'Проверка', 'more.how': 'Жесты',
   'check.line': 'Сорвано жестов: {a} · Отменено за 3 с: {b} · Сохранений вслед за касанием: {c}',
   'keys.line': 'значение · ручка · пробел — было',
-  'how.text': 'Кадр проходит путь отпечатка: плёнка, свет, проявка, печать, фактура. Всё считается на этом устройстве; фото никуда не уходит.\n' +
-    'Четыре жеста на всё. Коснись — выберешь. Тяни линейку — изменишь, тяни за число — в десять раз тоньше. Подержи кадр — увидишь, как было; подержи ручку или место — увидишь кадр без них. Коснись линейки дважды — число вернётся.\n' +
-    'Поправки, лента и свои рецепты сохраняются сами. Своё фото и история шагов живут, пока открыта страница. Исходник остаётся нетронутым.\n' +
-    'О зерне суди при 100 %: коснись кадра дважды.\n' +
-    'В макете нет кадрирования, масок, RAW и рамок. Файл сохраняется без данных съёмки (EXIF).',
-  'honest.text': 'Плёнки и бумаги здесь — «по мотивам». Характер собран по паспортам производителей и открытым описаниям и подобран на глаз: это не замеры и не профили настоящих эмульсий. Поэтому перед названием плёнки стоит «~».\n' +
-    'Градация чёрно-белой бумаги показана приблизительно — поэтому перед числом стоит «~».\n' +
-    'Миниатюры считаются без зерна и в полную силу.\n' +
-    'На очень плотных экранах 100 % чуть мягче настоящего: ради скорости макет рисует не во всю плотность экрана.\n' +
-    'Три пробных кадра нарисованы, а не сняты: на своём фото плёнка видна вернее.\n' +
-    'Названия плёнок и бумаг принадлежат их владельцам.'
+  'how.text': 'Кадр: касание — полный вид, держать — было, дважды — 100 %.\n' +
+    'Линейка: тянуть за число — тоньше, дважды — сброс.\n' +
+    'Плёнка: второе касание — сила, держать — примерка.\n' +
+    'Ручка, раздел: держать — кадр без их правок.\n' +
+    '\n' +
+    'Работает без сети. Исходник не меняется.\n' +
+    'Плёнки и бумаги — по мотивам.\n' +
+    'Макет: без кадрирования, масок, RAW и EXIF.'
 };
 
 (function () {
@@ -1437,14 +1432,14 @@ var SPEC = {
   eq('substitution', [UI.t('own.saved', { name: 'Своя 3' }), UI.t('strip.off', { short: 'Gold 200' }).replace(/\u00A0/g, ' '), plain(UI.t('win.strength', { n: 100 })), plain(UI.t('save.ok', { w: 1200, h: 1600, type: 'JPEG' })), UI.t('step.own', { n: 3 })],
     ['Сохранена: Своя 3', 'Gold 200 убрана с ленты', 'Сила 100 %', 'Сохранено: 1200 × 1600, JPEG', 'Своя 3']);
   eq('a missing variable stays visible', UI.t('own.saved', {}), 'Сохранена: {name}');
-  eq('zero is a value', UI.t('paste.skipped', { n: 0 }), 'Не разобрано строк: 0.');
+  eq('zero is a value', UI.t('paste.skipped', { n: 0 }), 'Не разобрано строк: 0');
   var warnings = [], realWarn = console.warn;
   console.warn = function () { warnings.push(arguments[0]); };
   var a = UI.t('no.such.id'), b = UI.t('no.such.id'), c = UI.icon('no-such-icon') + UI.icon('no-such-icon');
   console.warn = realWarn;
   eq('an unknown id returns the id and warns once', [a, b, c, warnings.length], ['no.such.id', 'no.such.id', '', 2]);
   eq('has()', [UI.has('app.name'), UI.has('no.such.id'), UI.has('paper.multigrade')], [true, false, false]);
-  eq('long texts split into paragraphs', [UI.paras('how.text').length, UI.paras('honest.text').length, plain(UI.paras('how.text')[4])], [5, 6, 'В макете нет кадрирования, масок, RAW и рамок. Файл сохраняется без данных съёмки (EXIF).']);
+  eq('long texts split into paragraphs', [UI.paras('how.text').length, UI.paras('how.text')[4], plain(UI.paras('how.text')[7])], [8, '', 'Макет: без кадрирования, масок, RAW и EXIF.']);
   eq('the pieces of the keys line make the line', plain(UI.t('keys.value') + ' · ' + UI.t('keys.control') + ' · ' + UI.t('keys.was')), plain(UI.t('keys.line')));
   eq('the recipe header is the name of the app', UI.t('recipe.head').indexOf(UI.t('app.name')), 0);
 })();
@@ -1473,7 +1468,7 @@ group('Copy deck, Max');
     'step.value': { label: 'Насыщенность', from: '−100', to: '+100' }, 'step.film': { short: longestFilm }, 'step.paper': { short: longestPaper }, 'step.own': { n: 99 },
     'strip.on': { short: longestFilm }, 'strip.off': { short: longestFilm }, 'own.name': { n: 99 }, 'own.saved': { name: 'Своя 99' }, 'own.deleted': { name: 'Своя 99' },
     'limit': { v: '×2,00' }, 'paste.skipped': { n: 99 }, 'save.ok': { w: 4096, h: 4096, type: 'JPEG' }, 'frames.size': { w: 4096, h: 4096 },
-    'more.resetPlace': { place: 'Проектор' }, 'more.size.tile': { w: 4096, h: 4096 }, 'more.speed': { a: 99, b: 99 }, 'more.slow': { r: '0,75', n: '2' },
+    'more.resetPlace': { place: 'Проектор' }, 'more.size.tile': { w: 4096, h: 4096 }, 'more.speed': { a: 99, b: 99 },
     'check.line': { a: 99, b: 99, c: 99 }
   };
   var over = [], open = [];
@@ -1487,9 +1482,9 @@ group('Copy deck, Max');
   eq('the longest history label fits both messages', [longestLabel.length <= 34, plain(UI.t('undo.redo', { step: longestLabel })).length <= 44], [true, true]);
   eq('the slots of the specification', [UI.copy.max('app.name'), UI.copy.max('top.save'), UI.copy.max('plate.confirm'), UI.copy.max('place.projector'), UI.copy.max('ctl.chroma'), UI.copy.max('word.film'),
     UI.copy.max('slide.note'), UI.copy.max('hint.reset'), UI.copy.max('reset.all'), UI.copy.max('act.save'), UI.copy.max('save.rate'), UI.copy.max('save.fail'), UI.copy.max('fs.fail'),
-    UI.copy.max('films.save'), UI.copy.max('paper.crystal'), UI.copy.max('recipe.frame'), UI.copy.max('more.speed'), UI.copy.max('more.slow'), UI.copy.max('check.line'), UI.copy.max('keys.line'), UI.copy.max('how.text')],
-    [9, 10, 10, 8, 12, 12, 44, 44, 18, 9, 30, 18, 32, 18, 18, 26, 40, 66, 80, 40, 0]);
-  var tight = ['plate.confirm', 'place.projector', 'ctl.chroma', 'word.film', 'act.save', 'save.rate', 'save.fail', 'fs.fail', 'films.save', 'paper.crystal', 'frames.open', 'frames.cap'];
+    UI.copy.max('films.save'), UI.copy.max('paper.crystal'), UI.copy.max('recipe.frame'), UI.copy.max('more.speed'), UI.copy.max('check.line'), UI.copy.max('keys.line'), UI.copy.max('how.text')],
+    [9, 10, 10, 8, 12, 12, 44, 44, 18, 9, 30, 18, 32, 18, 18, 26, 40, 80, 40, 0]);
+  var tight = ['plate.confirm', 'place.projector', 'ctl.chroma', 'word.film', 'act.save', 'films.save', 'paper.crystal', 'frames.open'];
   eq('the strings that fill their slots exactly', tight.filter(function (id) { return UI.t(id).length !== UI.copy.max(id); }), []);
 })();
 
@@ -1511,7 +1506,7 @@ group('Typography');
   eq('«×» is U+00D7, never a letter', bad(function (s) { return /\d\s?[xх]\s?\d/i.test(s); }), []);
   eq('the thin space is one constant', [UI.copy.thin, UI.t('more.font.100')], [THIN, '100' + THIN + '%']);
   UI.copy.thin = NBSP;
-  eq('it can be swapped for U+00A0 in one place', [UI.t('more.font.100'), UI.fmt.read('exposure', 0.3, cs).num, UI.fmt.cell('strength', 80, cs), UI.t('hint.grain').indexOf(THIN), UI.recipe.text(UI.frameNew('cs800t')).indexOf(THIN)],
+  eq('it can be swapped for U+00A0 in one place', [UI.t('more.font.100'), UI.fmt.read('exposure', 0.3, cs).num, UI.fmt.cell('strength', 80, cs), UI.t('how.text').indexOf(THIN), UI.recipe.text(UI.frameNew('cs800t')).indexOf(THIN)],
     ['100' + NBSP + '%', '+0,30' + NBSP + 'EV', '80' + NBSP + '%', -1, -1]);
   UI.copy.thin = THIN;
   eq('and back', UI.fmt.cell('strength', 80, cs), '80' + THIN + '%');

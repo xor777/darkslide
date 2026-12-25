@@ -139,7 +139,7 @@ object Lenta {
     fun name(entry: String): String = own(entry)?.name ?: FilmLab.filmById(entry)?.short.orEmpty()
     internal fun fullName(entry: String): String = own(entry)?.name ?: FilmLab.filmById(entry)?.name.orEmpty()
 
-    /** Applies a look as the user's own action: one step, and the hints «peek» and «hide». */
+    /** Applies a look as the user's own action: one step, and after the first one the hint «peek». */
     fun applied(entry: String) = apply(entry, false)
 
     // [own]: the tap was on the strip itself, which then stays where it is
@@ -150,7 +150,7 @@ object Lenta {
         if (step == null) return false
         appliedAt = SystemClock.uptimeMillis()
         appliedCount++
-        Edge.hint(if (appliedCount == 1) "peek" else "hide")
+        if (appliedCount == 1) Edge.hint("peek")
         return true
     }
 

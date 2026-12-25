@@ -96,7 +96,6 @@
 #app.is-short .cs-foot, #app.is-short .lb-foot { height: 48px; }
 .cs-who { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; }
 .cs-name { color: var(--ink); overflow: hidden; }
-.cs-motif { color: var(--ink-3); }
 .cs-btn { flex: none; min-width: 84px; height: 48px; padding: 0 4px; white-space: nowrap; text-align: center; }
 .cs-btn.is-on { color: var(--ink); }
 .x-close { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
@@ -111,7 +110,6 @@
 .lb-head { flex: none; padding: 14px 16px 10px; }
 .lb-name { color: var(--ink); }
 .lb-facts { color: var(--ink-2); margin-top: 6px; }
-.lb-motif { color: var(--ink-3); margin-top: 4px; }
 .lb-body { padding: 0 16px 8px; border-top: 1px solid var(--line); }
 .lb-row { display: grid; grid-template-columns: calc(88px * var(--ts)) minmax(0, 1fr); padding: 9px 0; }
 .lb-k { color: var(--ink-3); padding-top: 3px; }

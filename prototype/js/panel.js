@@ -32,7 +32,7 @@
  *   UI.edge.note(text) -> boolean      2,6 s; replaces a note or hint; dropped under a message or failure
  *   UI.edge.hint(id) -> boolean        the hint 'hint.<id>' for 4 s, at most once ever, only while the
  *                                      formula shows and no hint was shown in the last 8 s. id: hold, fine,
- *                                      reset, face.grain, face.halation, peek, hide, cell, grain. Call it
+ *                                      reset, face.grain, face.halation, peek, cell. Call it
  *                                      only right after the user's own action
  *   UI.edge.message(text, actionWord, fn) -> boolean
  *                                      5 s; replaces a note, a hint or an older message; under a failure
@@ -194,7 +194,7 @@
   function measureEdge() {
     var L = UI.layout;
     edgeRoom = (L.wide ? L.col : Math.min(L.W, L.cap)) - 24;
-    var sample = formulaText || '~ CINESTILL 800T (\u042D\u041A\u0421\u041F +0,30) \u203A 2383';
+    var sample = formulaText || 'CINESTILL 800T (\u042D\u041A\u0421\u041F +0,30) \u203A 2383';
     D.probe.textContent = sample;
     var w = D.probe.getBoundingClientRect().width;
     if (w > 0) advance = w / sample.length;
@@ -210,7 +210,6 @@
     },
     hint: function (id) {
       var seen = String(id).split('.')[0];           // «face» is one hint with several wordings
-      if (seen === 'turned') seen = 'face';
       if (line || !inited || UI.state.hintSeen(seen) || now() - lastHint < HINT_GAP) return false;
       if (phoneSheet()) return false;                // under a sheet it would be spent unread (D1)
       if (UI.has && !UI.has('hint.' + id)) return false;
@@ -558,12 +557,8 @@
     renderWindow();
     renderCells();
     renderRail();
-    // «Зерно» or «Ореол» selected: their second face is worth a word (spec 7.2). When what is selected
-    // is the turned face (a cell left turned over earlier), the word says where he is (D12).
-    if (!s) return;
-    if (s.control === 'grain' || s.control === 'halation') UI.edge.hint('face.' + s.control);
-    else if (s.control === 'grainSize') UI.edge.hint('turned.grain');
-    else if (s.control === 'halationRadius') UI.edge.hint('turned.halation');
+    // «Зерно» or «Ореол» selected: their second face is worth a word (spec 7.2).
+    if (s && (s.control === 'grain' || s.control === 'halation')) UI.edge.hint('face.' + s.control);
   }
 
   // «Вернуть» names one step: once the history has moved on, the word would take back something else (D6).
@@ -578,13 +573,10 @@
   }
 
   // Hints that follow a finished gesture (spec 7.2): each waits for its turn, one at a time.
-  function onCommit(c) {
+  function onCommit() {
     dropAction();
     var wasDrag = dragOn || now() - dragEnd < 60;
     if (wasDrag) drags++;
-    var id = c && c.step && c.step.label ? c.step.label.id : null;
-    // grain hardly shows at fit: where to look comes before every other word
-    if ((id === 'grain' || id === 'grainSize') && !(UI.state.view().zoom > 1.001) && UI.edge.hint('grain')) return;
     if (wasDrag && UI.edge.hint('hold')) return;
     if (wasDrag && drags >= 3) UI.edge.hint('fine');
   }

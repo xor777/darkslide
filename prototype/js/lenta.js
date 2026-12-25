@@ -144,7 +144,7 @@
     return b;
   }
 
-  // A look applied by the user's own tap: one step, and the two hints of spec 7.2.
+  // A look applied by the user's own tap: one step, and after the first one the hint «peek» of spec 7.2.
   // own: the tap was on the strip itself, which then keeps its order (the mark moves).
   function apply(entry, own) {
     if (UI.state.applied() === entry) return false;
@@ -154,7 +154,7 @@
     if (!step) return false;
     appliedAt = root.performance.now();
     appliedCount++;
-    UI.edge.hint(appliedCount === 1 ? 'peek' : 'hide');
+    if (appliedCount === 1) UI.edge.hint('peek');
     return true;
   }
 

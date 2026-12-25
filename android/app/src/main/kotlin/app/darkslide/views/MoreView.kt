@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.darkslide.core.Fmt
 import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.has
@@ -50,7 +49,7 @@ internal object MoreView {
 
     private val list = Place()
     private val page = Place()
-    /** "how", "honest" or "fonts" while a text stands over the list. */
+    /** "how" or "fonts" while a text stands over the list. */
     private var card by mutableStateOf<String?>(null)
 
     fun init() = Back.on(15, { card != null && Sheets.name == "more" }) { card = null }
@@ -73,7 +72,6 @@ internal object MoreView {
         Tiles(UI.t("more.size"), sizes(), main = true, mono = true, across = 2)
         val type = settled { State.settings.exportType }
         Tiles(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, main = true, mono = true)
-        Caption(UI.t("more.grain"))
 
         Box(Modifier.padding(top = 8.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(T.line))
 
@@ -90,7 +88,6 @@ internal object MoreView {
         if (Page.check) Check.counts.let { Caption(UI.t("check.line", "a" to it.cancelled, "b" to it.undone, "c" to it.savetouch)) }
 
         Line(UI.t("more.how")) { open("how") }
-        Line(UI.t("more.honest")) { open("honest") }
         Line(UI.t("more.licences")) { open("fonts") }
         Mark(Modifier.padding(16.dp, 16.dp, 16.dp, 12.dp))
     }
@@ -139,12 +136,6 @@ internal object MoreView {
         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(16.dp, 6.dp), contentAlignment = Alignment.CenterStart) {
             Txt(text, Type.word.free(), T.ink2, wrap = true)
         }
-        if (r.tier < 2f) {
-            // pixels of the photo per dp: at rest all the screen has, during a drag tier / 2 of them (ENGINE2-READY, setRenderScale)
-            val rest = Page.layout.density.toDouble()
-            fun say(v: Double) = Fmt.number(v, if (v % 1 == 0.0) 0 else if (v * 10 % 1 == 0.0) 1 else 2)
-            Caption(UI.t("more.slow", "r" to say(rest * r.tier / 2), "n" to say(rest)))
-        }
     }
 
     // ---- The texts
@@ -162,9 +153,13 @@ internal object MoreView {
         }
         Column(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp)) {
             if (name == "how") Mark(Modifier.padding(0.dp, 8.dp, 0.dp, 12.dp))
-            Txt(if (name == "fonts") UI.t("more.licences") else UI.t("more.$name"), Type.title.free(), T.ink, Modifier.padding(bottom = 12.dp), wrap = true)
-            if (name == "fonts") for (file in LICENCES) Licence(file)
-            else for (text in UI.paras("$name.text")) Txt(text, Type.body.free(), T.ink2, Modifier.padding(bottom = 12.dp), wrap = true)
+            Txt(UI.t(if (name == "fonts") "more.licences" else "more.how"), Type.title.free(), T.ink, Modifier.padding(bottom = 12.dp), wrap = true)
+            if (name == "fonts") {
+                for (file in LICENCES) Licence(file)
+                Txt(UI.t("licences.names"), Type.label.even(), T.ink2, wrap = true)
+            } else for (text in UI.paras("how.text")) {
+                if (text.isEmpty()) Box(Modifier.height(8.dp)) else Txt(text, Type.body.even(), T.ink2, Modifier.padding(bottom = 8.dp), wrap = true)
+            }
         }
     }
 

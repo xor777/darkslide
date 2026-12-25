@@ -47,7 +47,7 @@ private val HOLE = Regex("\\{([A-Za-z0-9_]+)\\}")
 
 fun UI.has(id: String): Boolean = id in Copy.native || id in DeckData.deck
 
-/** The paragraphs of a long text («how.text», «honest.text»). */
+/** The lines of a long text («how.text»); an empty one stands between two groups. */
 fun UI.paras(id: String): List<String> = t(id).split("\n")
 
 /** The label of a control as this film shows it: «Тепло» or «Фильтр», «Контраст» or «Градация», … */
@@ -117,7 +117,7 @@ object Fmt {
     private fun filmOf(v: Any?, film: Any?): FilmRecord? = filmRec(v ?: film)
     private fun paperOf(v: Any?): PaperRecord? = v as? PaperRecord ?: FilmLab.paperById(v as? String)
 
-    /** The number part of a control, as in the cells: «+0,30», «80 %», «~2½», «35 мм», «×1,40», a short name. */
+    /** The number part of a control, as in the cells: «+0,30», «80 %», «2½», «35 мм», «×1,40», a short name. */
     fun cell(id: String, v: Any?, film: Any? = null): String {
         val f = FORMAT[id] ?: return jsString(v)
         return when (f.kind) {
@@ -125,7 +125,7 @@ object Fmt {
             "paper" -> paperOf(v)?.short ?: ""
             "pct" -> thin(number(v, 0, false) + THIN + "%")
             "ev", "signed2" -> number(v, 2, true)
-            "signed" -> if (id == "grade" && isBw(film)) "~" + half(Grade.half(toNumber(v))) else number(v, 0, true)
+            "signed" -> if (id == "grade" && isBw(film)) half(Grade.half(toNumber(v))) else number(v, 0, true)
             "whole" -> number(v, 0, false)
             "times" -> TIMES + toFixed(abs(toNumber(v)), 2).replace('.', ',')
             else -> formatText(v)

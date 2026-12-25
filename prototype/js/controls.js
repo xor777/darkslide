@@ -152,7 +152,7 @@
   //
   // With g = grade ÷ 100 the paper's gradient is G = 1,65 · 2^(0,5 · g). G is looked up in the
   // Harman gradients (grade 0: 1,1 · 1: 1,4 · 2: 1,65 · 3: 2,0 · 4: 3,0; linear between; 1,0 is
-  // grade 00). The engine covers about grade 0 to 3½, which is why the readout carries «~».
+  // grade 00). The engine covers about grade 0 to 3½.
 
   var HARMAN = [1.1, 1.4, 1.65, 2.0, 3.0];
 
@@ -179,7 +179,7 @@
     return clamp(Math.round(200 * log2(G / 1.65)), -100, 100);
   }
 
-  // Seats of the tape as stored values; the two ends read «~0» and «~3½».
+  // Seats of the tape as stored values; the two ends read «0» and «3½».
   var SEATS = [
     { v: -100, half: 0, end: true }, { v: -80, half: 0.5 }, { v: -47, half: 1 }, { v: -23, half: 1.5 },
     { v: 0, half: 2 }, { v: 29, half: 2.5 }, { v: 56, half: 3 }, { v: 100, half: 3.5, end: true }

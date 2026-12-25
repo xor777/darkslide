@@ -79,7 +79,8 @@ label.vw-open { display: flex; justify-content: flex-start; padding: 6px 16px; t
 .vw-card { padding: 4px 16px 16px; color: var(--ink-2); }
 .vw-card > .vw-mark { padding: 8px 0 12px; }
 .vw-card-t { margin: 0 0 12px; color: var(--ink); }
-.vw-card > p { margin: 0 0 12px; color: var(--ink-2); }
+.vw-card > p { margin: 0 0 8px; color: var(--ink-2); text-wrap: balance; }
+.vw-card > p:empty { height: 8px; }
 .vw-claude { display: flex; flex-wrap: wrap; align-items: center; padding: 0 4px;
              --claude-color: var(--ink-2); --claude-background: transparent; --claude-radius: 2px;
              --claude-height: 48px; --claude-font-family: var(--f-text); }

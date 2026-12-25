@@ -345,8 +345,8 @@ internal object CatalogueData {
     )
 
     val scenes: List<SceneRecord> = listOf(
-        SceneRecord("night", "Ночная улица", "Ореолы вокруг фонарей и неона, яркие света на тёмном."),
-        SceneRecord("golden", "Золотой час", "Плавные тональные переходы и мягкий спад в светах."),
-        SceneRecord("target", "Мишень", "Точность цвета, нейтральные серые и оттенки кожи."),
+        SceneRecord("night", "Ночная улица", "Ореолы, огни, тени"),
+        SceneRecord("golden", "Золотой час", "Переходы тона, спад в\u00A0светах"),
+        SceneRecord("target", "Мишень", "Цвет, серые, кожа"),
     )
 }

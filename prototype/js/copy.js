@@ -28,13 +28,13 @@
  *
  *   UI.fmt.read(id, v, film, touched) -> { num, word }
  *       The readout of «окно»: the number part and the direction word ('' when there is
- *       none). «+0,30 EV» + '', «+12» + «теплее», «~2½» + «нормальная», «35 мм» + ''.
+ *       none). «+0,30 EV» + '', «+12» + «теплее», «2½» + «нормальная», «35 мм» + ''.
  *       touched matters only for the five film-given controls (grain, grainSize, halation,
  *       halationRadius, bloom): pass false for an untouched value and the word is
  *       «как у плёнки»; true or nothing: no word. (UI.state.read(id) does this for the
  *       current frame.)
  *   UI.fmt.cell(id, v, film) -> string        the number part alone, as in the cells:
- *                                             «+0,30», «80 %», «~2½», «35 мм», «×1,40»,
+ *                                             «+0,30», «80 %», «2½», «35 мм», «×1,40»,
  *                                             a paper's or a film's short name
  *   UI.fmt.code(id, v, film) -> string        the item of the edge formula, capitals:
  *                                             «ЭКСП +0,30», «СИЛА 80», «ФОРМАТ 6×7»,
@@ -103,7 +103,7 @@
 
   put(9, { 'app.name': 'Darkslide' });
   put(10, { 'top.frame': 'Кадр', 'top.save': 'Сохранить', 'top.more': 'Ещё' });
-  put(10, { 'plate.print': 'Печатаю…', 'plate.pack': 'Сжимаю…', 'plate.confirm': 'Подтверди…', 'plate.done': 'Готово' });
+  put(10, { 'plate.print': 'Печать…', 'plate.pack': 'Сжатие…', 'plate.confirm': 'Подтверди…', 'plate.done': 'Готово' });
   put(10, { 'win.was': 'Было', 'win.about': 'О плёнке', 'win.strength': 'Сила {n} %' });
   put(8, {
     'place.film': 'Плёнка', 'place.light': 'Свет', 'place.dev': 'Проявка', 'place.print': 'Печать',
@@ -139,29 +139,24 @@
     'fmt.half': 'полукадр', 'fmt.110': '110'
   });
 
-  put(44, { 'slide.note': 'Слайд не печатают — его смотрят на просвет.' });
+  put(44, { 'slide.note': 'Слайд смотрят на просвет' });
   put(5, { 'cell.proba': 'Проба', 'strip.all': 'Все' });
   put(6, { 'kp.reset': 'Сброс', 'kp.cancel': 'Отмена', 'kp.done': 'Готово' });
   put(18, { 'kp.range': 'от {min} до {max}' });
   put(5, { 'fine.tag': 'ТОНКО' });
   put(24, { 'tag.was': 'БЫЛО', 'tag.without': 'БЕЗ: {NAME}', 'tag.proba': 'ПРОБА: {CODE}', 'tag.zoom': '{n} %',
             'tag.shown': '{NAME}: {VALUE}' });      // a hold on «Сила», «Формат», «Бумага» names what is shown (finding D14)
-  put(22, { 'stage.restoring': 'Возвращаю картинку…', 'stage.opening': 'Открываю…', 'stage.drop': 'Отпусти — проявлю' });
-  put(70, { 'stage.nogl': 'Этому браузеру не хватает WebGL' + NBSP + '2. Открой макет в свежем Chrome.' });
+  put(22, { 'stage.restoring': 'Восстановление…', 'stage.opening': 'Открытие…', 'stage.drop': 'Отпусти файл' });
+  put(70, { 'stage.nogl': 'Нужен WebGL' + NBSP + '2. Открой в свежем Chrome' });
 
   put(44, {
-    'hint.hold': 'Подержи кадр — увидишь, как было.',
-    'hint.fine': 'Тяни за число — в десять раз тоньше.',
-    'hint.reset': 'Коснись линейки дважды — число вернётся.',
-    'hint.face.grain': 'Коснись ещё раз — там формат плёнки.',
-    'hint.face.halation': 'Коснись ещё раз — там радиус ореола.',
-    'hint.peek': 'Подержи плёнку — примеришь, не меняя.',
-    'hint.hide': 'Коснись кадра — останется только он.',
-    'hint.cell': 'Подержи ручку — увидишь кадр без неё.',
-    'hint.grain': 'О зерне суди при 100 %: дважды по кадру.',
-    // the first turn of a two-faced cell, when the hint «face» was not shown yet (finding D12)
-    'hint.turned.grain': 'Здесь формат плёнки. Ещё раз — снова зерно.',
-    'hint.turned.halation': 'Здесь радиус ореола. Ещё раз — снова ореол.'
+    'hint.hold': 'Держать кадр — было',
+    'hint.fine': 'Тянуть за число — тоньше',
+    'hint.reset': 'Дважды по линейке — сброс',
+    'hint.face.grain': 'Ещё касание — формат',
+    'hint.face.halation': 'Ещё касание — радиус',
+    'hint.peek': 'Держать плёнку — примерка',
+    'hint.cell': 'Держать ручку — кадр без неё'
   });
 
   // {step} is a history label; its arrow is drawn as SVG (UI.undoLine gives the parts)
@@ -179,33 +174,32 @@
   put(9, { 'act.undo': 'Вернуть', 'act.retry': 'Ещё раз', 'act.save': 'Сохранить' });
   put(28, { 'strip.on': '{short} — на ленте', 'strip.off': '{short} убрана с ленты' });
   put(22, { 'own.name': 'Своя {n}', 'own.saved': 'Сохранена: {name}', 'own.deleted': '{name} удалена' });
-  put(22, { 'limit': 'Предел шкалы: {v}' });
-  put(44, { 'copy.ok': 'Рецепт скопирован.', 'copy.fail': 'Не вышло. Текст выделен — скопируй его.' });
+  put(22, { 'limit': 'Предел: {v}' });
+  put(44, { 'copy.ok': 'Скопировано', 'copy.fail': 'Не скопировалось. Текст выделен' });
   put(40, {
-    'paste.ok': 'Рецепт применён.', 'paste.skipped': 'Не разобрано строк: {n}.',
-    'paste.fail': 'Не получилось разобрать рецепт.'
+    'paste.ok': 'Рецепт применён', 'paste.skipped': 'Не разобрано строк: {n}',
+    'paste.fail': 'Рецепт не разобран'
   });
-  put(30, { 'save.ok': 'Сохранено: {w}' + NBSP + TIMES + NBSP + '{h}, {type}', 'save.stopped': 'Печать остановлена.' });
-  put(32, { 'save.declined': 'Сохранение отменено. Файл готов' });
-  put(30, { 'save.rate': 'Слишком часто. Подожди немного' });
-  put(42, { 'save.large': 'Файл слишком большой. Уменьши в «Ещё».' });
-  put(42, { 'save.nohost': 'Здесь не сохранить. Открой в браузере.' });
-  put(0, { 'save.nohost.more': 'Здесь файл не сохранить. Открой макет в браузере или на компьютере.' });
-  put(18, { 'save.fail': 'Не вышло сохранить' });
+  put(30, { 'save.ok': 'Сохранено: {w}' + NBSP + TIMES + NBSP + '{h}, {type}', 'save.stopped': 'Остановлено' });
+  put(32, { 'save.declined': 'Не сохранено. Файл готов' });
+  put(30, { 'save.rate': 'Подожди немного' });
+  put(42, { 'save.large': 'Файл слишком большой. Уменьши в «Ещё»' });
+  put(42, { 'save.nohost': 'Здесь не сохранить. Открой в браузере' });
+  put(0, { 'save.nohost.more': 'Здесь не сохранить. Открой в браузере' });
+  put(18, { 'save.fail': 'Не сохранилось' });
   put(42, {
-    'open.type': 'Файл не открылся. Подойдут JPEG и PNG.',
-    'open.heavy': 'Файл больше 40' + NBSP + 'МБ — для макета много.',
-    'open.big': 'Кадр больше 64' + NBSP + 'Мп — для макета много.'
+    'open.type': 'Не открылось. Нужен JPEG или PNG',
+    'open.heavy': 'Не открылось. Файл больше 40' + NBSP + 'МБ',
+    'open.big': 'Не открылось. Кадр больше 64' + NBSP + 'Мп'
   });
-  put(44, { 'open.reduced': 'Для макета фото уменьшено: {w}' + NBSP + TIMES + NBSP + '{h}.' });
-  put(44, { 'hot.own': 'Страница обновилась. Открой фото заново.' });
-  put(42, { 'src.lost': 'Фото потерялось. Открой его заново.', 'ctx.fail': 'Картинка не вернулась. Обнови страницу.' });
-  put(32, { 'fs.fail': 'Здесь на весь экран не раскрыть.' });
+  put(44, { 'open.reduced': 'Уменьшено до {w}' + NBSP + TIMES + NBSP + '{h}' });
+  put(44, { 'hot.own': 'Страница обновилась. Открой фото заново' });
+  put(42, { 'src.lost': 'Фото не найдено. Открой заново', 'ctx.fail': 'Сбой графики. Обнови страницу' });
+  put(32, { 'fs.fail': 'На весь экран здесь нельзя' });
 
   put(12, { 'frames.title': 'Кадр', 'frames.own': 'Своё фото', 'frames.open': 'Открыть фото' });
   put(42, {
-    'frames.cap': 'JPEG или PNG. Файл остаётся на устройстве.',
-    'frames.one': 'Своё фото одно: новое заменит прежнее.'
+    'frames.cap': 'JPEG · PNG'
   });
   put(18, { 'frames.size': '{w}' + NBSP + TIMES + NBSP + '{h}' });
 
@@ -213,13 +207,13 @@
     'films.title': 'Все плёнки',
     'films.tab.neg': 'НЕГ', 'films.tab.cine': 'КИНО', 'films.tab.slide': 'СЛАЙД', 'films.tab.bw': 'Ч/Б',
     'films.tab.own': 'СВОИ',
-    'films.save': 'Сохранить как свою', 'films.motif': 'по мотивам',
+    'films.save': 'Сохранить как свою',
     'films.strip.add': 'На ленту', 'films.strip.on': 'На ленте',
     'films.delete': 'Удалить', 'films.close': 'Закрыть'
   });
-  put(44, { 'films.empty': 'Что получилось — сохрани и держи под рукой.' });
+  put(44, { 'films.empty': 'Своих пока нет' });
 
-  // «Этикетка»: row names, group words, the honesty line, the sentences of «В этом кадре»
+  // «Этикетка»: row names, group words, the sentences of «В этом кадре»
   put(18, {
     'label.title': 'Этикетка',
     'label.character': 'Характер', 'label.goodFor': 'Хороша для', 'label.careful': 'Осторожно',
@@ -230,7 +224,6 @@
   });
   put(0, {
     'label.facts': 'ISO {iso} · {group}',
-    'label.motif': 'по мотивам · подобрано на глаз, не по замерам',
     'label.fact.usual': 'Бумага — {short}, как обычно.',
     'label.fact.hand': 'Бумага — {short}, выбрана тобой.',
     'label.fact.slide': 'Без бумаги: слайд смотрят на просвет.',
@@ -248,12 +241,12 @@
 
   put(26, {
     'recipe.title': 'Рецепт', 'recipe.head': 'Darkslide · рецепт',
-    'recipe.frame': 'Свет — в рецепт не входит',
+    'recipe.frame': 'Свет в рецепт не входит',
     'recipe.frame.old': 'Кадр — в рецепт не входит',       // the caption of the first draft: the parser still skips it in a pasted text
     'recipe.head.old': 'Проявка · рецепт',                  // the header before the app had its name: skipped in a pasted text too
     'recipe.copy': 'Скопировать', 'recipe.paste': 'Вставить рецепт',
     'recipe.apply': 'Применить', 'recipe.cancel': 'Отмена',
-    'recipe.placeholder': 'Вставь сюда текст рецепта'
+    'recipe.placeholder': 'Текст рецепта'
   });
   put(12, { 'history.title': 'История' });
 
@@ -264,19 +257,15 @@
     'more.size.tile': '{w}' + NBSP + TIMES + NBSP + '{h}',
     'more.mock': 'Только в макете',
     'more.ruler': 'Линейка', 'more.ruler.tape': 'едет лента', 'more.ruler.needle': 'едет стрелка',
-    'more.click': 'Щелчок на засечке', 'more.on': 'вкл', 'more.off': 'выкл',
+    'more.click': 'Щелчок', 'more.on': 'вкл', 'more.off': 'выкл',
     'more.hist': 'Гистограмма',
     'more.fs': 'На весь экран', 'more.fs.exit': 'Выйти из полного экрана',
-    'more.speed': 'Скорость: {a}' + NBSP + 'мс кадр · {b}' + NBSP + 'мс миниатюра', 'more.speed.none': '—',
-    'more.speed.wait': 'Скорость: потяни линейку — измерю',
+    'more.speed': 'Кадр {a}' + NBSP + 'мс · миниатюра {b}' + NBSP + 'мс', 'more.speed.none': '—',
+    'more.speed.wait': 'Кадр — · миниатюра —',
     'more.resetAll': 'Сбросить поправки',
     'more.font': 'Шрифт', 'more.font.100': '100 %', 'more.font.115': '115 %', 'more.font.130': '130 %',
     'more.check': 'Проверка',
-    'more.how': 'Как это устроено', 'more.honest': 'Честно о плёнках', 'more.back': 'Назад'
-  });
-  put(66, {
-    'more.grain': 'В уменьшенном файле зерно считается под его размер.',
-    'more.slow': 'Пока линейка движется, кадр грубее: ' + TIMES + '{r} вместо ' + TIMES + '{n}. Так плавнее.'
+    'more.how': 'Жесты', 'more.back': 'Назад'
   });
   put(80, { 'check.line': 'Сорвано жестов: {a} · Отменено за 3' + NBSP + 'с: {b} · Сохранений вслед за касанием: {c}' });
   // #keys shows «← → значение · ↑ ↓ ручка · пробел — было», the arrows as SVG: the three
@@ -294,22 +283,17 @@
     'sheet.close': 'Закрыть'                 // the close button in the head of a sheet
   });
 
-  // long texts: paragraphs are separated by a line break (UI.paras splits them)
+  // long texts: lines are separated by a line break (UI.paras splits them), groups of lines by an empty one
   put(0, {
     'how.text': [
-      'Кадр проходит путь отпечатка: плёнка, свет, проявка, печать, фактура. Всё считается на этом устройстве; фото никуда не уходит.',
-      'Четыре жеста на всё. Коснись — выберешь. Тяни линейку — изменишь, тяни за число — в десять раз тоньше. Подержи кадр — увидишь, как было; подержи ручку или место — увидишь кадр без них. Коснись линейки дважды — число вернётся.',
-      'Поправки, лента и свои рецепты сохраняются сами. Своё фото и история шагов живут, пока открыта страница. Исходник остаётся нетронутым.',
-      'О зерне суди при 100 %: коснись кадра дважды.',
-      'В макете нет кадрирования, масок, RAW и рамок. Файл сохраняется без данных съёмки (EXIF).'
-    ].join('\n'),
-    'honest.text': [
-      'Плёнки и бумаги здесь — «по мотивам». Характер собран по паспортам производителей и открытым описаниям и подобран на глаз: это не замеры и не профили настоящих эмульсий. Поэтому перед названием плёнки стоит «~».',
-      'Градация чёрно-белой бумаги показана приблизительно — поэтому перед числом стоит «~».',
-      'Миниатюры считаются без зерна и в полную силу.',
-      'На очень плотных экранах 100 % чуть мягче настоящего: ради скорости макет рисует не во всю плотность экрана.',
-      'Три пробных кадра нарисованы, а не сняты: на своём фото плёнка видна вернее.',
-      'Названия плёнок и бумаг принадлежат их владельцам.'
+      'Кадр: касание — полный вид, держать — было, дважды — 100 %.',
+      'Линейка: тянуть за число — тоньше, дважды — сброс.',
+      'Плёнка: второе касание — сила, держать — примерка.',
+      'Ручка, раздел: держать — кадр без их правок.',
+      '',
+      'Работает без сети. Исходник не меняется.',
+      'Плёнки и бумаги — по мотивам.',
+      'Макет: без кадрирования, масок, RAW и EXIF.'
     ].join('\n')
   });
 
@@ -458,7 +442,7 @@
       case 'pct': return thin(number(v, 0, false) + THIN + '%');
       case 'ev': return number(v, 2, true);
       case 'signed':
-        if (id === 'grade' && isBw(film)) return '~' + half(UI.grade.half(v));
+        if (id === 'grade' && isBw(film)) return half(UI.grade.half(v));
         return number(v, 0, true);
       case 'signed2': return number(v, 2, true);
       case 'whole': return number(v, 0, false);

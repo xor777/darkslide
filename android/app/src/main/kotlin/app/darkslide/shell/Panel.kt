@@ -77,17 +77,15 @@ object Panel {
             dragOn = (d as DragEvent).on
             if (!dragOn) dragEnd = SystemClock.uptimeMillis()
         }
-        UI.on<CommitEvent> { hints(it) }
+        UI.on<CommitEvent> { hints() }
     }
 
     // Hints that follow a finished gesture, one at a time.
-    private fun hints(c: CommitEvent) {
+    private fun hints() {
         if (app.darkslide.stage.Turn.mine()) return               // it has a hint of its own
         val wasDrag = dragOn || SystemClock.uptimeMillis() - dragEnd < 60
         if (wasDrag) drags++
         if (wasDrag && Edge.hint("hold")) return
-        if (wasDrag && drags >= 3 && Edge.hint("fine")) return
-        val id = c.step.label.id
-        if ((id == "grain" || id == "grainSize") && State.view().zoom <= 1.001) Edge.hint("grain")
+        if (wasDrag && drags >= 3) Edge.hint("fine")
     }
 }

@@ -10,9 +10,9 @@
  *
  *   UI.formula(frame) -> { text, parts }
  *       The edge formula in path order, modified controls only, e.g.
- *       «~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35». parts is the same line cut into
+ *       «CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35». parts is the same line cut into
  *       items: [{ id, lead, text, tail }] with id a control id ('film', 'paper', 'exposure', …),
- *       lead what stands before the item («~ », « (», « · », « › », « »), tail what closes it
+ *       lead what stands before the item (« (», « · », « › », « »), tail what closes it
  *       («)» or ''). text === parts.map(p => p.lead + p.text + p.tail).join(''). Spaces are
  *       ordinary spaces: the line never wraps.
  *
@@ -37,7 +37,7 @@
  *       first (spec 8.2), then the values; touched flags follow the values.
  *       UI.recipe.apply(frame, UI.recipe.parse(UI.recipe.text(frame)).patch) has the recipe of
  *       frame. Two things the text cannot carry: a black-and-white grade between seats comes
- *       back on the seat the text names («~2½»), and a touched value equal to the film's
+ *       back on the seat the text names («2½»), and a touched value equal to the film's
  *       default comes back untouched.
  *   UI.recipe.facts(frame) -> string[]
  *       The sentences of «В этом кадре» on the label card, in order.
@@ -79,8 +79,8 @@
     function code(id) { return UI.fmt.code(id, UI.frameGet(frame, id), film).replace(/[\u00A0\u202F]/g, ' '); }
     function item(id) { add(id, ' \u00B7 ', code(id)); }
 
-    // 1. «~» says «по мотивам»
-    add('film', '~ ', film.code);
+    // 1. the film
+    add('film', '', film.code);
 
     // 2. the frame's own values, in parentheses
     var light = ['exposure', 'temp', 'tint'].filter(mod);
@@ -128,7 +128,7 @@
   function text(frame) {
     var film = filmOf(frame);
     if (!film) return '';
-    var lines = [UI.t('recipe.head'), keyOf('film', film) + ': ~ ' + film.name];
+    var lines = [UI.t('recipe.head'), keyOf('film', film) + ': ' + film.name];
     recipeIds(film).forEach(function (id) {
       lines.push(keyOf(id, film) + ': ' + UI.fmt.cell(id, UI.frameGet(frame, id), film));
     });
@@ -214,10 +214,11 @@
   function parse(source) {
     var patch = {}, understood = 0, skipped = 0;
     var map = keyMap();
-    var ignore = [norm(UI.t('recipe.head')), norm(UI.t('recipe.head.old')), norm(UI.t('recipe.frame')), norm(UI.t('recipe.frame.old'))];
+    // by letters alone: «Свет — в рецепт не входит» of an older recipe is the caption of today without its dash
+    var ignore = ['recipe.head', 'recipe.head.old', 'recipe.frame', 'recipe.frame.old'].map(function (id) { return bare(UI.t(id)); });
     String(source === undefined || source === null ? '' : source).split(/\r\n|\r|\n/).forEach(function (line) {
       var plain = norm(line);
-      if (!plain || ignore.indexOf(plain) >= 0) return;
+      if (!plain || ignore.indexOf(bare(line)) >= 0) return;
       var at = line.indexOf(':');
       var key = at < 0 ? null : norm(line.slice(0, at));
       var id = key !== null && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;

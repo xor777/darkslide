@@ -82,25 +82,21 @@ canvas.tape { display: block; background: var(--field); }
   var FILM_SHORT = ['Portra 160', 'Portra 400', 'Portra 800', 'Ektar 100', 'Gold 200', 'UltraMax', 'Pro 400H', 'Superia', 'CS 800T',
     'V3 250D', 'V3 500T', 'Velvia 50', 'Provia 100', 'E100', 'Kodachrome', 'Tri-X 400', 'HP5 Plus', 'T-Max 100', 'Acros II', 'Double-X'];
   var SENT = [
-    'Подержи кадр' + NB + '— увидишь, как было.', 'Тяни за число' + NB + '— в' + NB + 'десять раз тоньше.',
-    'Коснись линейки дважды' + NB + '— число вернётся.', 'Коснись ещё раз' + NB + '— там формат плёнки.',
-    'Коснись ещё раз' + NB + '— там радиус ореола.', 'Подержи плёнку' + NB + '— примеришь, не меняя.',
-    'Коснись кадра' + NB + '— останется только он.', 'Подержи ручку' + NB + '— увидишь кадр без неё.',
-    'Зерно' + NB + '— при 100' + TH + '%: коснись кадра дважды.', 'Не вышло. Текст выделен' + NB + '— скопируй его.',
-    'Страница обновилась. Открой фото заново.', 'Не получилось разобрать рецепт.', 'Рецепт применён. Не разобрано строк: 12.',
-    'Сохранено: 4096 × 2731, JPEG', 'Предел шкалы: ' + MI + '100', 'Здесь на весь экран не раскрыть.', 'Печать остановлена.',
-    'Kodachrome' + NB + '— на ленте', 'Сохранена: Своя 12'];
-  var FAILS = ['Файл слишком большой. Уменьши в' + NB + '«Ещё».', 'Здесь не сохранить. Открой в' + NB + 'браузере.',
-    'Файл не открылся. Подойдут JPEG и' + NB + 'PNG.', 'Файл больше 40' + NB + 'МБ' + NB + '— для макета много.',
-    'Кадр больше 64' + NB + 'Мп' + NB + '— для макета много.', 'Фото потерялось. Открой его заново.', 'Картинка не вернулась. Открой заново.'];
-  var ACTS = [['Сохранение отменено. Файл готов', 'Сохранить', false], ['Слишком часто. Подожди немного', 'Ещё раз', true],
-    ['Не вышло сохранить', 'Ещё раз', true], ['Kodachrome убрана с' + NB + 'ленты', 'Вернуть', false],
+    'Держать кадр' + NB + '— было', 'Тянуть за число' + NB + '— тоньше', 'Дважды по линейке' + NB + '— сброс', 'Ещё касание' + NB + '— формат',
+    'Ещё касание' + NB + '— радиус', 'Держать плёнку' + NB + '— примерка', 'Держать ручку' + NB + '— кадр без неё',
+    'Не скопировалось. Текст выделен', 'Страница обновилась. Открой фото заново', 'Рецепт не разобран',
+    'Рецепт применён · Не разобрано строк: 12', 'Сохранено: 4096 × 2731, JPEG', 'Предел: ' + MI + '100', 'На весь экран здесь нельзя',
+    'Остановлено', 'Kodachrome' + NB + '— на ленте', 'Сохранена: Своя 12'];
+  var FAILS = ['Файл слишком большой. Уменьши в' + NB + '«Ещё»', 'Здесь не сохранить. Открой в' + NB + 'браузере', 'Не открылось. Нужен JPEG или PNG',
+    'Не открылось. Файл больше 40' + NB + 'МБ', 'Не открылось. Кадр больше 64' + NB + 'Мп', 'Фото не найдено. Открой заново', 'Сбой графики. Обнови страницу'];
+  var ACTS = [['Не сохранено. Файл готов', 'Сохранить', false], ['Подожди немного', 'Ещё раз', true],
+    ['Не сохранилось', 'Ещё раз', true], ['Kodachrome убрана с' + NB + 'ленты', 'Вернуть', false],
     ['Поправки сброшены', 'Вернуть', false], ['Проявка сброшена', 'Вернуть', false], ['Своя 12 удалена', 'Вернуть', false]];
   var UNDO = ['Возвращено: Насыщенность ' + MI + '100 > +100', 'Отменено: Экспозиция +0,30 > ' + MI + '1,25', 'Отменено: Плёнка Kodachrome',
     'Возвращено: Бумага Vision 2383', 'Отменено: Радиус ×1,40 > ×0,50'];
-  var READ = [['×1,40', 'как у' + NB + 'плёнки'], ['~2½', 'нормальная'], ['+100', 'пурпурнее'], [MI + '100', 'холоднее'], ['+0,30', 'плотнее'],
+  var READ = [['×1,40', 'как у' + NB + 'плёнки'], ['2½', 'нормальная'], ['+100', 'пурпурнее'], [MI + '100', 'холоднее'], ['+0,30', 'плотнее'],
     [MI + '0,30', 'тусклее'], ['+1,00', 'пуш'], ['+0,30' + TH + 'EV', ''], ['100' + TH + '%', ''], ['35' + NB + 'мм', ''], ['полукадр', ''],
-    ['31', 'как у' + NB + 'плёнки'], ['+20', 'жёлтый'], ['~3½', 'жёсткая'], [MI + '0,50', 'пулл'], ['0', 'норма']];
+    ['31', 'как у' + NB + 'плёнки'], ['+20', 'жёлтый'], ['3½', 'жёсткая'], [MI + '0,50', 'пулл'], ['0', 'норма']];
   var PAPER_WORDS = ['мягкая, портретная', 'альбомная, лёгкая', 'чистая, прохладная', 'плотная, звонкая', 'кино, глубокая', 'кино, жёстче'];
 
   var results = [];
@@ -134,15 +130,15 @@ canvas.tape { display: block; background: var(--field); }
     slot(r, { name: 'top spacer', box: W - 4 - 64 - 48 - 116 - 8, cls: 't-label', text: '' });
     slot(r, { name: 'top ⋯', box: 48, cls: 't-label', text: '' });
     slot(r, { name: 'plate «Подтверди…»', box: 116, pad: 8, cls: 't-word t-bound x-top', text: 'Подтверди…' });
-    ['Сохранить', 'Печатаю…', 'Сжимаю…', 'Готово'].forEach(function (t) {
+    ['Сохранить', 'Печать…', 'Сжатие…', 'Готово'].forEach(function (t) {
       r = row(spec, 36); slot(r, { name: 'plate «' + t + '»', box: 116, pad: 8, cls: 't-word t-bound x-top', text: t }).style.marginLeft = (W - 124) + 'px';
     });
 
     // #edge
     r = row(spec, 28);
-    slot(r, { name: 'edge formula, opening', box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35' });
+    slot(r, { name: 'edge formula, opening', box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: 'CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35' });
     r = row(spec, 28);
-    slot(r, { name: 'edge formula, 61 characters (fades by design)', info: 1, box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35 · СВЕЧЕНИЕ 22' });
+    slot(r, { name: 'edge formula, 61 characters (fades by design)', info: 1, box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: 'CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35 · СВЕЧЕНИЕ 22' });
     SENT.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge sentence', box: W, pad: 12, left: 1, cls: 't-msg t-fixed', text: t }); });
     FAILS.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge failure (dot 6 + 8)', box: W, pad: 19, left: 1, cls: 't-msg t-fixed ink', text: t }).style.paddingLeft = '26px'; });
     UNDO.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge message (arrow drawn as «>»: 12 px + 10 px)', box: W, pad: 12 + 7, left: 1, cls: 't-msg t-fixed ink', text: t }).style.paddingLeft = '12px'; });
@@ -200,13 +196,13 @@ canvas.tape { display: block; background: var(--field); }
     cells('Фактура, вторые стороны', [['Формат', 'полукадр'], ['Радиус', '×2,00'], ['Свечение', '18'], ['Виньетка', '20']], 4);
     cells('Фактура, вторые стороны', [['Формат', '6×4,5'], ['Радиус', '×0,50'], ['Свечение', '18'], ['Виньетка', '20']], 4);
     cells('Печать', [['Бумага', 'Vision 2383'], ['Плотность', MI + '0,30'], ['Контраст', MI + '100']], 3);
-    cells('Печать, ч/б с бумагой', [['Бумага', 'Multigrade'], ['Плотность', '+2,00'], ['Градация', '~3½']], 3);
+    cells('Печать, ч/б с бумагой', [['Бумага', 'Multigrade'], ['Плотность', '+2,00'], ['Градация', '3½']], 3);
     cells('Свет', [['Экспозиция', '+0,30'], ['Тепло', MI + '100'], ['Оттенок', '+100']], 3);
     cells('Свет, ч/б', [['Экспозиция', MI + '3,00'], ['Фильтр', '+20']], 2);
     cells('Проявка', [['Пуш', '+1,00'], ['Насыщенность', MI + '100']], 2);
     cells('Плёнка', [['Плёнка', 'Kodachrome'], ['Сила', '100' + TH + '%']], 2);
     var lamp = ['Лампа', MI + '0,30']; lamp.w = 96;
-    cells('Проектор', [lamp], 1, 'Слайд не печатают' + NB + '— его смотрят на' + NB + 'просвет.');
+    cells('Проектор', [lamp], 1, 'Слайд смотрят на' + NB + 'просвет');
 
     // #rail, plain and selected (w600)
     [['Плёнка', 'Свет', 'Проявка', 'Печать', 'Фактура'], ['Плёнка', 'Свет', 'Проявка', 'Проектор', 'Фактура']].forEach(function (names, k) {
@@ -247,10 +243,9 @@ canvas.tape { display: block; background: var(--field); }
     // contact-sheet footer
     r = row(spec, 56); r.style.paddingLeft = '8px';
     var f = el('div', 'slot col left'); f.style.width = (cap - 16 - 84 - 84 - 48) + 'px'; f.style.alignItems = 'flex-start';
-    var f1 = el('span', 't-name ink', '~ Kodachrome'), f2 = el('span', 't-label', 'по мотивам'); f2.style.color = 'var(--ink-3)';
-    f.appendChild(f1); f.appendChild(f2); r.appendChild(f);
-    r._items.push({ name: 'sheet footer, film', el: f1, slotEl: f, limit: cap - 16 - 84 - 84 - 48, text: '~ Kodachrome' });
-    r._items.push({ name: 'sheet footer, «по мотивам»', el: f2, slotEl: f, limit: cap - 16 - 84 - 84 - 48, text: 'по мотивам' });
+    var f1 = el('span', 't-name ink', 'Kodachrome');
+    f.appendChild(f1); r.appendChild(f);
+    r._items.push({ name: 'sheet footer, film', el: f1, slotEl: f, limit: cap - 16 - 84 - 84 - 48, text: 'Kodachrome' });
     slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'На' + NB + 'ленту' });
     slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'О' + NB + 'плёнке' });
     slot(r, { name: 'close', box: 48, cls: 't-label', text: '', quiet: 1 });
@@ -471,7 +466,7 @@ canvas.tape { display: block; background: var(--field); }
       });
       host.appendChild(wrap);
     }
-    var F = '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35';
+    var F = 'CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35';
     [['.04em', 'letter-spacing:.04em'], ['0', 'letter-spacing:0'], ['-0.01em', 'letter-spacing:-.01em'], ['-0.02em', 'letter-spacing:-.02em']].forEach(function (c) {
       line('edge formula, 360 px, tracking ' + c[0], 360, [{ cls: 't-code t-fixed', text: F, style: c[1], pad: 12, h: 28 }]);
     });
