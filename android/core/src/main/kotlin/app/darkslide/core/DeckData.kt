@@ -188,6 +188,7 @@ internal object DeckData {
         "recipe.head.old" to (26 to "Проявка · рецепт"),
         "recipe.copy" to (26 to "Скопировать"),
         "recipe.paste" to (26 to "Вставить рецепт"),
+        "recipe.paste.short" to (26 to "Вставить"),
         "recipe.apply" to (26 to "Применить"),
         "recipe.cancel" to (26 to "Отмена"),
         "recipe.placeholder" to (26 to "Текст рецепта"),

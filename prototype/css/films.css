@@ -92,8 +92,8 @@
 .cs-plus > span { white-space: nowrap; line-height: 14px; }
 #v-films.is-tight .cs-plus > span { letter-spacing: -.03em; font-size: min(12px, calc(var(--c) * .185)); }   /* «Сохранить» clear of its outline */
 .cs-empty { flex: 1 1 0; min-width: 0; align-self: center; padding: 0 4px 0 8px; color: var(--ink-3); }
-.cs-foot, .lb-foot { flex: none; height: 56px; display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; }
-#app.is-short .cs-foot, #app.is-short .lb-foot { height: 48px; }
+.cs-foot { flex: none; height: 56px; display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; }
+#app.is-short .cs-foot { height: 48px; }
 .cs-who { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; }
 .cs-name { color: var(--ink); overflow: hidden; }
 .cs-btn { flex: none; min-width: 84px; height: 48px; padding: 0 4px; white-space: nowrap; text-align: center; }
@@ -105,14 +105,21 @@
 #app.is-wide .cs-foot > .x-close { display: none; }          /* at rest in the column there is nothing to close */
 
 /* ---------------------------------------------------------------------------
-   «Этикетка» (spec 5.4): pinned head, rows, pinned foot
+   «Этикетка»: the film's data sheet. A pinned head with the close button, then the text; no foot.
+   Headings run in (.t-code, the capitals of the ISO line), a hairline parts the four groups.
+   The texts inside «Ещё» have the same head, with a back arrow (js/views.js).
    --------------------------------------------------------------------------- */
-.lb-head { flex: none; padding: 14px 16px 10px; }
-.lb-name { color: var(--ink); }
-.lb-facts { color: var(--ink-2); margin-top: 6px; }
-.lb-body { padding: 0 16px 8px; border-top: 1px solid var(--line); }
-.lb-row { display: grid; grid-template-columns: calc(88px * var(--ts)) minmax(0, 1fr); padding: 9px 0; }
-.lb-k { color: var(--ink-3); padding-top: 3px; }
-.lb-v { color: var(--ink); }
-.lb-foot { justify-content: space-between; border-top: 1px solid var(--line); }
-.lb-foot > .cs-btn { text-align: left; padding-left: 8px; }
+.lb-head { flex: none; min-height: 56px; box-sizing: border-box; display: flex; align-items: center;
+           padding: 4px 4px 4px 16px; border-bottom: 1px solid var(--line); }
+.lb-who { flex: 1 1 auto; min-width: 0; }
+.lb-name { color: var(--ink); margin-right: -10px; white-space: nowrap; line-height: calc(24px * var(--ts)); }   /* into the empty side of the close box */
+.lb-facts { color: var(--ink-2); margin-top: 3px; }
+.lb-head > .x-close { margin: -4px 0; }
+.lb-text { padding: 0 16px 24px; }                          /* the text runs under the system gestures; its end stops above them */
+#app.is-wide .lb-text { padding-bottom: 8px; }
+.lb-part { padding: 8px 0; }
+.lb-part + .lb-part { border-top: 1px solid var(--line); }
+.lb-row { margin: 0; color: var(--ink); text-wrap: pretty; }
+.lb-row + .lb-row { margin-top: 8px; }
+.lb-k { color: var(--ink-2); white-space: nowrap; margin-right: calc(4px * var(--ts)); }
+.is-honest > .lb-row { color: var(--ink-2); }

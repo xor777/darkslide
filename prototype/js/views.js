@@ -82,6 +82,21 @@
     return g;
   }
 
+  // A setting with two or three short choices: one row of 48, the name at the left, the choices at the right,
+  // the chosen one in ink; where the words do not fit, the choices wrap under the name.
+  function choice(labelText, items, cls) {
+    var g = el('div', 'vw-choice' + (cls ? ' ' + cls : ''));
+    g.appendChild(el('div', 'vw-choice-l t-word', labelText));
+    var line = g.appendChild(el('div', 'vw-choice-r'));
+    items.forEach(function (it) {
+      var b = button('vw-word ' + (it.mono ? 't-val' : 't-name') + (it.on ? ' is-chosen' : ''), it.tap);
+      b.setAttribute('aria-pressed', it.on ? 'true' : 'false');
+      b.textContent = it.text;
+      line.appendChild(b);
+    });
+    return g;
+  }
+
   function mark() {
     var m = el('div', 'vw-mark');
     m.innerHTML = UI.icon('mark');
@@ -234,11 +249,53 @@
     else { drawRecipe(); UI.edge.note(text); }
   }
 
+  // Lines set two in a row, the second ones at one place x. A pair that does not fit there is parted: each of
+  // its lines takes a row. x is the middle, or as far to the right of it as parts the fewest pairs.
+  // More than one pair parted: one column.
+  function pairs(widths, room, gap) {
+    if (UI.state.setting('textScale') > 1.15) return { x: 0, parted: 0, together: function () { return false; } };      // larger text reads better in one
+    var middle = (room + gap) / 2, x = middle, all = [], i;
+    for (i = 0; i + 1 < widths.length; i += 2) all.push(i);
+    function parted(at) { return all.filter(function (j) { return widths[j] + gap > at || widths[j + 1] > room - at; }); }
+    all.map(function (j) { return widths[j] + gap; }).filter(function (v) { return v > middle; })
+      .sort(function (a, b) { return a - b; })
+      .forEach(function (v) { if (parted(v).length < parted(x).length) x = v; });
+    var broken = parted(x), n = broken.length;
+    return { x: n > 1 ? 0 : x, parted: n, together: function (j, size) { return n < 2 && j % 2 === 0 && j + 1 < size && broken.indexOf(j) < 0; } };
+  }
+
+  // The lines as they are copied, the short ones two in a row; lead: lines that stand alone before them (the first line
+  // of the light too, its widest). The second column stands at one place in both blocks. A film's name a little too long
+  // for its row makes the page smaller.
+  function setLines(boxes) {
+    var gap = 12, room = boxes[0].node.clientWidth - 32, film = boxes[0].node.children[1];
+    film.style.whiteSpace = 'nowrap';
+    var fit = (room - 1) / film.getBoundingClientRect().width;
+    film.style.whiteSpace = '';
+    var size = parseFloat(root.getComputedStyle(film).fontSize), widths = [];
+    if (fit < 1 && fit >= 0.9) boxes.forEach(function (b) { b.node.style.fontSize = size * fit + 'px'; });
+    boxes.forEach(function (b) {
+      if (widths.length % 2) widths.push(0);          // each block begins a pair of its own
+      b.from = widths.length;
+      b.lines = [].slice.call(b.node.children, b.lead);
+      b.lines.forEach(function (n) { widths.push(Math.ceil(n.getBoundingClientRect().width)); });
+    });
+    var p = pairs(widths, room, gap);
+    boxes.forEach(function (b) {
+      if (p.x) b.node.style.gridTemplateColumns = p.x + 'px minmax(0, 1fr)';
+      [].forEach.call(b.node.children, function (n, i) {
+        var j = b.from + i - b.lead, end = b.from + b.lines.length;
+        if (i < b.lead || !(p.together(j, end) || (j > b.from && p.together(j - 1, end)))) n.classList.add('is-full');
+      });
+    });
+  }
+
   function drawRecipe() {
     var body = bodies.recipe;
     if (!body) return;
     var frame = UI.state.frame;
     body.textContent = '';
+    var page = body.appendChild(el('div', 'v-scroll'));
 
     if (pasting) {
       // the field stands right under the head, its buttons above it, so the keyboard does not cover them
@@ -258,34 +315,39 @@
       cancel.textContent = UI.t('recipe.cancel');
       bar.appendChild(apply);
       bar.appendChild(cancel);
-      body.appendChild(bar);
-      body.appendChild(area);
-      area.addEventListener('focus', function () { body.scrollTop = 0; });
+      page.appendChild(bar);
+      page.appendChild(area);
+      area.addEventListener('focus', function () { page.scrollTop = 0; });
       return;
     }
 
-    var pre = el('pre', 'vw-recipe t-val', UI.recipe.text(frame));
+    var pre = el('div', 'vw-recipe vw-lines t-val');
     pre.setAttribute('data-native', '');
-    body.appendChild(pre);
+    UI.recipe.text(frame).split('\n').forEach(function (l) { pre.appendChild(el('div', null, l)); });
+    page.appendChild(pre);
 
-    var light = el('div', 'vw-light t-val');
+    var light = el('div', 'vw-light vw-lines t-val');
     light.appendChild(el('div', null, UI.t('recipe.frame')));
-    UI.recipe.lightLines(frame).forEach(function (l) { light.appendChild(el('div', null, l)); });
-    body.appendChild(light);
+    var lines = UI.recipe.lightLines(frame);
+    lines.forEach(function (l) { light.appendChild(el('div', null, l)); });
+    page.appendChild(light);
+    setLines([{ node: pre, lead: 2 }, { node: light, lead: 1 + lines.length % 2 }]);
 
-    var acts = el('div', 'vw-actions');
-    var copy = button('vw-act t-word', copyRecipe);
+    // what the page is for stays in sight: pinned under the text
+    var acts = el('div', 'vw-foot');
+    var copy = button('t-word', copyRecipe);
     copy.textContent = UI.t('recipe.copy');
     acts.appendChild(copy);
     if (!omitted.paste) {
-      var paste = button('vw-act t-word', function () {
+      var paste = button('t-word', function () {
         pasting = true;
         drawRecipe();
         resized();
         var a = doc.getElementById('recipe-paste');
         if (a) { try { a.focus(); } catch (e) { /* the user taps the field */ } }
       });
-      paste.textContent = UI.t('recipe.paste');
+      paste.textContent = UI.t('recipe.paste.short');
+      paste.setAttribute('aria-label', UI.t('recipe.paste'));
       acts.appendChild(paste);
     }
     body.appendChild(acts);
@@ -388,16 +450,23 @@
     drawMore();
   }
 
+  // The head of a text, in place of the standard head while the text is open: back to the list, the title, close.
+  function buildTextHead(body, view) {
+    var head = el('div', 'lb-head vw-text-head');
+    var back = button('vw-back', function () { card = false; drawMore(); resized(); body.scrollTop = listTop; });
+    back.innerHTML = UI.icon('back');
+    back.setAttribute('aria-label', UI.t('more.back'));
+    head.appendChild(back);
+    head.appendChild(el('h2', 'lb-name t-title', UI.t('more.how')));
+    var close = button('x-close', function () { UI.sheets.close(); });
+    close.innerHTML = UI.icon('close');
+    close.setAttribute('aria-label', UI.t('sheet.close'));
+    head.appendChild(close);
+    view.insertBefore(head, body);
+  }
+
   function drawCard(body) {
-    var back = button('vw-row vw-back t-word', function () { card = false; drawMore(); resized(); body.scrollTop = listTop; });
-    var ic = el('span', 'vw-back-i');
-    ic.innerHTML = UI.icon('back');
-    back.appendChild(ic);
-    back.appendChild(el('span', 'vw-row-l', UI.t('more.back')));
-    body.appendChild(back);
     var box = el('div', 'vw-card');
-    box.appendChild(mark());
-    box.appendChild(el('h2', 'vw-card-t t-title', UI.t('more.how')));
     UI.paras('how.text').forEach(function (p) {
       box.appendChild(el('p', 't-body', p));               // an empty line stands between two groups
     });
@@ -409,6 +478,7 @@
     if (!body) return;
     var S = UI.state, keep = body.scrollTop;
     body.textContent = '';
+    body.parentNode.classList.toggle('is-text', card);
     if (card) { drawCard(body); return; }
 
     body.appendChild(row(UI.t('more.recipe'), null, function () { UI.sheets.open('recipe'); }, 'is-main'));
@@ -434,7 +504,7 @@
     } else {
       body.appendChild(tiles(UI.t('more.size'), sizeTiles(), 'is-main vw-sizes'));
       var type = S.setting('exportType');
-      body.appendChild(tiles(UI.t('more.type'), ['jpeg', 'png'].map(function (t) {
+      body.appendChild(choice(UI.t('more.type'), ['jpeg', 'png'].map(function (t) {
         return { text: UI.t('more.type.' + t), on: type === t, mono: true,
                  tap: function () { S.setting('exportType', t); drawMore(); } };
       }), 'is-main'));
@@ -444,7 +514,7 @@
     body.appendChild(el('div', 'vw-caption t-label', UI.t('more.mock')));
 
     var ruler = S.setting('ruler');
-    body.appendChild(tiles(UI.t('more.ruler'), ['tape', 'needle'].map(function (r) {
+    body.appendChild(choice(UI.t('more.ruler'), ['tape', 'needle'].map(function (r) {
       return { text: UI.t('more.ruler.' + r), on: ruler === r,
                tap: function () { S.setting('ruler', r); drawMore(); } };
     })));
@@ -475,7 +545,7 @@
 
     if (!omitted.font) {
       var ts = S.setting('textScale');
-      body.appendChild(tiles(UI.t('more.font'), [[1, '100'], [1.15, '115'], [1.3, '130']].map(function (f) {
+      body.appendChild(choice(UI.t('more.font'), [[1, '100'], [1.15, '115'], [1.3, '130']].map(function (f) {
         return { text: UI.t('more.font.' + f[1]), on: ts === f[0], mono: true,
                  tap: function () { S.setting('textScale', f[0]); drawMore(); resized(); } };
       })));
@@ -535,7 +605,11 @@
   function reg(name, title, extra) {
     var def = {
       title: title,
-      build: function (body) { bodies[name] = body; body.classList.add('vw-body', 'vwb-' + name); },
+      build: function (body, view) {
+        bodies[name] = body;
+        body.classList.add('vw-body', 'vwb-' + name);
+        if (name === 'more') buildTextHead(body, view);
+      },
       onOpen: function (body) {
         if (name === 'frames') shootCurrent();
         if (name === 'more') {
@@ -561,10 +635,11 @@
   UI.views = {
     init: function () {
       reg('frames', 'frames.title');
-      reg('recipe', 'recipe.title');
+      reg('recipe', 'recipe.title', { scroll: false });       // its actions are pinned
       reg('history', 'history.title');
       reg('more', 'more.title');
 
+      UI.on('layout', function () { refresh(['recipe']); });
       UI.on('frame', function () { refresh(['frames', 'recipe', 'history', 'more']); });
       UI.on('look', function () { refresh(['recipe', 'more']); });
       UI.on('commit', function () { refresh(['recipe', 'more']); });

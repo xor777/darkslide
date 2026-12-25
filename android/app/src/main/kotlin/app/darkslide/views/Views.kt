@@ -13,6 +13,7 @@ import app.darkslide.shell.View
 
 /**
  * «Кадр», «Рецепт», «История», «Ещё» (js/views.js). The mechanics of the sheet and of the column are the shell's.
+ * «Ещё» draws its own head: its texts have another one than its list.
  * The bodies scroll themselves (scroll = false), so that «Назад» in «Ещё» finds the list where it was left.
  */
 object Views {
@@ -20,10 +21,10 @@ object Views {
         Sheets.register("frames", View("frames.title", scroll = false, onOpen = FramesView::opened) { FramesView.Body(this) })
         Sheets.register("recipe", View("recipe.title", scroll = false, onOpen = RecipeView::opened, onClose = RecipeView::closed) { RecipeView.Body(this) })
         Sheets.register("history", View("history.title", scroll = false, onOpen = HistoryView::opened) { HistoryView.Body(this) })
-        Sheets.register("more", View("more.title", scroll = false, onOpen = MoreView::opened, onClose = MoreView::closed) { MoreView.Body(this) })
+        Sheets.register("more", View(head = false, scroll = false, onOpen = MoreView::opened, onClose = MoreView::closed) { MoreView.Body(this) })
         UI.on<FrameEvent> { FramesView.changed(it) }
         MoreView.init()
-        // "card how|honest|fonts", "recipe copy|paste|apply", "own close", with the view open
+        // "card how|fonts", "recipe copy|paste|apply", "own close", with the view open
         Debug.on("card") { MoreView.open(it.firstOrNull()) }
         Debug.on("recipe") { when (it.firstOrNull()) { "copy" -> RecipeView.copy(); "paste" -> RecipeView.paste(); "apply" -> RecipeView.apply() } }
         Debug.on("own") { if (it.firstOrNull() == "close") FramesView.closeOwn() }

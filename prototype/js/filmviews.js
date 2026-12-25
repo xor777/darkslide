@@ -23,7 +23,6 @@
   var UI = FilmLab.ui = FilmLab.ui || {};
   var doc = root.document;
 
-  var LABEL_ROWS = ['character', 'goodFor', 'careful', 'pair', 'grainNote', 'haloNote', 'tryIt', 'honest'];
 
   function el(tag, cls, text) {
     var e = doc.createElement(tag);
@@ -226,45 +225,78 @@
   // «Этикетка»
   // ---------------------------------------------------------------------------
 
-  var lb = null;               // { name, facts, body, btnStrip }
+  // The data sheet of the film. Four parts, a hairline between them: what it is and how to shoot it (advice),
+  // what it is made of (specs), what is set in this frame, and the small print. A heading runs in: it opens
+  // the first line of its text, so that every line has the full width of the sheet.
+  var LABEL_PARTS = [
+    { id: 'advice', rows: ['character', 'goodFor', 'careful', 'tryIt'] },   // «Попробуй» answers «Осторожно»
+    { id: 'specs', rows: ['pair', 'grainNote', 'haloNote'] },
+    { id: 'here', rows: ['here'] },
+    { id: 'honest', rows: ['honest'] }
+  ];
+
+  var lb = null;               // { name, facts, head, body, text, film }
+
+  // A title stays on one line: the title role, smaller only as far as a long name needs it.
+  function fitTitle(node) {
+    node.style.fontSize = '';
+    var room = node.clientWidth, want = node.scrollWidth;
+    if (!room || want <= room) return;
+    var size = parseFloat(root.getComputedStyle(node).fontSize);
+    node.style.fontSize = Math.max(15, Math.floor(size * room / want * 4) / 4) + 'px';
+  }
+
+  // The last two words stay together, so that none ends the text alone on a line; a pair of more than 24 could be wider than one.
+  function tied(text) {
+    var end = text.lastIndexOf(' ');
+    if (end <= 0 || text.length - text.lastIndexOf(' ', end - 1) - 1 > 24) return text;
+    return text.slice(0, end) + '\u00A0' + text.slice(end + 1);
+  }
 
   function fillLabel() {
     if (!lb) return;
     var st = UI.state, film = st.film();
     if (!film) return;
+    if (lb.film !== film.id) lb.body.scrollTop = 0;       // another film is another card
+    lb.film = film.id;
     lb.name.textContent = film.name;
     lb.facts.textContent = UI.t('label.facts', {
       iso: film.iso,
       group: UI.has('label.group.' + film.group) ? UI.t('label.group.' + film.group) : ''
     });
-    lb.body.textContent = '';
-    function row(id, text) {
-      if (!text || text === '\u2026' || text === '...') return;      // only rows that have text
-      var r = lb.body.appendChild(el('div', 'lb-row'));
-      r.appendChild(el('div', 'lb-k t-label', UI.t('label.' + id)));
-      r.appendChild(el('div', 'lb-v t-body', text));
-    }
-    var label = film.label || {};
-    LABEL_ROWS.forEach(function (id) { row(id, label[id]); });
-    row('here', UI.recipe.facts(st.frame).join(' '));
-    lb.btnStrip.textContent = stripWord();
-    lb.btnStrip.classList.toggle('is-on', st.onStrip());
+    fitTitle(lb.name);
+    lb.text.textContent = '';
+    var label = film.label || {}, here = UI.recipe.facts(st.frame).join(' ');
+    LABEL_PARTS.forEach(function (part) {
+      var box = el('div', 'lb-part is-' + part.id);
+      part.rows.forEach(function (id) {
+        var text = id === 'here' ? here : label[id];
+        if (!text || text === '\u2026' || text === '...') return;      // only rows that have text
+        var p = box.appendChild(el('p', 'lb-row ' + (id === 'honest' ? 't-msg' : 't-body')));
+        // the first text says what the film is: it needs no heading
+        if (id !== 'character') {
+          p.appendChild(el('span', 'lb-k t-code', UI.t('label.' + id)));
+          p.appendChild(doc.createTextNode(' '));
+        }
+        p.appendChild(doc.createTextNode(tied(text)));
+      });
+      if (box.firstChild) lb.text.appendChild(box);
+    });
   }
 
   function buildLabel(body) {
     lb = {};
-    var head = body.appendChild(el('div', 'lb-head'));
-    lb.name = head.appendChild(el('div', 'lb-name t-title'));
-    lb.facts = head.appendChild(el('div', 'lb-facts t-code'));
-    lb.body = body.appendChild(el('div', 'lb-body v-scroll'));
-    var f = body.appendChild(el('div', 'lb-foot'));
-    lb.btnStrip = f.appendChild(button('cs-btn t-name t-bound'));
-    var close = f.appendChild(closeButton());
-    UI.press(lb.btnStrip, { tap: toggleStrip });
+    lb.head = body.appendChild(el('div', 'lb-head'));
+    var who = lb.head.appendChild(el('div', 'lb-who'));
+    lb.name = who.appendChild(el('div', 'lb-name t-title'));
+    lb.facts = who.appendChild(el('div', 'lb-facts t-code'));
+    var close = lb.head.appendChild(closeButton());
     UI.press(close, { tap: function () { UI.sheets.close(); } });
+    lb.body = body.appendChild(el('div', 'lb-body v-scroll'));
+    lb.text = lb.body.appendChild(el('div', 'lb-text'));
 
-    function refresh() { if (UI.sheets.shown === 'label') fillLabel(); }
-    ['frame', 'look', 'commit', 'history', 'strip', 'own'].forEach(function (t) { UI.on(t, refresh); });
+    function refresh() { if (UI.sheets.shown === 'label') { fillLabel(); UI.sheets.resize(); } }
+    ['frame', 'look', 'commit', 'history', 'own', 'layout'].forEach(function (t) { UI.on(t, refresh); });
   }
 
   // ---------------------------------------------------------------------------
@@ -288,7 +320,6 @@
         head: false,
         scroll: false,
         pad: true,
-        height: function (room) { return room; },
         build: buildLabel,
         onOpen: function () { fillLabel(); if (lb) lb.body.scrollTop = 0; },
         onClose: function () {

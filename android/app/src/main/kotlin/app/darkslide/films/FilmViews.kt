@@ -1,5 +1,6 @@
 package app.darkslide.films
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,15 +34,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.darkslide.core.FilmLab
 import app.darkslide.core.OwnToken
 import app.darkslide.core.Recipe
@@ -64,6 +69,9 @@ import app.darkslide.shell.main
 import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
 import app.darkslide.shell.settled
+import app.darkslide.views.TextHead
+import app.darkslide.views.TextScroller
+import app.darkslide.views.Title
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -74,7 +82,11 @@ import kotlin.math.min
  * history.
  */
 object FilmViews {
-    private val ROWS = listOf("character", "goodFor", "careful", "pair", "grainNote", "haloNote", "tryIt", "honest")
+    /**
+     * The card in four parts, a hairline between them: what the film is and how to shoot it, what it is made of, what is
+     * set in this frame, the small print. «Попробуй» answers «Осторожно».
+     */
+    private val PARTS = listOf(listOf("character", "goodFor", "careful", "tryIt"), listOf("pair", "grainNote", "haloNote"), listOf("here"), listOf("honest"))
 
     /** «Своя 3 удалена · Вернуть» in the footer: on the phone the edge line lies under the sheet. */
     private class Undo(val token: OwnToken?, val name: String) { var done = false }
@@ -85,7 +97,7 @@ object FilmViews {
     fun init() {
         Sheets.register("films", View(head = false, scroll = false, pad = true, height = { room, L -> geometry(room, L).height },
             onClose = ::endUndo) { Films() })
-        Sheets.register("label", View(head = false, scroll = false, pad = true, height = { room, _ -> room }, onClose = {
+        Sheets.register("label", View(head = false, scroll = false, pad = true, onClose = {
             // its close, a tap outside and Back bring the contact sheet back; another view in its place does not
             if (fromFilms) {
                 fromFilms = false
@@ -238,38 +250,46 @@ object FilmViews {
         }
     }
 
-    // ---- «Этикетка»
+    // ---- «Этикетка»: the film's data sheet
 
     @Composable
     private fun ColumnScope.Label() {
-        val L = Page.layout
         val film = settled { State.film() }
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp)) {
-            Txt(film.name, Type.title.free(), T.ink, wrap = true)
+        TextHead {
+            Title(film.name)
             val group = "label.group." + film.group
             Txt(UI.t("label.facts", "iso" to film.iso, "group" to if (UI.has(group)) UI.t(group) else "").uppercase(),
-                Type.code.free(), T.ink2, Modifier.padding(top = 6.dp), wrap = true)
+                Type.code.free(), T.ink2, Modifier.padding(top = 3.dp))
         }
-        Spacer(Modifier.fillMaxWidth().height(1.dp).drawBehind { drawRect(T.line) })
+        val here = settled { Recipe.facts(State.frame).joinToString(" ") }
         key(film.id) {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                for (id in ROWS) LabelRow(L, id, film.label[id])
-                LabelRow(L, "here", settled { Recipe.facts(State.frame).joinToString(" ") })
+            TextScroller(rememberScrollState()) {
+                // only rows that have text
+                val parts = PARTS.map { ids -> ids.map { it to if (it == "here") here else film.label[it].orEmpty() }.filter { (_, t) -> t !in NONE } }
+                parts.filter { it.isNotEmpty() }.forEachIndexed { i, rows ->
+                    if (i > 0) Spacer(Modifier.fillMaxWidth().height(1.dp).background(T.line))
+                    Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) { for ((id, text) in rows) LabelRow(id, text) }
+                }
             }
         }
-        Row(Modifier.fillMaxWidth().height(foot(L).dp).drawBehind { drawRect(T.line, size = Size(size.width, 1.dp.toPx())) }.padding(horizontal = 8.dp),
-            Arrangement.End, Alignment.CenterVertically) {
-            CloseButton()
-        }
     }
+    private val NONE = setOf("", "\u2026", "...")
 
-    /** Only rows that have text. */
+    /** The heading runs in: it opens the first line of its text. The first text says what the film is and needs none. */
     @Composable
-    private fun LabelRow(L: Layout, id: String, text: String?) {
-        if (text.isNullOrEmpty() || text == "\u2026" || text == "...") return
-        Row(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-            Txt(UI.t("label.$id"), Type.label.free(), T.ink3, Modifier.width((88 * L.ts).dp).padding(top = 3.dp), wrap = true)
-            Txt(text, Type.body.free(), T.ink, Modifier.weight(1f), wrap = true)
+    private fun LabelRow(id: String, text: String) {
+        val small = id == "honest"
+        val lead = Type.code.free().toSpanStyle().copy(color = T.ink2)
+        val run = buildAnnotatedString {
+            if (id != "character") {
+                withStyle(lead) { append(UI.t("label.$id").uppercase().replace(' ', '\u00A0')) }
+                withStyle(SpanStyle(letterSpacing = (4 * Page.layout.ts).sp)) { append(' ') }
+            }
+            // the last two words stay together, so that none ends the text alone on a line; a pair of more than 24 could be wider than one
+            val end = text.lastIndexOf(' ')
+            append(if (end > 0 && text.length - text.lastIndexOf(' ', end - 1) - 1 <= 24) text.replaceRange(end, end + 1, "\u00A0") else text)
         }
+        BasicText(run, Modifier.fillMaxWidth(), (if (small) Type.msg else Type.body).free().copy(lineBreak = LineBreak.Paragraph),
+            color = { if (small) T.ink2 else T.ink })
     }
 }

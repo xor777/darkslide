@@ -1,11 +1,10 @@
 package app.darkslide.views
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,7 +27,6 @@ import app.darkslide.core.t
 import app.darkslide.shell.Back
 import app.darkslide.shell.Check
 import app.darkslide.shell.Edge
-import app.darkslide.shell.Ico
 import app.darkslide.shell.Page
 import app.darkslide.shell.Perf
 import app.darkslide.shell.Sheets
@@ -37,8 +35,6 @@ import app.darkslide.shell.T
 import app.darkslide.shell.Txt
 import app.darkslide.shell.Type
 import app.darkslide.shell.ink
-import app.darkslide.shell.press
-import app.darkslide.shell.rememberPress
 import app.darkslide.shell.settled
 import kotlin.math.max
 import kotlinx.coroutines.delay
@@ -60,7 +56,8 @@ internal object MoreView {
     @Composable
     fun Body(scope: ColumnScope) = with(scope) {
         val c = card
-        if (c == null) Scroller(list) { List() } else Scroller(page) { Card(c) }
+        if (c == null) { ListHead(UI.t("more.title")); Scroller(list) { List() } }
+        else { TextHead({ card = null }) { Title(UI.t(if (c == "fonts") "more.licences" else "more.how")) }; TextScroller(page.scroll) { Card(c) } }
     }
 
     @Composable
@@ -71,19 +68,19 @@ internal object MoreView {
 
         Tiles(UI.t("more.size"), sizes(), main = true, mono = true, across = 2)
         val type = settled { State.settings.exportType }
-        Tiles(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, main = true, mono = true)
+        Choice(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, main = true, mono = true)
 
         Box(Modifier.padding(top = 8.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(T.line))
 
         val ruler = settled { State.settings.ruler }
-        Tiles(UI.t("more.ruler"), listOf("tape", "needle").map { r -> Tile(UI.t("more.ruler.$r"), r == ruler) { State.setting("ruler", r) } })
+        Choice(UI.t("more.ruler"), listOf("tape", "needle").map { r -> Tile(UI.t("more.ruler.$r"), r == ruler) { State.setting("ruler", r) } })
         Switch("more.click", "click")
         Switch("more.hist", "histogram")
         Speed()
         val any = settled { State.anyModified() }
         Line(UI.t("more.resetAll"), inert = !any) { if (State.resetAll() != null) undoable("reset.all") }
         val ts = settled { State.settings.textScale }
-        Tiles(UI.t("more.font"), listOf(1.0 to "100", 1.15 to "115", 1.3 to "130").map { (v, n) -> Tile(UI.t("more.font.$n"), v == ts) { State.setting("textScale", v) } }, mono = true)
+        Choice(UI.t("more.font"), listOf(1.0 to "100", 1.15 to "115", 1.3 to "130").map { (v, n) -> Tile(UI.t("more.font.$n"), v == ts) { State.setting("textScale", v) } }, mono = true)
         Switch("more.check", "check")
         if (Page.check) Check.counts.let { Caption(UI.t("check.line", "a" to it.cancelled, "b" to it.undone, "c" to it.savetouch)) }
 
@@ -142,24 +139,13 @@ internal object MoreView {
 
     @Composable
     private fun Card(name: String) {
-        val p = rememberPress()
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).press(p, scroll = true) { card = null }.padding(16.dp, 6.dp),
-            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-        ) {
-            val ink = p.ink(T.ink)
-            Ico("back", { ink.value })
-            Txt(UI.t("more.back"), Type.word.free(), ink)
-        }
-        Column(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 16.dp)) {
-            if (name == "how") Mark(Modifier.padding(0.dp, 8.dp, 0.dp, 12.dp))
-            Txt(UI.t(if (name == "fonts") "more.licences" else "more.how"), Type.title.free(), T.ink, Modifier.padding(bottom = 12.dp), wrap = true)
-            if (name == "fonts") {
-                for (file in LICENCES) Licence(file)
-                Txt(UI.t("licences.names"), Type.label.even(), T.ink2, wrap = true)
-            } else for (text in UI.paras("how.text")) {
-                if (text.isEmpty()) Box(Modifier.height(8.dp)) else Txt(text, Type.body.even(), T.ink2, Modifier.padding(bottom = 8.dp), wrap = true)
-            }
+        Spacer(Modifier.height(12.dp))
+        if (name == "fonts") {
+            for (file in LICENCES) Licence(file)
+            Txt(UI.t("licences.names"), Type.label.even(), T.ink2, wrap = true)
+        } else UI.paras("how.text").forEachIndexed { i, text ->
+            if (i > 0) Spacer(Modifier.height(8.dp))
+            if (text.isNotEmpty()) Txt(text, Type.body.even(), T.ink2, wrap = true)
         }
     }
 

@@ -13,12 +13,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.darkslide.core.UI
 import app.darkslide.core.t
@@ -86,6 +91,46 @@ internal fun Tiles(label: String, tiles: List<Tile>, main: Boolean = false, mono
                     ) { Txt(t.text, if (mono) Type.value.free() else Type.name.free(), p.ink(if (t.on) T.ink else T.ink2)) }
                 }
             }
+        }
+    }
+}
+
+/**
+ * A setting with two or three short choices in one row of 48: the name at the left, the choices at the right, the chosen one in
+ * ink. Where the words do not fit, the choices stand under the name.
+ */
+@Composable
+internal fun Choice(label: String, words: List<Tile>, main: Boolean = false, mono: Boolean = false) {
+    Layout({
+        Txt(label, Type.word.free(), if (main) T.ink else T.ink2, wrap = true)
+        Row {
+            for (t in words) {
+                val p = rememberPress()
+                Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).press(p, selected = t.on, scroll = true, tap = t.tap).padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Txt(t.text, if (mono) Type.value.free() else Type.name.free(), p.ink(if (t.on) T.ink else T.ink2)) }
+            }
+        }
+    }, Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp)) { (name, row), c ->
+        val choices = row.measure(Constraints())
+        val text = name.measure(Constraints(maxWidth = c.maxWidth))
+        if (text.width + 6.dp.roundToPx() + choices.width <= c.maxWidth) {
+            val h = maxOf(text.height, choices.height)
+            layout(c.maxWidth, h) { text.place(0, (h - text.height) / 2); choices.place(c.maxWidth - choices.width, (h - choices.height) / 2) }
+        } else {
+            val top = 14.dp.roundToPx()
+            layout(c.maxWidth, top + text.height + choices.height) { text.place(0, top); choices.place(-10.dp.roundToPx(), top + text.height) }
+        }
+    }
+}
+
+/** The two actions a page is for, pinned under its scroller: a row of 48 under a hairline, half of it each. */
+@Composable
+internal fun Foot(vararg list: Triple<String, String?, () -> Unit>) {
+    Row(Modifier.fillMaxWidth().height(48.dp).drawBehind { drawRect(T.line, size = Size(size.width, 1.dp.toPx())) }) {
+        for ((word, label, tap) in list) {
+            val p = rememberPress()
+            Box(Modifier.weight(1f).fillMaxHeight().press(p, label, tap = tap), contentAlignment = Alignment.Center) { Txt(word, Type.word.free(), T.ink) }
         }
     }
 }

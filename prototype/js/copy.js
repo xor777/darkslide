@@ -244,7 +244,7 @@
     'recipe.frame': 'Свет в рецепт не входит',
     'recipe.frame.old': 'Кадр — в рецепт не входит',       // the caption of the first draft: the parser still skips it in a pasted text
     'recipe.head.old': 'Проявка · рецепт',                  // the header before the app had its name: skipped in a pasted text too
-    'recipe.copy': 'Скопировать', 'recipe.paste': 'Вставить рецепт',
+    'recipe.copy': 'Скопировать', 'recipe.paste': 'Вставить рецепт', 'recipe.paste.short': 'Вставить',
     'recipe.apply': 'Применить', 'recipe.cancel': 'Отмена',
     'recipe.placeholder': 'Текст рецепта'
   });
