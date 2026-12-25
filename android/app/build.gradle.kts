@@ -15,6 +15,17 @@ android {
         versionName = "0.5"
     }
 
+    buildTypes {
+        // The compact build: optimised by R8, not debuggable. Signed with the debug key on purpose: only the same
+        // signature installs over a debug-signed build and keeps its data. A build for publication needs its own key.
+        release {
+            isMinifyEnabled = true
+            isDebuggable = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
