@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only here: with it all roads of the touch feedback can be tried on the phone (feel/Feel.kt). The release has none. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+</manifest>

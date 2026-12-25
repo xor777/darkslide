@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -28,7 +27,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -70,12 +68,6 @@ internal fun StageLayer(L: Layout) {
         }
     }, Modifier.fillMaxSize(), onRelease = { if (attached === it) { attached = null; Stage.engine.detach() } })
 
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val tick: (Int) -> Unit = { view.performHapticFeedback(it) }
-        Turn.haptic = tick
-        onDispose { if (Turn.haptic === tick) Turn.haptic = null }
-    }
     Box(Modifier.fillMaxSize()
         .semantics { contentDescription = UI.t("top.frame"); onClick { Stage.hide(); true } }
         .pointerInput(Unit) {

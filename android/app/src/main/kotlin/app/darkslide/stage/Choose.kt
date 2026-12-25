@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.label
+import app.darkslide.feel.Feel
+import app.darkslide.feel.Track
+import app.darkslide.feel.Weight
 import app.darkslide.shell.Back
 import app.darkslide.shell.Layout
 import app.darkslide.shell.T
@@ -48,6 +51,9 @@ internal object Choose {
         private set
     private var from = 0f                        // the row under the hairline where [last] was counted
     private var origin = 0f
+    /** The list is a ruler stood upright: a row passes where the one under the hairline changes, and it has two ends. */
+    private var track: Track? = null
+    private var lastDy = 0f
 
     fun init() {
         Back.on(40, { isOpen }) { Gestures.drop() }
@@ -67,6 +73,8 @@ internal object Choose {
         from = i.toFloat()
         origin = 0f
         at = from
+        lastDy = 0f
+        track = Feel.track(List(list.size - 1) { (it + .5) * ROW }, -1.0, 0.0, (list.size - 1.0) * ROW, i * ROW.toDouble())
         isOpen = true
         return true
     }
@@ -74,12 +82,12 @@ internal object Choose {
     /** [dy]: dp from where the choice began; up brings the later controls. */
     fun move(dy: Float) {
         if (!isOpen) return
-        val was = at.roundToInt()
         val want = from - (dy - origin) / ROW
         at = want.coerceIn(0f, rows.size - 1f)
         if (at != want) { from = at; origin = dy }               // past an end: the way back starts at once
-        // several rows in one sample of a fast finger are one tick
-        if (at.roundToInt() != was) Turn.tick()
+        val met = track?.move(at * ROW.toDouble(), (lastDy - dy).toDouble(), Feel.time)
+        lastDy = dy
+        if (met != null) Feel.play(met, if (rows[at.roundToInt()].head != null) Weight.FULL else Weight.LIGHT)
     }
 
     fun end() {

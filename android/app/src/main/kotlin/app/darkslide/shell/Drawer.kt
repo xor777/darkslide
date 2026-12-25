@@ -19,6 +19,8 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import app.darkslide.core.State
 import app.darkslide.core.UI
+import app.darkslide.feel.Feel
+import app.darkslide.feel.Signal
 import app.darkslide.stage.Loop
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
@@ -69,8 +71,11 @@ object Drawer {
         if (gone != Page.hidden) { State.ui.hidden = gone; UI.emit("hidden", gone) }
     }
 
-    /** To a rest: the whole way in the time the photo's padding takes, a part of it in its share. */
-    fun go(on: Boolean) {
+    /**
+     * To a rest: the whole way in the time the photo's padding takes, a part of it in its share. [latch]: the hand that let
+     * it go feels it come to rest there.
+     */
+    fun go(on: Boolean, latch: Boolean = false) {
         drop()
         pinned = false
         val back = out && !on
@@ -79,6 +84,7 @@ object Drawer {
         val to = if (on) 1f else 0f
         Loop.tween(NAME, if (from == to) 0f else maxOf(MIN_MS, Ease.PAD * abs(to - from)), Loop.STD, { k -> move(from + (to - from) * k) }) {
             move(to)
+            if (latch) Feel.play(Signal.LATCH)
             if (back && taps >= 2 && Edge.hint("drawer")) taps = 0
         }
     }
@@ -200,7 +206,8 @@ object Drawer {
         if (cancelled || blocked) { go(out && !blocked); return }
         val L = Page.layout
         val v = f.speed.calculateVelocity().let { if (L.wide) it.x else it.y } / L.density
-        go(lands(f.rest, away, v))
+        val on = lands(f.rest, away, v)
+        go(on, latch = on != f.rest)                                    // back where it came from is no landing
     }
 
     /**

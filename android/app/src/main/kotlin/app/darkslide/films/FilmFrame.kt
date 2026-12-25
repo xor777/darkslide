@@ -65,7 +65,7 @@ internal fun FilmFrame(entry: String, z: FrameSize, rank: Int, tab: String? = nu
         Modifier.width(z.width.dp).height(z.height.dp).press(
             p, label = Lenta.fullName(entry), selected = on, scroll = true,
             onDown = { was[0] = State.applied() == entry },
-            hold = { Stage.hold("film", entry) }, release = { Stage.release() },
+            hold = { Stage.hold("film", entry, felt = true) }, release = { Stage.release() },
         ) { tap(entry, was[0]) }.padding(top = z.top.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

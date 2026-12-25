@@ -17,6 +17,7 @@ import app.darkslide.core.ModelStorage
 import app.darkslide.core.SettingEvent
 import app.darkslide.core.State
 import app.darkslide.core.UI
+import app.darkslide.feel.Feel
 import app.darkslide.films.FilmViews
 import app.darkslide.films.Lenta
 import app.darkslide.films.Thumbs
@@ -94,7 +95,7 @@ object Shell {
 
         // the mockup's order; a module that throws leaves the page running without it
         val modules = listOf<Pair<String, () -> Unit>>(
-            "stage" to Stage::init, "ruler" to Ruler::init, "panel" to Panel::init, "lenta" to Lenta::init, "thumbs" to Thumbs::init,
+            "feel" to Feel::init, "stage" to Stage::init, "ruler" to Ruler::init, "panel" to Panel::init, "lenta" to Lenta::init, "thumbs" to Thumbs::init,
             "filmviews" to FilmViews::init, "views" to Views::init, "proba" to Proba::init, "io" to Io::init,
         )
         for ((name, init) in modules) try { init() } catch (e: Exception) { fail("$name init failed", e) }
@@ -200,7 +201,7 @@ object Keys {
             }
             KeyEvent.KEYCODE_PAGE_UP -> Ruler.step(1, "major")
             KeyEvent.KEYCODE_PAGE_DOWN -> Ruler.step(-1, "major")
-            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> if (first) Ruler.reset()
+            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> if (first) Ruler.reset(felt = false)
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (first) Ruler.keypad(true)
             KeyEvent.KEYCODE_DPAD_UP -> State.walk(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> State.walk(1)

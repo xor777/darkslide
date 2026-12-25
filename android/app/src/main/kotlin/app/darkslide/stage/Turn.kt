@@ -1,7 +1,6 @@
 package app.darkslide.stage
 
 import android.os.SystemClock
-import android.view.HapticFeedbackConstants
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +14,8 @@ import app.darkslide.core.frameWithFilm
 import app.darkslide.core.frameWithOwn
 import app.darkslide.core.label
 import app.darkslide.core.toEngine
+import app.darkslide.feel.Feel
+import app.darkslide.feel.Signal
 import app.darkslide.films.Lenta
 import app.darkslide.ruler.Grip
 import app.darkslide.ruler.Ruler
@@ -41,10 +42,6 @@ internal object Turn {
     /** Steps are under way: Back takes them back (a grip has the ruler's own link). Compose state. */
     private var stepping by mutableStateOf(false)
     private var on = false
-
-    /** The view that ticks, given by the layer while it is on screen. */
-    var haptic: ((Int) -> Unit)? = null
-    fun tick() { haptic?.invoke(HapticFeedbackConstants.CLOCK_TICK) }
 
     // for the hint
     private var elsewhere = 0
@@ -134,22 +131,20 @@ internal object Turn {
         private fun now(): String? = if (films) State.applied() else State.paper()?.id
 
         fun move(dx: Float) {
+            var met: Signal? = null                              // several steps in one sample of a fast finger are one signal
             while (abs(dx - at) >= STEP) {
                 val right = dx > at
                 val dir = if (right) -1 else 1
                 val was = now()
-                if (films) Lenta.stepFilm(dir) else Lenta.stepPaper(dir)
-                if (now() == was) {                              // the end of the strip: the way back starts at once
-                    if (stopped != dir) haptic?.invoke(HapticFeedbackConstants.CONTEXT_CLICK)
-                    stopped = dir
-                    at = dx
-                    return
-                }
+                val step = if (!films) Lenta.stepPaper(dir) else if (Lenta.stepFilm(dir)) Signal.TOOTH else Signal.WALL
+                val moved = now() != was
+                if (step != Signal.WALL || stopped != dir) met = maxOf(met ?: step, step)
+                stopped = if (step == Signal.WALL) dir else 0    // told once, however far the finger goes on
+                if (!moved) { at = dx; break }                   // the end of the strip: the way back starts at once
                 taken++
-                stopped = 0
                 at += if (right) STEP else -STEP
-                tick()
             }
+            met?.let { Feel.play(it) }
         }
 
         /** The history too stands as it stood: nothing to redo that was not there before, and what was there still is. */

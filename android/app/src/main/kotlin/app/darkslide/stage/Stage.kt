@@ -27,6 +27,8 @@ import app.darkslide.core.neutralOf
 import app.darkslide.core.place
 import app.darkslide.core.t
 import app.darkslide.core.toEngine
+import app.darkslide.feel.Feel
+import app.darkslide.feel.Signal
 import app.darkslide.film.EngineChange
 import app.darkslide.film.FilmEngine
 import app.darkslide.film.FilmEngines
@@ -571,8 +573,8 @@ object Stage {
         truth?.let(engine::setAll)
     }
 
-    /** While held the photo shows: "was" the original; "control", id or "place", id the frame without it; "film", entry another film. */
-    fun hold(kind: String, arg: String = ""): Boolean {
+    /** While held the photo shows: "was" the original; "control", id or "place", id the frame without it; "film", entry another film. [felt]: a finger holds it. */
+    fun hold(kind: String, arg: String = "", felt: Boolean = false): Boolean {
         if (truth == null) return false
         // «Плёнка» as a cell or a place: there is nothing to take away but the film, so the original
         val what = if ((kind == "control" || kind == "place") && arg == "film") "was" else kind
@@ -593,6 +595,7 @@ object Stage {
             "film" -> { h.mix = 1f; engine.setAll(target!!); Loop.request() }
             else -> Loop.tween("hold", 150f, Loop.STD, { k -> h.mix = k; mixInto(h.target!!, k) })
         }
+        if (felt) Feel.play(Signal.TOOTH)
         return true
     }
 
@@ -698,10 +701,21 @@ object Stage {
     private var keepX: Float? = null
     private var keepY: Float? = null
 
-    internal fun pinchStart() { keepX = null; keepY = null }
+    /** What this pinch has been told already: the zoom's home and its end answer once each. */
+    private val met = HashSet<Signal>()
+
+    internal fun pinchStart() { keepX = null; keepY = null; met.clear() }
 
     /** Two fingers: their middle went from mx, my to nx, ny and their distance grew [ratio] times. */
     internal fun pinchBy(mx: Float, my: Float, nx: Float, ny: Float, ratio: Float) {
+        val was = zoomNow
+        pinch(mx, my, nx, ny, ratio)
+        val top = engine.getView().maxZoom * .9999f
+        val here = if (was > 1.001f && !zoomed) Signal.NOTCH else if (was < top && zoomNow >= top) Signal.WALL else return
+        if (met.add(here)) Feel.play(here)
+    }
+
+    private fun pinch(mx: Float, my: Float, nx: Float, ny: Float, ratio: Float) {
         val v = engine.getView()
         val r = engine.imageRect()
         if (r.isEmpty) return

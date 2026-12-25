@@ -41,7 +41,7 @@ internal object Gestures {
             if (hypot(x - xr, y - yr) >= 3 * Page.layout.density && instrument(this)) {
                 xr = x; yr = y
                 main.postDelayed(timer, HOLD)
-            } else { held = true; Stage.hold("was") }
+            } else { held = true; Stage.hold("was", felt = true) }
         }
     }
     private data object Pan : G

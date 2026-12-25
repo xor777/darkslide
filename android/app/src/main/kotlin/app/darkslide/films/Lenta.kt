@@ -53,6 +53,7 @@ import app.darkslide.core.curvePath
 import app.darkslide.core.has
 import app.darkslide.core.papersOf
 import app.darkslide.core.t
+import app.darkslide.feel.Signal
 import app.darkslide.shell.Debug
 import app.darkslide.shell.Ease
 import app.darkslide.shell.Edge
@@ -167,11 +168,16 @@ object Lenta {
         return true
     }
 
-    /** The softer (−1) or the harder (+1) paper. */
-    fun stepPaper(dir: Int) {
+    /**
+     * The softer (−1) or the harder (+1) paper. What the hand meets there: the film's usual paper, an end of the row (also
+     * when there was no paper to go on to), or just the next one.
+     */
+    fun stepPaper(dir: Int): Signal {
         val list = UI.papersOf(State.film())
         val i = list.indexOfFirst { it.id == State.paper()?.id }
-        if (i >= 0) list.getOrNull(i + dir)?.let { State.setPaper(it.id) }
+        val next = if (i >= 0) list.getOrNull(i + dir) else null
+        if (next == null || State.setPaper(next.id) == null) return Signal.WALL
+        return if (next.id == State.film().paper) Signal.NOTCH else if (i + 2 * dir !in list.indices) Signal.WALL else Signal.TOOTH
     }
 
     // ---- The strip

@@ -130,7 +130,7 @@ private fun WindowRow(L: Layout, modifier: Modifier) {
     Row(modifier.height(L.win.dp)) {
         val was = rememberPress()
         WinButton(L, Modifier.width(64.dp).press(was, holdMs = 250,
-            hold = { Stage.hold("was") }, release = { Stage.release() }) { Stage.was(700) }) {
+            hold = { Stage.hold("was", felt = true) }, release = { Stage.release() }) { Stage.was(700) }) {
             Txt(UI.t("win.was"), Type.was.bound(), was.ink())
         }
         if (film) {
@@ -279,7 +279,7 @@ private fun RowScope.CellBox(L: Layout, cell: Cell, modifier: Modifier) {
     Box(
         modifier.fillMaxHeight()
             .press(p, selected = on,
-                hold = { State.shown(cell.id).let { if (it == "film") Stage.hold("was") else Stage.hold("control", it) } },
+                hold = { State.shown(cell.id).let { if (it == "film") Stage.hold("was", felt = true) else Stage.hold("control", it, felt = true) } },
                 release = { Stage.release() }) { State.pick(cell.id) }
             .drawBehind { if (on) drawRect(T.ink, Offset(size.width / 2 - 6.dp.toPx(), 0f), Size(12.dp.toPx(), 2.dp.toPx())) },
         contentAlignment = Alignment.Center,
@@ -318,7 +318,7 @@ private fun RailRow(L: Layout, modifier: Modifier) {
             Box(
                 Modifier.weight(weights[i]).fillMaxHeight().press(p, selected = on,
                     // the frame without this place's corrections; «Плёнка» shows the original (spec 6.3)
-                    hold = { if (place.id == "film") Stage.hold("was") else Stage.hold("place", place.id) },
+                    hold = { if (place.id == "film") Stage.hold("was", felt = true) else Stage.hold("place", place.id, felt = true) },
                     release = { Stage.release() }) { State.select(place.id) },
                 contentAlignment = Alignment.Center,
             ) {

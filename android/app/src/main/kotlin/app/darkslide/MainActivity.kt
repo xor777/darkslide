@@ -5,10 +5,12 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import app.darkslide.feel.Feel
 import app.darkslide.shell.Keys
 import app.darkslide.shell.Page
 import app.darkslide.shell.Screen
@@ -21,6 +23,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Shell.boot(this, savedInstanceState)
         window.decorView.setOnApplyWindowInsetsListener { v, insets -> Page.measure(this); v.onApplyWindowInsets(insets) }
+        Feel.attach(window.decorView)
         setContent { Screen() }
         if (savedInstanceState == null) debugIntent(intent)
     }
@@ -44,6 +47,9 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         Shell.stop()
     }
+
+    /** Whatever a touch causes is caused within this call: [Feel] knows by it how old the touch is. */
+    override fun dispatchTouchEvent(e: MotionEvent) = Feel.during(e.eventTime) { super.dispatchTouchEvent(e) }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent) = Keys.down(event) || super.onKeyDown(keyCode, event)
     override fun onKeyUp(keyCode: Int, event: KeyEvent) = Keys.up(event) || super.onKeyUp(keyCode, event)

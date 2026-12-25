@@ -4,9 +4,7 @@ import android.animation.ValueAnimator
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.View
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +33,11 @@ import app.darkslide.core.ValueEvent
 import app.darkslide.core.control
 import app.darkslide.core.scale
 import app.darkslide.core.t
+import app.darkslide.feel.Feel
+import app.darkslide.feel.Signal
+import app.darkslide.feel.Stops
+import app.darkslide.feel.Track
+import app.darkslide.feel.Weight
 import app.darkslide.films.Lenta
 import app.darkslide.shell.Back
 import app.darkslide.shell.Check
@@ -52,7 +55,6 @@ import app.darkslide.shell.SheetEvent
 import app.darkslide.shell.main
 import app.darkslide.shell.press
 import app.darkslide.stage.Stage
-import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -65,6 +67,9 @@ interface Grip {
     /** The start value returns, nothing is written. */
     fun cancel()
 }
+
+/** What the hand is told of a step: nothing (it was not on the glass), every step, or only the click-stops passed. */
+enum class Felt { NOT, STEPS, STOPS }
 
 /**
  * The instrument (js/ruler.js): a tape under a fixed red hairline sets every number (spec 4). This file holds its
@@ -114,14 +119,11 @@ object Ruler {
         private set
     internal val needle get() = State.settings.ruler == "needle"
 
-    /** The view that vibrates: no permission is needed that way. The band gives it and it outlives the band, for a drag from elsewhere is felt too. */
-    internal var haptic = WeakReference<View>(null)
-
     private var magTo = 0f
     private var magAt = 0L
     private var looping = false
 
-    private class Glide(val reset: Boolean, val id: String, val from: Double, val to: Double, val t0: Long, val dur: Int)
+    private class Glide(val reset: Boolean, val felt: Boolean, val id: String, val from: Double, val to: Double, val t0: Long, val dur: Int)
     private var glide: Glide? = null
 
     private fun now() = SystemClock.uptimeMillis()
@@ -132,24 +134,21 @@ object Ruler {
     private fun invalidate() { redraw++ }
     private fun later(ms: Long) { main.postDelayed(::invalidate, ms) }
 
-    // ---- «Засечка» and the ends (spec 4.3). Both are always felt; the notch is also heard while «Щелчок на засечке» is on.
+    // ---- «Засечка» and the ends (spec 4.3): seen always, told to the hand (and by [Feel] to the ear) when it was on the glass
 
-    private fun buzz(kind: Int) { haptic.get()?.performHapticFeedback(kind) }
-
-    private fun notch() {
+    private fun notch(felt: Boolean = true) {
         hairUntil = now() + 90
         later(100)
-        buzz(HapticFeedbackConstants.CLOCK_TICK)
-        if (State.settings.click) Click.play()
+        if (felt) Feel.play(Signal.NOTCH)
         invalidate()
     }
 
-    private fun stop(dir: Int) {
+    private fun stop(dir: Int, felt: Boolean = true) {
         val s = scale ?: return
         endP = s.p(if (dir < 0) s.min else s.max)
         endUntil = now() + 200
         later(210)
-        buzz(HapticFeedbackConstants.CONTEXT_CLICK)
+        if (felt) Feel.play(Signal.WALL)
         invalidate()
     }
 
@@ -191,7 +190,7 @@ object Ruler {
     /** The tape seats on a value: 80 ms. */
     private fun settle(to: Double) {
         if (still() || !shown || abs(to - pos) < .02) { glide = null; pos = to; invalidate(); return }
-        glide = Glide(false, id, pos, to, now(), 80)
+        glide = Glide(false, false, id, pos, to, now(), 80)
         animate()
     }
 
@@ -202,7 +201,7 @@ object Ruler {
         glide = null
         pos = pd
         State.reset(g.id)
-        notch()
+        notch(g.felt)
     }
 
     private val fineOff = Runnable { setMag(0f) }
@@ -257,10 +256,11 @@ object Ruler {
 
     // ---- The drag (spec 4.2), whoever holds it: a finger on the tape or a [Grip]. One at a time.
 
-    private class Drag(val id: String, val fine: Boolean, var s: Double, val lo: Double, val hi: Double) {
+    private class Drag(val id: String, val fine: Boolean, var s: Double, val lo: Double, val hi: Double, lines: List<Double>) {
         val f = if (fine) Flat.FINE else Flat.COARSE
-        var inFlat = abs(s) <= f
-        var atEnd = s <= lo || s >= hi
+        val gear = if (fine) 10.0 else 1.0
+        /** What the hand meets, in dp of its own travel. */
+        val track: Track = Feel.track(lines.map { it * gear }, f * gear, lo * gear, hi * gear, s * gear)
     }
     private var turn: Drag? = null
     /** Compose state: Back belongs to the drag while it is on. */
@@ -278,7 +278,9 @@ object Ruler {
         glide?.let { pos = it.to }          // still seating: from the value, not from where the tape is on its way to it
         glide = null
         val f = if (fine) Flat.FINE else Flat.COARSE
-        val d = Drag(id, fine, Flat.unfold(pos - pd, f), Flat.unfold(s.p(s.min) - pd, f), Flat.unfold(s.p(s.max) - pd, f))
+        fun at(p: Double) = Flat.unfold(p - pd, f)
+        val lines = Stops.of(s, if (fine) Gear.FINE else Gear.COARSE, Feel.apart)
+        val d = Drag(id, fine, at(pos), at(s.p(s.min)), at(s.p(s.max)), lines.map(::at))
         turn = d
         if (fine) setMag(1f) else setMag(0f, instant = true)
         drag(true, d.id)
@@ -289,17 +291,19 @@ object Ruler {
     private fun travel(d: Drag, by: Double) {
         val s = scale
         if (turn !== d || s == null || by == 0.0) return
-        d.s = Flat.travel(d.s, by, if (d.fine) 10.0 else 1.0, d.lo, d.hi)
+        d.s = Flat.travel(d.s, by, d.gear, d.lo, d.hi)
         val u = Flat.fold(d.s, d.f)
         pos = pd + u
         val inFlat = u == 0.0
-        val atEnd = d.s <= d.lo || d.s >= d.hi
         val v = if (inFlat) s.def else s.v(pos).let { if (s.named && !d.fine) s.snap(it) else s.round(it, if (d.fine) Gear.FINE else Gear.COARSE) }
         State.set(d.id, v, live = true)
-        if (inFlat && !d.inFlat) notch()
-        else if (atEnd && !d.atEnd && !inFlat) stop(if (d.s <= d.lo) -1 else 1)
-        d.inFlat = inFlat
-        d.atEnd = atEnd
+        when (d.track.move(d.s * d.gear, by, Feel.time)) {
+            Signal.NOTCH -> notch()
+            Signal.WALL -> stop(if (by < 0) -1 else 1)
+            // the fine gear is a finer thread: always light
+            Signal.TOOTH -> Feel.play(Signal.TOOTH, if (d.fine) Weight.LIGHT else Weight.PACE)
+            else -> Unit
+        }
         invalidate()
     }
 
@@ -508,7 +512,7 @@ object Ruler {
     }
 
     /** «Готово»: clamps to the range (and says so), rounds to the fine step, writes one step. */
-    internal fun done() {
+    internal fun done(felt: Boolean = true) {
         val p = pad ?: return
         val v = Typing.number(typed ?: "")
         closeKeypad()
@@ -519,7 +523,8 @@ object Ruler {
         State.commit()
         if (v > s.max) Edge.note(UI.t("limit", "v" to p.range.max))
         else if (v < s.min) Edge.note(UI.t("limit", "v" to p.range.min))
-        if (got == s.def && was != got) notch()
+        if (got == s.def && was != got) notch(felt)
+        else if (v > s.max || v < s.min) stop(if (v < s.min) -1 else 1, felt)
     }
 
     // Everything the page would act on is taken and dropped, so that nothing changes under the typed number; Escape goes on to Back.
@@ -534,7 +539,7 @@ object Ruler {
             ch == ',' || ch == '.' -> type(",")
             ch == '-' || ch == Typing.MINUS -> type("sign")
             k == KeyEvent.KEYCODE_DEL -> type("back")
-            k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER -> if (e.repeatCount == 0) done()
+            k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER -> if (e.repeatCount == 0) done(felt = false)
             else -> return !e.isSystem
         }
         return true
@@ -569,10 +574,10 @@ object Ruler {
         Debug.on("ruler") { a ->
             when (a.getOrNull(0)) {
                 "step" -> step(a[1].toInt(), a.getOrNull(2) ?: "coarse")
-                "reset" -> reset()
+                "reset" -> reset(felt = false)
                 "keypad" -> keypad(true)
                 "key" -> a.drop(1).forEach(::type)
-                "done" -> done()
+                "done" -> done(felt = false)
                 "remote" -> remoteCommand(a.drop(1))
                 "perf" -> Log.i("darkslide", "ruler ${Perf.report()}")
             }
@@ -594,39 +599,47 @@ object Ruler {
 
     /**
      * gear: "coarse", "fine" or "major" (one major graduation). For the paper: the next tile; for the film: the next frame.
-     * false: nothing moved, the end of the scale.
+     * false: there is no way on, whether this step came to the end or was refused there. A default that is itself an end
+     * is home first: only the step after it is refused.
      */
-    fun step(dir: Int, gear: String = "coarse"): Boolean {
+    fun step(dir: Int, gear: String = "coarse", felt: Felt = Felt.NOT): Boolean {
         val d = if (dir < 0) -1 else 1
         if (pad != null || dragging) return false
         dropTap()
         val id = selected()
-        if (id == "paper") { Lenta.stepPaper(d); return true }
-        if (id == "film") { Lenta.stepFilm(d); return true }
+        if (id == "paper") return Lenta.stepPaper(d).also { if (felt != Felt.NOT) Feel.play(it) } != Signal.WALL
+        if (id == "film") return Lenta.stepFilm(d)
         val s = UI.scale(id, State.film()) ?: return false
         if (resetting) endReset()
         val v = State.num(id)
         val to = if (gear == "major") s.page(v, d) else s.step(v, d, gear)
-        if (to == v) { stop(d); return false }
+        if (to == v) { stop(d, felt != Felt.NOT); return false }
         val got = State.set(id, to)
-        if (got == s.def) notch() else if (got == s.min || got == s.max) stop(d)
+        if (got == s.def) { notch(felt != Felt.NOT); return true }
+        if (got == s.min || got == s.max) { stop(d, felt != Felt.NOT); return false }
+        if (felt == Felt.STEPS || felt == Felt.STOPS && Stops.passed(Stops.of(s, Gear.COARSE, Feel.apart), s.p(v), s.p(to))) Feel.play(Signal.TOOTH)
         return true
     }
 
-    /** The selected control glides to its default in 260 ms; one step. For the paper the usual one returns. */
-    fun reset() {
+    /** The selected control glides to its default in 260 ms; one step. For the paper the usual one returns. [felt]: by a finger. */
+    fun reset(felt: Boolean = true) {
         val id = selected()
         closeKeypad()
         if (id == "film" || dragging || resetting) return
         val s = scale
-        if (id != this.id || s == null) { State.reset(id); return }
+        if (id != this.id || s == null) {
+            val was = State.get(id)
+            State.reset(id)
+            if (felt && State.get(id) != was) Feel.play(Signal.NOTCH)
+            return
+        }
         if (still() || !shown || abs(pos - pd) < .5) {
             val moved = State.num(id) != s.def
             State.reset(id)
-            if (moved) notch()
+            if (moved) notch(felt)
             return
         }
-        glide = Glide(true, id, pos, pd, now(), 260)
+        glide = Glide(true, felt, id, pos, pd, now(), 260)
         animate()
     }
 

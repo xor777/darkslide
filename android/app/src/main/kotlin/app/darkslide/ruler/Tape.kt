@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -57,7 +56,6 @@ import app.darkslide.shell.main
 import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
 import app.darkslide.shell.settled
-import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -92,11 +90,6 @@ private class Rows(L: Layout) {
 /** «−», the tape, «+»; on the phone also the number with its word and ↺. */
 @Composable
 internal fun BandRow(L: Layout, tiles: @Composable () -> Unit) {
-    val view = LocalView.current
-    DisposableEffect(view) {
-        Ruler.haptic = WeakReference(view)
-        onDispose {}
-    }
     // the back gesture of the system does not start on the band
     Row(Modifier.fillMaxSize().systemGestureExclusion()) {
         Key("minus", UI.t("aria.minus"), -1)
@@ -113,13 +106,15 @@ private fun Key(icon: String, label: String, dir: Int) {
     val p = rememberPress()
     val again = remember {
         object : Runnable {
-            override fun run() { if (Ruler.step(dir)) main.postDelayed(this, 125) }
+            /** The first step of a hold is felt like a tap, after it only what the tape passes. */
+            var felt = Felt.STEPS
+            override fun run() { if (Ruler.step(dir, felt = felt)) main.postDelayed(this, 125); felt = Felt.STOPS }
         }
     }
     DisposableEffect(Unit) { onDispose { main.removeCallbacks(again) } }
     Box(
         Modifier.width(KEY.dp).fillMaxHeight()
-            .press(p, label, holdMs = 400, hold = { again.run() }, release = { main.removeCallbacks(again) }) { Ruler.step(dir) },
+            .press(p, label, holdMs = 400, hold = { again.felt = Felt.STEPS; again.run() }, release = { main.removeCallbacks(again) }) { Ruler.step(dir, felt = Felt.STEPS) },
         contentAlignment = Alignment.Center,
     ) {
         val ink = p.ink()
