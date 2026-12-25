@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- The photos of the phone, all or those the person chooses; asked for by a tap in «Кадр». Without them the system's picker does. No network. -->
+    <!-- The photos of the phone, all or those the person chooses; asked for by a tap on «Мои фото» or on the sheet «Кадры». Without them the system's picker does. No network. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 

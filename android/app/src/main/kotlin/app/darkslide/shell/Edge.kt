@@ -32,6 +32,8 @@ import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.has
 import app.darkslide.core.t
+import app.darkslide.roll.Roll
+import app.darkslide.views.Kadry
 
 /**
  * The edge line «кромка», the one line that speaks (UI.edge, spec 7.2): four grades over the formula. Text is a string
@@ -74,10 +76,10 @@ object Edge {
 
     /**
      * The hint 'hint.<id>' for 4 s, once ever, only while the formula shows and not within 8 s of another one. Call it
-     * right after the user's own action. ids: hold, fine, reset, face.grain, face.halation, peek, cell, turn, choose, drawer.
+     * right after the user's own action. ids: hold, fine, reset, face.grain, face.halation, peek, cell, turn, choose, drawer, pull, sheet.
      */
     fun hint(id: String): Boolean {
-        if (Page.hidden || Drawer.out) return false   // the line is out of sight or leaving: said there, a hint would be lost
+        if (Page.hidden || Drawer.out || Kadry.on) return false       // the line is out of sight or leaving: said there, a hint would be lost
         val seen = id.substringBefore('.')            // «face» is one hint with two wordings
         val t = SystemClock.uptimeMillis()
         if (line != null || State.hintSeen(seen) || t - lastHint < HINT_GAP || !UI.has("hint.$id")) return false
@@ -143,22 +145,30 @@ internal fun EdgeRow(L: Layout) {
     }
 }
 
+/** The recipe, and at the end the place of an own frame in its shoot: a long recipe fades before it. */
+@Composable
+private fun FormulaText() {
+    val place = settled { Roll.current?.let(Roll::where) }?.let { "${it[0]}/${it[1]}" }
+    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).fillMaxHeight().fadeEnd(), verticalAlignment = Alignment.CenterVertically) {
+            Txt(live { State.formula().text }.uppercase(), Type.formula.fixed(), T.ink2)
+        }
+        if (place != null) Txt(place, Type.formula.fixed(), T.ink2, Modifier.padding(start = 8.dp))
+    }
+}
+
 @Composable
 private fun EdgeText(line: Edge.Line?) {
+    if (line == null) return FormulaText()
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp).fadeEnd()
-            .then(if (line == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }),
+        Modifier.fillMaxSize().padding(horizontal = 12.dp).fadeEnd().semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (line == null) {
-            Txt(live { State.formula().text }.uppercase(), Type.formula.fixed(), T.ink2)
-        } else {
-            val color = if (line.grade >= Edge.Grade.MESSAGE) T.ink else T.ink2
-            if (line.grade == Edge.Grade.FAIL) { Dot(size = 6.dp); Spacer(Modifier.width(8.dp)) }
-            for (part in line.parts) {
-                val icon = part.icon
-                if (icon != null) Ico(icon, { color }, Modifier.padding(horizontal = 5.dp)) else Txt(part.text.orEmpty(), Type.msg.fixed(), color)
-            }
+        val color = if (line.grade >= Edge.Grade.MESSAGE) T.ink else T.ink2
+        if (line.grade == Edge.Grade.FAIL) { Dot(size = 6.dp); Spacer(Modifier.width(8.dp)) }
+        for (part in line.parts) {
+            val icon = part.icon
+            if (icon != null) Ico(icon, { color }, Modifier.padding(horizontal = 5.dp)) else Txt(part.text.orEmpty(), Type.msg.fixed(), color)
         }
     }
 }

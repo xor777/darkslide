@@ -125,7 +125,7 @@ internal object Turn {
 
     // ---- The small tape of the full view
 
-    private val quiet = Runnable { if (!on || lost) Stage.band(false) }
+    private val quiet = Runnable { if ((!on || lost) && !SmallTape.roll) Stage.band(false) }
 
     private fun tell() {
         if (!on || lost || !Page.hidden) return

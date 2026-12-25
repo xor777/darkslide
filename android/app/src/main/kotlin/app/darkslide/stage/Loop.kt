@@ -17,6 +17,9 @@ internal object Loop {
     private val list = ArrayList<Tween>()
     private var posted = false
     private var dirty = false
+    private var drawn = 0L
+    /** Nothing is on its way to the screen. */
+    val quiet get() = !posted && System.nanoTime() - drawn > 40_000_000
     private val callback = Choreographer.FrameCallback(::frame)
 
     /** The system's «remove animations». */
@@ -40,7 +43,7 @@ internal object Loop {
             dirty = true
             if (k >= 1f) { list.remove(a); a.done?.invoke() }
         }
-        if (dirty) { dirty = false; draw() }
+        if (dirty) { dirty = false; drawn = System.nanoTime(); draw() }
         if (list.isNotEmpty()) kick()
     }
 

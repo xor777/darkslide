@@ -25,6 +25,11 @@ import java.io.File
  *     pan2 x y dx dy [ms]              two fingers 120 dp apart, moving together
  *     join x y dx dy ex ey [late]      one finger goes dx, dy; then a second comes 80 dp beside it and both go on, apart by
  *                                      ex, ey more each; with "late" the first has rested 200 ms before
+ *     pull dx [ms] [y]                 two fingers pull the film by dx dp, stand still 100 ms, and lift
+ *     pull hold dx [ms] [y] · pull go [dx] a pull that stays under the fingers, and its end after dx more
+ *     throw dx [ms] [y]                the same without standing still
+ *     close size [ms] · close hold size · pull go    two fingers close the whole photo to a share of its size
+ *     pull time                        the log says how long the engine took after the lift
  *     tap x y · tap2 x y · hold x y ms
  *     proba [i] · zoom [x y] · fit · was · peek kind arg ms · stage
  *     tier 2|1.5|1 (the render scale of the next drags) · trace [off] (every drawn frame to the log)
@@ -44,6 +49,16 @@ internal object StageDebug {
             val from = listOf(v[0] - 60, v[1], v[0] + 60, v[1])
             two(from, from.mapIndexed { i, p -> p + if (i % 2 == 0) v[2] else v[3] }, v.getOrElse(4) { 400f }.toLong())
         }
+        Debug.on("pull") { a ->
+            when (a.firstOrNull()) {
+                "time" -> Pull.timing = true
+                "hold" -> film(a[1].toFloat(), a.getOrElse(2) { "400" }.toLong(), a.getOrElse(3) { "300" }.toFloat(), null)
+                "go" -> going?.also { going = null }?.invoke(a.getOrElse(1) { "0" }.toFloat())
+                else -> film(a[0].toFloat(), a.getOrElse(1) { "400" }.toLong(), a.getOrElse(2) { "300" }.toFloat(), 100)
+            }
+        }
+        Debug.on("throw") { a -> film(a[0].toFloat(), a.getOrElse(1) { "100" }.toLong(), a.getOrElse(2) { "300" }.toFloat(), 0) }
+        Debug.on("close") { a -> if (a[0] == "hold") close(a[1].toFloat(), 400, true) else close(a[0].toFloat(), a.getOrElse(1) { "400" }.toLong(), false) }
         Debug.on("join") { a -> val v = a.mapNotNull(String::toFloatOrNull); join(v[0], v[1], v[2], v[3], v[4], v[5], a.last() == "late") }
         Debug.on("tap") { a -> val v = a.map(String::toFloat); one(v[0], v[1], v[0], v[1], 40) }
         Debug.on("tap2") { a ->
@@ -65,6 +80,49 @@ internal object StageDebug {
 
     private fun one(x0: Float, y0: Float, x1: Float, y1: Float, ms: Long) = play(listOf(x0, y0), listOf(x1, y1), ms)
     private fun two(from: List<Float>, to: List<Float>, ms: Long) = play(from, to, ms)
+
+    /** Ends a gesture that was left under the fingers. */
+    private var going: ((Float) -> Unit)? = null
+
+    /** Two fingers 80 dp apart pull by [dx] beyond the 12 dp in which that is decided. [wait]: before the lift, ms; null: it waits for «pull go». */
+    private fun film(dx: Float, ms: Long, y: Float, wait: Long?) {
+        val t0 = SystemClock.uptimeMillis()
+        val x = if (dx < 0) 200f else 40f
+        fun at(by: Float) = listOf(x + by, y, x + 80 + by, y + 40)
+        val all = dx + if (dx < 0) -12 else 12
+        fun lift(by: Float) {
+            send(t0, MotionEvent.ACTION_POINTER_UP or SECOND, 2, at(by))
+            send(t0, MotionEvent.ACTION_UP, 1, at(by))
+            Log.i("darkslide", "touch done: ${Stage.report()}")
+        }
+        send(t0, MotionEvent.ACTION_DOWN, 1, at(0f))
+        send(t0, MotionEvent.ACTION_POINTER_DOWN or SECOND, 2, at(0f))
+        frames(ms, { k -> send(t0, MotionEvent.ACTION_MOVE, 2, at(all * k)) }) {
+            if (wait == null) going = { more ->
+                if (more == 0f) lift(all) else frames(150, { k -> send(t0, MotionEvent.ACTION_MOVE, 2, at(all + more * k)) }) { main.postDelayed({ lift(all + more) }, 100) }
+            } else if (wait > 0) main.postDelayed({ lift(all) }, wait) else lift(all)
+        }
+    }
+
+    /** Two fingers 200 dp apart close until the photo has [size] of its size. */
+    private fun close(size: Float, ms: Long, hold: Boolean) {
+        val t0 = SystemClock.uptimeMillis()
+        fun at(gap: Float) = listOf(160 - gap * .3f, 260 - gap * .4f, 160 + gap * .3f, 260 + gap * .4f)
+        val to = 188 * size
+        fun lift() {
+            send(t0, MotionEvent.ACTION_POINTER_UP or SECOND, 2, at(to))
+            send(t0, MotionEvent.ACTION_UP, 1, at(to))
+            Log.i("darkslide", "touch done: ${Stage.report()}")
+        }
+        send(t0, MotionEvent.ACTION_DOWN, 1, at(200f))
+        send(t0, MotionEvent.ACTION_POINTER_DOWN or SECOND, 2, at(200f))
+        var decided = false
+        frames(ms, { k ->
+            // the size counts from where the pinch was decided, at 12 dp
+            val gap = if (!decided && 200 + (to - 200) * k <= 188) { decided = true; 188f } else 200 + (to - 200) * k
+            send(t0, MotionEvent.ACTION_MOVE, 2, at(gap))
+        }) { if (hold) going = { lift() } else lift() }
+    }
 
     private const val SECOND = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
 

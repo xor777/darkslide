@@ -26,6 +26,7 @@ import app.darkslide.roll.Roll
 import app.darkslide.ruler.Ruler
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
+import app.darkslide.views.Kadry
 import app.darkslide.views.Views
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -191,6 +192,7 @@ object Keys {
         val first = e.repeatCount == 0
         val k = e.keyCode
         if (k == KeyEvent.KEYCODE_ESCAPE) return first && Back.run()
+        if (Kadry.on) return false                    // the sheet is touched, not typed
         if (e.isCtrlPressed || e.isMetaPressed) {
             when (k) {
                 KeyEvent.KEYCODE_S -> if (first) Io.save()

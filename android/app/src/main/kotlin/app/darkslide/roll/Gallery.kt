@@ -43,7 +43,7 @@ internal object Gallery {
     }
 
     private val COLUMNS = arrayOf(Media._ID, Media.DISPLAY_NAME, Media.SIZE, Media.MIME_TYPE, Media.WIDTH, Media.HEIGHT, Media.ORIENTATION,
-        Media.DATE_TAKEN, Media.DATE_MODIFIED)
+        Media.DATE_TAKEN, Media.DATE_MODIFIED, Media.RELATIVE_PATH)
 
     /** A row of [COLUMNS]; null while the file is still being written. */
     private fun row(c: Cursor): Shot? {
@@ -53,7 +53,8 @@ internal object Gallery {
         val turned = c.getInt(6) % 180 != 0
         val taken = c.getLong(7)
         return Shot(shotKey(name, bytes), item(c.getLong(0)).toString(), name, bytes, c.getString(3), c.getInt(if (turned) 5 else 4),
-            c.getInt(if (turned) 4 else 5), if (taken > 0) taken else c.getLong(8) * 1000, c.getLong(0), true)
+            c.getInt(if (turned) 4 else 5), if (taken > 0) taken else c.getLong(8) * 1000, c.getLong(0), true,
+            isCamera(c.getString(9)))
     }
 
     private fun item(id: Long): Uri = Media.getContentUri(MediaStore.VOLUME_EXTERNAL, id)

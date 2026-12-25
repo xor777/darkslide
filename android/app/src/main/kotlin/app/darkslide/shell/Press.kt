@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.darkslide.core.UI
+import app.darkslide.views.Kadry
 
 internal val main = Handler(Looper.getMainLooper())
 
@@ -73,19 +74,23 @@ object Check {
 
 /**
  * Back and Escape: the links are asked from the highest order down, the first that is open is closed and ends it.
- * Orders: 40 a drag in progress, 30 the keypad, 20 «Проба», 10 the open view. [isOpen] must read Compose state, so
- * that the system knows whether Back belongs to the app.
+ * Orders: 50 what is open on the sheet «Кадры», 40 a drag in progress, 30 the keypad, 20 «Проба», 10 the open view, 5 the
+ * interface that is away, 4 an enlarged photo, 0 the editor itself, whose way back is the sheet. While the sheet is on the
+ * screen only its own links count: from there Back leaves the app. [isOpen] must read Compose state, so that the system
+ * knows whether Back belongs to the app.
  */
 object Back {
     private class Link(val order: Int, val isOpen: () -> Boolean, val close: () -> Unit)
     private val links = mutableStateListOf<Link>()
-    val any: Boolean get() = links.any { it.isOpen() }
+    private fun open() = links.firstOrNull { (it.order >= SHEET || !Kadry.on) && it.isOpen() }
+    val any: Boolean get() = open() != null
 
     fun on(order: Int, isOpen: () -> Boolean, close: () -> Unit) {
         links.add(Link(order, isOpen, close))
         links.sortByDescending { it.order }
     }
-    fun run(): Boolean = links.firstOrNull { it.isOpen() }?.let { it.close(); true } ?: false
+    fun run(): Boolean = open()?.let { it.close(); true } ?: false
+    private const val SHEET = 50
 }
 
 /**

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -34,10 +35,14 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.t
 import app.darkslide.io.Io
+import app.darkslide.roll.Roll
 import app.darkslide.stage.Stage
+import app.darkslide.views.Kadry
+import app.darkslide.views.KadryView
 
 /**
  * The page: the stage under everything, then the rows. Coordinates are the window's; the rows keep inside the insets,
@@ -50,9 +55,12 @@ fun Screen() {
     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
         BackHandler(Back.any) { Back.run() }
         SystemBars()
-        Box(Modifier.fillMaxSize().countPointers().drawer()) {
-            Stage.Layer(L)
-            if (L.wide) WidePage(L) else PhonePage(L)
+        Box(Modifier.fillMaxSize().countPointers()) {
+            Box(Modifier.fillMaxSize().drawer()) {
+                Stage.Layer(L)
+                if (L.wide) WidePage(L) else PhonePage(L)
+            }
+            KadryView.Layer()
         }
         Io.Host()
     }
@@ -65,7 +73,7 @@ fun Screen() {
 @Composable
 private fun SystemBars() {
     val window = LocalActivity.current?.window ?: return
-    val hidden = Page.hidden
+    val hidden = Page.hidden && !Kadry.on
     val focused = LocalWindowInfo.current.isWindowFocused          // the system shows them again after Home or the shade
     LaunchedEffect(window, hidden, focused) {
         val c = window.insetsController ?: return@LaunchedEffect
@@ -101,8 +109,9 @@ private fun BoxScope.PhonePage(L: Layout) {
 }
 
 /**
- * #top: «Кадр», on the phone ↶ ↷, then ⋯ and the plate. In a row lower than 48 dp the 48 dp buttons hang over what lies
- * below. At 320 dp the icons give way, not the words.
+ * #top: «Кадры», on the phone ↶ ↷, then ⋯ and the plate. In a row lower than 48 dp the 48 dp buttons hang over what lies
+ * below. At 320 dp the icons give way, not the words. While there is no own frame and no access to the photos of the phone
+ * a filled plate «Мои фото» stands in the place of the word, and there is nothing to save.
  */
 @Composable
 private fun TopRow(L: Layout, modifier: Modifier) {
@@ -111,22 +120,27 @@ private fun TopRow(L: Layout, modifier: Modifier) {
     val low = Modifier.padding(bottom = (h - L.top).dp)
     Row(modifier.fillMaxWidth().height(L.top.dp).padding(start = 4.dp, end = 8.dp)) {
         val frame = rememberPress()
-        val word = if (L.wide || L.W >= 340f) 64f else 60f
+        val door = Kadry.door && !settled { State.ownPhoto() != null }
+        val word = 64f
         val icon = if (L.wide) 48f else minOf(48f, (minOf(L.W, L.cap) - 12f - word - 116f) / 3)
-        Box(over.width(word.dp).press(frame) { Sheets.toggle("frames") }.then(low), contentAlignment = Alignment.Center) {
-            Txt(UI.t("top.frame"), Type.top.bound(), frame.ink())
+        if (door) Box(over.press(frame) { Roll.ask { Kadry.open() } }.then(low).padding(start = 4.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(L.plate.dp).background(if (frame.down) T.ink2 else T.ink, RoundedCornerShape(2.dp)).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Txt(UI.t("roll.mine"), Type.top.bound(), T.field)
+            }
+        } else Box(over.width(word.dp).press(frame) { Kadry.open() }.then(low), contentAlignment = Alignment.Center) {
+            Txt(UI.t("roll.title"), Type.top.bound(), frame.ink())
         }
         Spacer(Modifier.weight(1f))
         if (!L.wide) {
             UndoRedo { m, content -> Box(over.width(icon.dp).then(m).then(low), contentAlignment = Alignment.Center) { content() } }
-            Spacer(Modifier.weight(1f))
+            if (!door) Spacer(Modifier.weight(1f))
         }
         val more = rememberPress()
         Box(over.width(icon.dp).press(more, UI.t("top.more")) { Sheets.toggle("more") }.then(low), contentAlignment = Alignment.Center) {
             val ink = more.ink()
             Ico("more", { ink.value })
         }
-        Box(over.width(116.dp)) { Io.SavePlate(L, low) }
+        if (!door) Box(over.width(116.dp)) { Io.SavePlate(L, low) }
     }
 }
 

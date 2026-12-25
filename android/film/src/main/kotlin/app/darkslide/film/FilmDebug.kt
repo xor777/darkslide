@@ -48,6 +48,8 @@ import java.io.FileOutputStream
  *             rect is the view minus the padding. "vignette" gives the five small prints
  *   window    file name: the whole view by renderView (what the screen shows, without the system bars)
  *   hist      file name: readHistogram() as JSON
+ *   small     file name: renderSmall of the current photo, given at 512 px, beside the export of that size (a photo
+ *             without a layer of light sources). How far the two are apart, at 512 and at 256 px, is in the log and in "<name>.txt"
  *   bench     "1": 90 frames of a pan at the current zoom (2 when none), then the times in the log
  *   Every file is written as "export" writes its own, "<name>.txt" with the times included.
  *   export    file name: the engine renders the current source at that size and writes a PNG into
@@ -162,7 +164,7 @@ object FilmDebug {
         return true
     }
 
-    private val FILES = listOf("thumbs", "thumb", "proba", "window", "hist")
+    private val FILES = listOf("thumbs", "thumb", "proba", "window", "hist", "small")
 
     private inline fun <T> timed(block: () -> T): Pair<T, Double> {
         val t0 = System.nanoTime()
@@ -233,6 +235,27 @@ object FilmDebug {
             withContext(Dispatchers.IO) { File(dir, File(name).name).writeText(json) }
             Log.i(TAG, "histogram in ${"%.1f".format(ms)} ms")
         }
+        str(extras, "small")?.let { name ->
+            val look = engine.getLook()
+            val params = engine.getParams()
+            val strength = engine.getStrength()
+            engine.setStrength(0f)
+            val given = engine.export(512)
+            engine.setStrength(strength)
+            engine.setParams(params.copy(grain = 0f))
+            val notes = ArrayList<String>()
+            var pair: Bitmap? = null
+            for (edge in intArrayOf(512, 256)) {
+                val photo = engine.export(edge)
+                val (small, ms) = timed { engine.renderSmall(listOf(Small(given, look.filmId, look.paperId, params, strength)), edge)[0]!! }
+                notes.add("$edge px in ${"%.1f".format(ms)} ms, ${apart(photo, small)}")
+                if (pair == null) pair = Bitmap.createBitmap(photo.width + small.width, photo.height, Bitmap.Config.ARGB_8888).also {
+                    Canvas(it).apply { drawBitmap(photo, 0f, 0f, null); drawBitmap(small, photo.width.toFloat(), 0f, null) }
+                }
+            }
+            engine.setParams(params)
+            save(dir, name, pair!!, "$look: ${notes.joinToString("; ")}")
+        }
         if (str(extras, "bench") != null) {
             if (engine.getView().zoom <= 1f) engine.setView(zoom = 2f)
             val v = engine.getView()
@@ -246,6 +269,16 @@ object FilmDebug {
             times.sort()
             Log.i(TAG, "bench at zoom ${v.zoom}, scale ${engine.getRenderScale()}: frame ms median ${times[45]}, 90 % ${times[81]}, most ${times.last()}")
         }
+    }
+
+    /** The differences of two pictures of one size, in code values of 255. */
+    private fun apart(a: Bitmap, b: Bitmap): String {
+        val n = a.width * a.height
+        val p = IntArray(n).also { a.getPixels(it, 0, a.width, 0, 0, a.width, a.height) }
+        val q = IntArray(n).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val d = IntArray(n * 3) { i -> val s = i % 3 * 8; kotlin.math.abs((p[i / 3] shr s and 0xff) - (q[i / 3] shr s and 0xff)) }
+        d.sort()
+        return "apart by ${"%.2f".format(d.average())} on average, 99 % within ${d[d.size * 99 / 100]}, most ${d.last()}"
     }
 
     private suspend fun save(dir: File, wanted: String, bitmap: Bitmap, note: String) = withContext(Dispatchers.IO) {

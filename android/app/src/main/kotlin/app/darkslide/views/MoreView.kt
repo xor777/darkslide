@@ -112,7 +112,7 @@ internal object MoreView {
 
     @Composable
     private fun sizes(): List<Tile> {
-        val full = settled { FramesView.size(State.frameId) }
+        val full = settled { Demos.size(State.frameId) }
         val set = settled { State.settings.exportEdge }
         val long = max(full.width, full.height)
         val edges = listOf(0, 3000, 2048, 1280).filter { it < long }

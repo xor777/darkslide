@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.geometry.Offset
 import app.darkslide.core.UI
 import app.darkslide.shell.Check
 import app.darkslide.shell.Edge
@@ -38,6 +39,7 @@ internal object Gestures {
 
         /** 250 ms are over: a hold, unless the finger is creeping, which is the slow beginning of a turn or a choice. */
         private fun rest() {
+            if (Pull.behind) { moved = true; g = Dead; return }      // the engine has the frame before
             if (hypot(x - xr, y - yr) >= 3 * Page.layout.density && instrument(this)) {
                 xr = x; yr = y
                 main.postDelayed(timer, HOLD)
@@ -46,6 +48,24 @@ internal object Gestures {
     }
     private data object Pan : G
     private data object Pinch : G
+    /** Two fingers on the whole photo, before it is known what they do. [gap], [x], [y]: where they came down. */
+    private class Two(val gap: Float, val x: Float, val y: Float, val speed: Speed) : G
+    /** They pull the film ([Pull]). [x0]: their middle where that was decided. */
+    private class Pulling(val x0: Float, val speed: Speed) : G
+    /** How fast the middle of two fingers goes: its way over the last 80 ms. Two samples are enough: a throw may have no more. */
+    internal class Speed {
+        private val list = ArrayDeque<Pair<Long, Float>>()
+        fun at(t: Long, x: Float) {
+            list.addLast(t to x)
+            while (list.size > 2 && t - list.first().first > 80) list.removeFirst()
+        }
+        /** Px/s for fingers that go up at [t]; none if they had stood still before. */
+        fun now(t: Long): Float {
+            val (t1, x1) = list.lastOrNull() ?: return 0f
+            val (t0, x0) = list.first()
+            return if (t1 == t0 || t - t1 > 60) 0f else (x1 - x0) / (t1 - t0) * 1000
+        }
+    }
     /** [x0], [y0]: where the drag was decided; the travel counts from there, nothing jumps by the threshold. */
     private class Turning(val x0: Float) : G
     private class Choosing(val y0: Float) : G
@@ -53,6 +73,8 @@ internal object Gestures {
 
     private val fingers = LinkedHashMap<Long, P>()
     private var g: G? = null
+    /** Of the event at hand. */
+    private var time = 0L
     /** The last tap, while it waits for a second one. */
     private var tap: Triple<Long, Float, Float>? = null
     private val tapActs = Runnable {
@@ -98,7 +120,18 @@ internal object Gestures {
             }
             c.consume()
         }
+        time = e.changes.maxOfOrNull { it.uptimeMillis } ?: 0
         if (moved.isNotEmpty()) move(moved)
+    }
+
+    /**
+     * Two fingers, dp since they came down: their middle went [mx], [my], their distance changed by [gap]. True: they pull
+     * the film; false: anything else is a pinch, up and down too; null: too early to say.
+     */
+    internal fun told(mx: Float, my: Float, gap: Float): Boolean? {
+        val way = hypot(mx, my)
+        if (way < 12 && abs(gap) < 12) return null
+        return way > abs(gap) && abs(mx) > abs(my)
     }
 
     private fun down(id: Long, x: Float, y: Float, t: Long) {
@@ -116,8 +149,14 @@ internal object Gestures {
                 if (it.held) endHold()
             }
             dropTap()
-            g = Pinch
             Stage.pinchStart()
+            // on an enlarged photo, or with something open over it, two fingers do what they always did
+            g = if (!Stage.zoomed && Turn.may() && Stage.engine.hasSource()) {
+                Pull.touch()
+                val (a, b) = fingers.values.toList()
+                val x0 = (a.x + b.x) / 2
+                Two(hypot(a.x - b.x, a.y - b.y), x0, (a.y + b.y) / 2, Speed().also { it.at(t, x0) })
+            } else Pinch
             return
         }
         val d = Page.layout.density
@@ -131,6 +170,26 @@ internal object Gestures {
     private fun move(list: List<Triple<Long, Float, Float>>) {
         val now = g ?: return
         val d = Page.layout.density
+        if (now is Two || now is Pulling) {
+            if (fingers.size < 2) return
+            for ((id, x, y) in list) fingers[id]?.let { it.x = x; it.y = y }
+            val (a, b) = fingers.values.toList()
+            val x = (a.x + b.x) / 2
+            (if (now is Two) now.speed else (now as Pulling).speed).at(time, x)
+            if (now is Two) {
+                val mx = (x - now.x) / d
+                val my = ((a.y + b.y) / 2 - now.y) / d
+                g = when (told(mx, my, (hypot(a.x - b.x, a.y - b.y) - now.gap) / d)) {
+                    null -> return
+                    true -> { Pull.begin(x - now.x); Pulling(x, now.speed) }
+                    false -> { Pull.pinch(now.gap / hypot(a.x - b.x, a.y - b.y).coerceAtLeast(1f)); Pinch }        // from here on: nothing jumps by the threshold
+                }
+                return
+            }
+            now as Pulling
+            Pull.move(x - now.x0)
+            return
+        }
         if (now === Pinch) {
             val (a, b) = fingers.values.toList().also { if (it.size < 2) return }
             val d0 = hypot(a.x - b.x, a.y - b.y)
@@ -189,7 +248,7 @@ internal object Gestures {
         val clear = s.guard && s.y0 >= L.inset.top * L.density && s.y0 <= Stage.ch - L.inset.bottom * L.density
         val f = Stage.free
         val free = s.x0 >= f.left * L.density && s.x0 <= Stage.cw - f.right * L.density && s.y0 >= f.top * L.density && s.y0 <= Stage.ch - f.bottom * L.density
-        return clear && free && !Stage.zoomed && Turn.may() && Stage.engine.hasSource()
+        return clear && free && !Pull.behind && !Stage.zoomed && Turn.may() && Stage.engine.hasSource()
     }
 
     private fun decide(s: Down, x: Float, y: Float) {
@@ -202,6 +261,7 @@ internal object Gestures {
         when (g) {
             is Turning -> if (keep) Turn.end() else Turn.cancel()
             is Choosing -> if (keep) Choose.end() else Choose.cancel()
+            is Pulling -> Pull.cancel()                           // the lift of the fingers is told in up()
             else -> return false
         }
         if (!keep) Check.count("cancelled")
@@ -215,11 +275,16 @@ internal object Gestures {
         if (fingers.remove(id) == null) return
         val was = g
         val d = Page.layout.density
+        if (was is Pulling) {
+            Pull.end(was.speed.now(t))
+            g = if (fingers.isEmpty()) null else Dead
+            return
+        }
         if (was is Turning) Turn.move((x - was.x0) / d) else if (was is Choosing) Choose.move((y - was.y0) / d)
         endOwn(true)
         // after a pinch the finger that stays pans on
         g = if (fingers.isEmpty()) null else if (Stage.zoomed) Pan else Dead
-        if (was === Pinch) Stage.pinched()
+        if (was === Pinch || was is Two) { val shrunk = Pull.shrunk; Pull.closed(); Stage.pinched(shrunk) }
         if (was !is Down) return
         main.removeCallbacks(was.timer)
         if (was.held) return endHold()                           // the release of a hold does nothing else
@@ -227,7 +292,7 @@ internal object Gestures {
         if (t - was.t0 >= HOLD) return
         if (was.second) {
             tap = null
-            Stage.zoomToggle(androidx.compose.ui.geometry.Offset(x, y))
+            Stage.zoomToggle(Offset(x, y))
         } else {
             // acts 280 ms later, unless a second tap has begun: a double tap never flashes the interface
             tap = Triple(t, x, y)
@@ -240,6 +305,7 @@ internal object Gestures {
         if (fingers.remove(id) == null) return
         val was = g
         val own = endOwn(false)
+        if (was === Pinch || was is Two) Pull.closed(cancelled = true)
         g = if (fingers.isEmpty()) null else Dead
         if (was is Down) {
             main.removeCallbacks(was.timer)

@@ -71,7 +71,7 @@ class View(
 
 /** The host of the views (UI.sheets): one at a time; a bottom sheet on the phone, the middle of the column when wide. */
 object Sheets {
-    private val NAMES = listOf("frames", "films", "label", "recipe", "history", "more")
+    private val NAMES = listOf("films", "label", "recipe", "history", "more")
     private const val REST = "films"
 
     internal val views = HashMap<String, View>()
@@ -95,7 +95,7 @@ object Sheets {
     /** dp a view may take now. */
     fun room(): Float = Page.layout.room
 
-    /** name: frames, films, label, recipe, history or more. Call it in your init(). */
+    /** name: films, label, recipe, history or more. Call it in your init(). */
     fun register(name: String, view: View) {
         require(name in NAMES) { "unknown view $name" }
         views[name] = view

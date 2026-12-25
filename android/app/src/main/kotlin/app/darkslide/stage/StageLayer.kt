@@ -49,7 +49,8 @@ import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
 
 /** The view the engine draws into. After Back and a new start the old page leaves after the new one has come: it must not take the engine along. */
-private var attached: SurfaceView? = null
+internal var attached: SurfaceView? = null
+    private set
 
 /** What the photo looks like on screen (css/stage.css): the SurfaceView and, over it, everything that lies on the photo. */
 @Composable
@@ -80,8 +81,9 @@ internal fun StageLayer(L: Layout) {
             val w = 1.dp.toPx()
             drawRect(T.line, Offset(r.left - w / 2, r.top - w / 2), Size(r.width() + w, r.height() + w), hair, Stroke(w))
         }
+        Pull.Layer()
         val f = Stage.free
-        Stage.plateText?.let {
+        Stage.plateText?.takeIf { !Pull.up }?.let {
             Box(Modifier.fillMaxSize().padding(f.left.dp, f.top.dp, f.right.dp, f.bottom.dp), Alignment.Center) {
                 Txt(it, Type.msg.free(), T.ink2, Modifier.background(T.veil).padding(8.dp, 4.dp))       // the photo before may be under it
             }
@@ -125,7 +127,7 @@ private fun ZoomTag(modifier: Modifier) {
 
 @Composable
 private fun HistogramPlate(modifier: Modifier) {
-    val h = Stage.hist ?: return
+    val h = Stage.hist?.takeIf { !Pull.up } ?: return           // it speaks of the photo that stands
     val bottom = riding(Stage.pic.bottom, Stage.picAway.bottom)
     val right = riding(Stage.pic.right, Stage.picAway.right)
     Canvas(modifier.offset { IntOffset(-(right() + 8.dp.toPx()).toInt(), -(bottom() + 8.dp.toPx()).toInt()) }

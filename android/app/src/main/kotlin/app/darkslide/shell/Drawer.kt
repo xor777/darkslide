@@ -24,6 +24,7 @@ import app.darkslide.feel.Signal
 import app.darkslide.stage.Loop
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
+import app.darkslide.views.Kadry
 import kotlin.math.abs
 
 /**
@@ -121,7 +122,7 @@ object Drawer {
     }
 
     /** Something is open over the rows or in their place. */
-    private val blocked get() = Panel.mode == "keypad" || Proba.isOpen || Sheets.name != null || !Page.layout.wide && Sheets.shown != null
+    private val blocked get() = Kadry.on || Panel.mode == "keypad" || Proba.isOpen || Sheets.name != null || !Page.layout.wide && Sheets.shown != null
 
     /** How far the panel goes, dp. */
     private fun way(L: Layout) = if (L.wide) L.col + L.inset.right else L.panel + L.inset.bottom

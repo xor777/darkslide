@@ -645,13 +645,17 @@ internal class GlFilmEngine(
 
     // --- reading back ------------------------------------------------------------------------
 
-    /** The source on the GPU, with the context current. Render thread. */
-    private fun ready(name: String): GlRenderer.GlSource {
+    /** Makes the context current. Render thread. */
+    private fun enter(name: String) {
         if (released) throw FilmEngineException("$name: the engine has been released")
         if (lost || !renderer.built) throw FilmEngineException("$name: there is no OpenGL context")
-        val src = rSource?.takeIf { it.uploaded } ?: throw FilmEngineException("$name: no source has been set")
         if (!egl.makeCurrent()) throw FilmEngineException("$name: the OpenGL context is not available")
-        return src
+    }
+
+    /** The source on the GPU, with the context current. Render thread. */
+    private fun ready(name: String): GlRenderer.GlSource {
+        enter(name)
+        return rSource?.takeIf { it.uploaded } ?: throw FilmEngineException("$name: no source has been set")
     }
 
     override suspend fun renderThumbs(list: List<Thumb>, size: Int): List<Bitmap> {
@@ -660,6 +664,24 @@ internal class GlFilmEngine(
         return withContext(glDispatcher) {
             val src = ready("renderThumbs")
             renderer.drawThumbs(src, jobs, size.coerceIn(1, renderer.scratchEdge()))
+        }
+    }
+
+    override suspend fun renderSmall(list: List<Small>, edge: Int): List<Bitmap?> = withContext(glDispatcher) {
+        list.mapIndexed { i, s ->
+            if (i > 0) yield()                      // the screen's frames take their turn, and a cancelled call ends
+            enter("renderSmall")
+            val film = catalogue.filmById(s.filmId) ?: return@mapIndexed null
+            val strength = if (s.strength.isFinite()) s.strength.coerceIn(0f, 1f) else 1f
+            try {
+                renderer.drawSmall(
+                    s.source, film, catalogue.paperFor(film, s.paperId), s.params.copy(grain = 0f),
+                    LookMaths.originalShare(strength.toDouble(), 0.0), edge.coerceIn(1, renderer.scratchEdge()),
+                )
+            } catch (e: FilmEngineException) {
+                Log.w(TAG, "renderSmall: ${e.message}")
+                null
+            }
         }
     }
 

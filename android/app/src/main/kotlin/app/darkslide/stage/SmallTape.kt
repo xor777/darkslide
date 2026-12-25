@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.os.SystemClock
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -42,6 +43,7 @@ import app.darkslide.core.label
 import app.darkslide.core.papersOf
 import app.darkslide.feel.Signal
 import app.darkslide.films.Lenta
+import app.darkslide.roll.Roll
 import app.darkslide.ruler.Ruler
 import app.darkslide.shell.Layout
 import app.darkslide.shell.Live
@@ -50,6 +52,7 @@ import app.darkslide.shell.T
 import app.darkslide.shell.Type
 import app.darkslide.shell.main
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -72,6 +75,8 @@ internal object SmallTape {
     private const val LENGTH = 640f
     /** The drawing with the moving needle keeps this much free at each side, as the big tape does. */
     private const val MARGIN = 12f
+    /** From one frame of the roll to the next, dp. */
+    const val FRAME = 9f
 
     /** Is there room for the band above the photo? dp. */
     fun above(photoTop: Float, inset: Float) = photoTop - inset >= HEIGHT
@@ -104,7 +109,14 @@ internal object SmallTape {
 
     fun of(id: String) { this.id = id }
 
+    /** The band shows the roll instead: two fingers pull the film ([Pull]). Compose state. */
+    var roll by mutableStateOf(false)
+        private set
+
+    fun film() { roll = true }
+
     fun begin() {
+        roll = false
         seating?.cancel()
         rest = 0f
         slide = 0f
@@ -179,6 +191,7 @@ internal object SmallTape {
         val measurer = rememberTextMeasurer(0)
         val style = Type.code.fixed()
         val words = remember(measurer, style, L.density) { Words(measurer, style) }
+        if (roll) return Film(L, words) { seen.value }
         val photo = floor(Stage.picAway.top) / L.density
         val above = above(photo, L.inset.top)
         val top = if (above) 0f else over(photo, L.inset.top)        // of the band in the canvas
@@ -191,10 +204,26 @@ internal object SmallTape {
             Live.value; Ruler.redraw; redraw
             // a view that opens moves the photo away from under the band
             if (State.frame.sel.control != id || Sheets.name != null) return@Canvas
-            words(words, top, if (field) Inks.FIELD else Inks.PHOTO)
+            val film = id == "film"
+            words(words, top, if (field) Inks.FIELD else Inks.PHOTO,
+                if (film) "" else UI.label(id, State.film()).uppercase(), (if (film) Lenta.name(State.applied()) else State.cell(id)).uppercase())
             if (!above) tape(top + TEXT, Inks.PHOTO, rim = true)
             tape(top + TEXT, if (above) Inks.FIELD else Inks.PHOTO)
         }
+    }
+
+    /** The roll while the film is pulled: the band stands to each frame as above, and goes from one place to the other with the pull. */
+    @Composable
+    private fun Film(L: Layout, words: Words, seen: () -> Float) = Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = seen() }) {
+        if (seen() == 0f || Sheets.name != null) return@Canvas
+        val (a, b, k) = Pull.tops()
+        fun at(photo: Float) = (photo / density).let { if (above(it, L.inset.top)) it - HEIGHT else over(it, L.inset.top) }
+        val top = floor((at(a) + (at(b) - at(a)) * k) * density) / density
+        fun dark(room: (Float) -> Boolean) = room(a / density) && (k == 0f || room(b / density) && abs(a - b) <= density)
+        val clear = dark { above(it, L.inset.top) }
+        words(words, top, if (dark { it - L.inset.top >= TEXT }) Inks.FIELD else Inks.PHOTO, "", Pull.said())
+        if (!clear) film(top + TEXT, Inks.PHOTO, rim = true)
+        film(top + TEXT, if (clear) Inks.FIELD else Inks.PHOTO)
     }
 
     /** In the dark field the colours of the big tape. On the photo nothing lies under the marks (the owner asked for a scale that does not cover it): a step lighter there, and with a dark [RIM]; the text stands on the plate the tag has. */
@@ -228,14 +257,10 @@ internal object SmallTape {
         }
     }
 
-    /** «ЭКСПОЗИЦИЯ +0,35»; for the films the name alone. */
-    private fun DrawScope.words(words: Words, top: Float, inks: Inks) {
-        val film = id == "film"
-        val m = words.of(
-            if (film) "" else UI.label(id, State.film()).uppercase(),
-            (if (film) Lenta.name(State.applied()) else State.cell(id)).uppercase(),
-            inks.word, (size.width - 16 * density).toInt(),
-        )
+    /** «ЭКСПОЗИЦИЯ +0,35»; for the films the name alone, for the roll the place of the frame. */
+    private fun DrawScope.words(words: Words, top: Float, inks: Inks, name: String, value: String) {
+        if (value.isEmpty()) return
+        val m = words.of(name, value, inks.word, (size.width - 16 * density).toInt())
         // the tracking after the last letter is not part of what is centred
         val x = (size.width - (m.size.width - .48f * density)) / 2
         val y = (top * density + (TEXT * density - m.size.height) / 2).roundToInt().toFloat()
@@ -247,6 +272,40 @@ internal object SmallTape {
         }
         drawText(m, T.ink, Offset(x.roundToInt().toFloat(), y))
     }
+
+    /** The roll as a scale, drawn like [tape]: a tick for each frame of the view in sight, tall for a developed one. */
+    private fun DrawScope.film(top: Float, inks: Inks, rim: Boolean = false) {
+        val list = Roll.shown
+        val pos = Pull.place() ?: return
+        if (list.isEmpty()) return
+        val r = density
+        val one = max(1, r.roundToInt()).toFloat()
+        val half = (one.toInt() shr 1).toFloat()
+        val thick = max(1, (1.5f * r).roundToInt()).toFloat()
+        fun px(v: Float) = (v * r).roundToInt().toFloat()
+        val bottom = px(top + TAPE) - px(1.5f)
+        val edge = max(1f, half)
+        fun bar(color: Color, x: Float, y: Float, w: Float, h: Float) =
+            if (rim) rims.addRect(Rect(x - edge, y - edge, x + w + edge, y + h + edge)) else drawRect(color, Offset(x, y), Size(w, h))
+        if (rim) rims.rewind()
+        val W = size.width / r
+        fun at(i: Int) = W / 2 + (i - pos) * FRAME
+        val b0 = max(0f, px(at(0)) - half)
+        val b1 = min(size.width, px(at(list.size - 1)) - half + one)
+        if (b1 > b0) bar(inks.line, b0, bottom - one, b1 - b0, one)
+        val marks = Roll.marks
+        for (i in seen(pos, W, list.size)) {
+            val tall = list[i].key in marks
+            val len = px(if (tall) 9f else 4f)
+            bar(if (tall) inks.mark else inks.minor, px(at(i)) - half, bottom - len, one, len)
+        }
+        bar(T.safe, (W / 2 * r - thick / 2).roundToInt().toFloat(), px(top), thick, px(top + TAPE) - px(top))
+        if (rim) drawPath(rims, RIM)
+    }
+
+    /** The frames of a roll of [n] whose ticks lie in a window of [width] dp with [pos] in the middle. */
+    fun seen(pos: Float, width: Float, n: Int): IntRange =
+        max(0, floor(pos - width / 2 / FRAME).toInt())..min(n - 1, ceil(pos + width / 2 / FRAME).toInt())
 
     /** The big tape's marks at half their height, on whole pixels; [top]: of the row, dp. [rim]: only what goes under them on a photo, one step wider and dark. */
     private fun DrawScope.tape(top: Float, inks: Inks, rim: Boolean = false) {

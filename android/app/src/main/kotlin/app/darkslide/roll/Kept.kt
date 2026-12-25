@@ -8,9 +8,14 @@ import java.io.IOException
 /**
  * What the roll knows of a touched frame without reading its state. [saved]: how many files were made of it. [id]: its
  * number in the gallery. [seen]: the state of the gallery's index that listed it last. [copy]: there is a developed copy.
- * [stamp] changes with the copy.
+ * [stamp] changes with the copy. [film]: the id of its film. [look]: a sign for how it is developed now, [print]: the same
+ * for the last file that was made of it; both null in what an older version kept.
  */
-data class Mark(val saved: Int = 0, val id: Long? = null, val seen: String? = null, val copy: Boolean = false, val stamp: Long = 0)
+data class Mark(val saved: Int = 0, val id: Long? = null, val seen: String? = null, val copy: Boolean = false, val stamp: Long = 0,
+    val film: String? = null, val look: String? = null, val print: String? = null) {
+    /** The last file shows the frame as it is developed now. */
+    val printed get() = saved > 0 && look == print
+}
 
 /**
  * The developments of the frames: [states] holds a file for each touched frame, [copies] its small developed picture.
@@ -41,7 +46,8 @@ class Kept(private val states: File, private val copies: File) {
     }
 
     private fun markOf(head: Map<*, *>, copy: File) =
-        Mark((head["saved"] as? Number)?.toInt() ?: 0, (head["id"] as? Number)?.toLong(), head["seen"] as? String, copy.length() > 0, copy.lastModified())
+        Mark((head["saved"] as? Number)?.toInt() ?: 0, (head["id"] as? Number)?.toLong(), head["seen"] as? String, copy.length() > 0, copy.lastModified(),
+            head["film"] as? String, head["look"] as? String, head["print"] as? String)
 
     private fun object_(text: String): Map<*, *>? = runCatching { Json.parse(text) as? Map<*, *> }.getOrNull()
 
@@ -57,7 +63,8 @@ class Kept(private val states: File, private val copies: File) {
         out.write((head(key, mark) + "\n" + Json.stringify(state)).toByteArray())
     }
 
-    private fun head(key: String, mark: Mark) = Json.stringify(linkedMapOf("v" to 1, "key" to key, "saved" to mark.saved, "id" to mark.id, "seen" to mark.seen))
+    private fun head(key: String, mark: Mark) = Json.stringify(linkedMapOf("v" to 1, "key" to key, "saved" to mark.saved, "id" to mark.id, "seen" to mark.seen,
+        "film" to mark.film, "look" to mark.look, "print" to mark.print))
 
     /** Another first line, the same state; false when there is no such frame. */
     fun mark(key: String, mark: Mark): Boolean {

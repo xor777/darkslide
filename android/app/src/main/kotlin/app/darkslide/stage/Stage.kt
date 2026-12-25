@@ -3,10 +3,12 @@ package app.darkslide.stage
 import android.app.Activity
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Choreographer
+import android.view.PixelCopy
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +58,7 @@ import app.darkslide.shell.main
 import app.darkslide.shell.sceneSource
 import app.darkslide.shell.setAll
 import app.darkslide.shell.toParams
+import app.darkslide.views.Kadry
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
@@ -64,6 +67,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.android.awaitFrame
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -128,12 +133,14 @@ object Stage {
     private var sheet = 0f
     private var visible = true
     private var own: Source? = null
-    private var srcW = 1f
-    private var srcH = 1f
+    internal var srcW = 1f
+        private set
+    internal var srcH = 1f
+        private set
     private var currentId: String? = null
     private var opening: Job? = null
     private var truth: EngineLook? = null
-    private var padNow = Padding()
+    private var padNow by mutableStateOf(Padding())
     /** The padding with the interface shown; on its way while a sheet opens or closes. */
     private var base = Padding()
 
@@ -152,6 +159,7 @@ object Stage {
         Gestures.init()
         Turn.init()
         Choose.init()
+        Pull.init()
         Back.on(4, { zoomOn }) { fit() }                          // an enlarged photo goes back to the whole one first
         Back.on(5, { Drawer.out }) { hide(false) }                // before that: Back over the bare photo brings the interface, not the launcher
 
@@ -169,7 +177,7 @@ object Stage {
         UI.on<SettingEvent> { if (it.key == "histogram") histSoon() }
         Shell.app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { visible = true }
-            override fun onActivityStopped(a: Activity) { visible = false; endDevelop(); release() }
+            override fun onActivityStopped(a: Activity) { visible = false; Gestures.gone(); endDevelop(); release() }
             override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
             override fun onActivityResumed(a: Activity) = Unit
             override fun onActivityPaused(a: Activity) = Unit
@@ -198,7 +206,7 @@ object Stage {
     private fun px(p: Edges): Padding = Page.layout.density.let { Padding(p.top * it, p.right * it, p.bottom * it, p.left * it) }
 
     /** The fit for a padding: px per image pixel at zoom 1. */
-    private fun fitOf(p: Padding) = min(max(1f, cw - p.left - p.right) / srcW, max(1f, ch - p.top - p.bottom) / srcH)
+    private fun fitOf(p: Padding, w: Float = srcW, h: Float = srcH) = min(max(1f, cw - p.left - p.right) / w, max(1f, ch - p.top - p.bottom) / h)
 
     /** Where the whole photo stands for a padding, at zoom 1. */
     private fun fitRect(p: Padding): RectF {
@@ -207,6 +215,18 @@ object Stage {
         val y = p.top + (ch - p.top - p.bottom - srcH * k) / 2
         return RectF(x, y, x + srcW * k, y + srcH * k)
     }
+
+    /** Where a frame of [w] x [h] stands now, whole; on whole pixels, as the engine puts it. Compose state. */
+    internal fun standing(w: Float, h: Float): RectF {
+        val p = padNow
+        val k = fitOf(p, max(1f, w), max(1f, h))
+        val x = Math.round(p.left + (cw - p.left - p.right - w * k) / 2).toFloat()
+        val y = Math.round(p.top + (ch - p.top - p.bottom - h * k) / 2).toFloat()
+        return RectF(x, y, x + Math.round(w * k), y + Math.round(h * k))
+    }
+
+    /** The width the photo has to itself: beside the column when the page is wide. */
+    internal val width: Float get() = Page.layout.run { if (wide) cw - (col + inset.right) * density else cw }
 
     /** setPadding clamps the engine's view for good: while zoomed it is set again, at the same scale on screen. */
     private fun setPad(p: Padding) {
@@ -351,6 +371,7 @@ object Stage {
 
     private fun onFrame(f: FrameEvent) {
         endDevelop()
+        Pull.changed(f)
         if (held != null) { held = null; holding = null; showTag(null); busy(false, "hold") }
         snapBack()
         if (Proba.isOpen) Proba.shut()
@@ -408,6 +429,57 @@ object Stage {
         engine.setStrength(strength)
     }
 
+    // ---- What the film under two fingers needs ([Pull])
+
+    /** Frame [id] is on the stage, its picture and its values in the engine. */
+    internal fun shows(id: String) = State.frameId == id && currentId == id && !opens
+    internal val opens get() = opening?.isActive == true
+    /** The engine draws what the state says, and has done so. */
+    internal val calm get() = held == null && !back && cmp == 0f && developing == null && !opens && Loop.quiet
+
+    /** Over when the engine has drawn all it was asked for. */
+    internal suspend fun rendered() {
+        val look = truth
+        runCatching { engine.renderThumb(Thumb(look?.film?.id, look?.paper?.id, look?.toParams()), 1).recycle() }
+            .onFailure { if (it is CancellationException) throw it }
+    }
+
+    /** The whole photo as the screen shows it, pixel for pixel; null when there is none, or when it is enlarged. */
+    internal suspend fun grab(): Bitmap? {
+        if (!calm) {
+            val t = SystemClock.uptimeMillis()
+            while (!calm) { if (SystemClock.uptimeMillis() - t > 1000) return null; awaitFrame() }
+            rendered()
+        }
+        val view = attached ?: return null
+        val r = engine.imageRect()
+        if (zoomed || r.isEmpty || engine.isLost() || !view.holder.surface.isValid) return null
+        val x = r.left.toInt()
+        val y = r.top.toInt()
+        val from = Rect(x, y, x + Math.round(r.width()), y + Math.round(r.height()))
+        if (!from.intersect(0, 0, view.width, view.height)) return null
+        val b = Bitmap.createBitmap(from.width(), from.height(), Bitmap.Config.ARGB_8888)
+        val done = suspendCancellableCoroutine { go ->
+            try { PixelCopy.request(view, from, b, { go.resume(it == PixelCopy.SUCCESS) }, main) }
+            catch (e: IllegalArgumentException) { go.resume(false) }              // the surface has just gone
+        }
+        return b.takeIf { done }?.also { it.prepareToDraw() }
+    }
+
+    /** Another picture through [look], its long side at most 512 px. */
+    internal suspend fun small(src: Source, look: EngineLook): Bitmap {
+        val was = engine.getLook()
+        val params = engine.getParams()
+        val strength = engine.getStrength()
+        engine.setAll(look)
+        // undispatched: the look is read before the one in force goes back in
+        val job = Shell.scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { engine.export(512, src) } }
+        engine.setLook(was.filmId, was.paperId)
+        engine.setParams(params)
+        engine.setStrength(strength)
+        return job.await().getOrThrow()
+    }
+
     /** For the measurements: over when the frame asked for last has been drawn. */
     internal suspend fun drawn() {
         repeat(2) { suspendCancellableCoroutine { go -> Choreographer.getInstance().postFrameCallback { go.resume(Unit) } } }
@@ -434,12 +506,15 @@ object Stage {
             want = null
             readTruth()
             engine.setAll(truth!!)
+            val brought = Pull.up || Kadry.brings
+            if (brought) State.setView(null)                      // it came whole, and developed: so it stays
             val v = State.view()
             engine.setView(v.zoom.toFloat(), v.cx.toFloat(), v.cy.toFloat())
             showZoom(false)
             keepView()
             plates()                                              // another picture, another rectangle
-            developStart()
+            if (brought) developing = null else developStart()
+            Pull.soon()
             Loop.request()                                        // source, look, values, view: one frame
             plate(null)
             busy(false, "open")
@@ -624,7 +699,7 @@ object Stage {
 
     /** While held the photo shows: "was" the original; "control", id or "place", id the frame without it; "film", entry another film. [felt]: a finger holds it. */
     fun hold(kind: String, arg: String = "", felt: Boolean = false): Boolean {
-        if (truth == null) return false
+        if (truth == null || Pull.behind) return false
         // «Плёнка» as a cell or a place: there is nothing to take away but the film, so the original
         val what = if ((kind == "control" || kind == "place") && arg == "film") "was" else kind
         main.removeCallbacks(letGo)
@@ -683,7 +758,8 @@ object Stage {
     /** The view asked for while zoomed; k: the fit it was set at. */
     private class Want(val zoom: Float, val cx: Float, val cy: Float, val k: Float)
     private var want: Want? = null
-    private var zoomNow = 1f
+    internal var zoomNow = 1f
+        private set
     internal val zoomed get() = zoomNow > 1.001f
 
     /** One image pixel per pixel of the screen. */
@@ -753,14 +829,20 @@ object Stage {
     /** What this pinch has been told already: the zoom's home and its end answer once each. */
     private val met = HashSet<Signal>()
 
-    internal fun pinchStart() { keepX = null; keepY = null; met.clear() }
+    /** The largest zoom of this pinch: a tremble that never enlarged the photo comes home from nowhere. */
+    private var far = 1f
+
+    internal fun pinchStart() { keepX = null; keepY = null; met.clear(); far = zoomNow }
 
     /** Two fingers: their middle went from mx, my to nx, ny and their distance grew [ratio] times. */
     internal fun pinchBy(mx: Float, my: Float, nx: Float, ny: Float, ratio: Float) {
         val was = zoomNow
-        pinch(mx, my, nx, ny, ratio)
+        val left = Pull.close(ratio, nx, ny)                      // what makes the photo smaller than its place is not a zoom
+        if (Pull.behind) return
+        pinch(mx, my, nx, ny, left)
+        far = max(far, zoomNow)
         val top = engine.getView().maxZoom * .9999f
-        val here = if (was > 1.001f && !zoomed) Signal.NOTCH else if (was < top && zoomNow >= top) Signal.WALL else return
+        val here = if (was > 1.001f && !zoomed && far >= HAIR) Signal.NOTCH else if (was < top && zoomNow >= top) Signal.WALL else return
         if (met.add(here)) Feel.play(here)
     }
 
@@ -804,8 +886,10 @@ object Stage {
         Loop.tween("zoom", 200f, Loop.STD, { k -> zoomAbout(x, y, from * (z / from).pow(k), p) })
     }
 
-    /** The fingers of a pinch are up: a photo left a hair larger than the fit goes back to it. */
-    internal fun pinched() { if (zoomed && zoomNow < 1.03f) fit() }
+    private const val HAIR = 1.03f
+
+    /** The fingers of a pinch are up: a photo left a hair larger than the fit goes back to it. [shrunk]: they had closed first and came back, by eye. */
+    internal fun pinched(shrunk: Boolean = false) { if (zoomed && zoomNow < if (shrunk) 1.1f else HAIR) fit() }
 
     /** Back to the whole photo. */
     fun fit() {
@@ -818,7 +902,7 @@ object Stage {
 
     /** Fit ↔ 1:1 about a point of the window, px, or about the middle. A small picture goes to twice the fit instead. */
     fun zoomToggle(at: Offset? = null) {
-        if (!engine.hasSource()) return
+        if (!engine.hasSource() || Pull.behind) return
         endDevelop()
         if (zoomed) { fit(); return }
         val a = at ?: centre()
@@ -870,7 +954,7 @@ object Stage {
     /** One line about the stage for the tests. */
     internal fun report() = "zoom ${engine.getView()} tag $zoomOn ${zoomText} | hold $holding '$tagText' $tagOn band $bandOn | photo ${engine.imageRect()} hair $hairOn" +
         " | free $free | vis $vis pic $pic | cmp $cmp | scale ${engine.getRenderScale()} tier $ownTier | frame ${engine.frameMs()} ms | away ${Drawer.away} out ${Drawer.out} hidden ${Page.hidden}" +
-        " | shots ${shots.keys.toList()} | proba ${Proba.isOpen} ${Proba.ms} ms | busy $busyWhy"
+        " | ${Pull.report()} | shots ${shots.keys.toList()} | proba ${Proba.isOpen} ${Proba.ms} ms | busy $busyWhy"
 
     private const val SHOT = 192
 

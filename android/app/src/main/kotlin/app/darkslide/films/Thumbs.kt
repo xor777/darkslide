@@ -16,6 +16,7 @@ import app.darkslide.core.UI
 import app.darkslide.core.toEngine
 import app.darkslide.film.FilmEngine
 import app.darkslide.film.Thumb
+import app.darkslide.roll.Looks
 import app.darkslide.shell.BusyEvent
 import app.darkslide.shell.DragEvent
 import app.darkslide.shell.Shell
@@ -29,7 +30,7 @@ import kotlinx.coroutines.launch
  * has one picture, which the strip and the sheet share.
  *
  * Queue: two pictures per call, one call at a time, never while a finger is down (and 120 ms after), a drag, a tween,
- * an export or a frame change is on. Frames on screen first (strip, then sheet), then the rest of the strip ahead of
+ * an export or a frame change is on, and after the pictures of other photos (roll/Looks.kt). Frames on screen first (strip, then sheet), then the rest of the strip ahead of
  * time; within that by the radius of the halation, the photo's own first, so the glow is rebuilt once per radius.
  * An old picture stays until the new one is ready. The keys are signatures: only what changed is drawn.
  */
@@ -146,6 +147,7 @@ object Thumbs {
         val engine = engine() ?: return later(150)          // at boot the photo is not there yet
         val list = pending()
         if (list.isEmpty()) return
+        if (Looks.busy) return later(40)                    // pictures of the sheet or of a neighbour are waited for
         if (runCount == 0) runFrom = SystemClock.uptimeMillis()
         drawing = true
         val now = turn

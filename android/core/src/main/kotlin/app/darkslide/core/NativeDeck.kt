@@ -18,8 +18,22 @@ internal object NativeDeck {
         "open.gone" to "Файла уже нет",
         "frames.closed" to "Своё фото закрыто",
         "frames.cap" to "JPEG · PNG · HEIC",
-        "roll.ask" to "Все фото телефона",                        // only here: the roll
-        "roll.more" to "Выбрать ещё",
+        "roll.title" to "Кадры",                                   // the sheet of all frames and the way to it
+        "roll.mine" to "Мои фото",
+        "roll.empty" to "Здесь будут твои фото",
+        "roll.show" to "Показать мои фото",
+        "roll.pick" to "Выбрать фото",
+        "roll.all" to "Дать доступ ко\u00A0всем",
+        "roll.view.camera" to "Камера",
+        "roll.view.all" to "Все",
+        "roll.view.done" to "Проявленные",
+        "roll.demo" to "Примеры",
+        "roll.today" to "Сегодня",
+        "roll.yesterday" to "Вчера",
+        "roll.forget" to "Снять проявку",                          // a hold on a frame of the sheet
+        "roll.forgotten" to "Проявка снята",
+        "roll.close" to "Закрыть фото",
+        "roll.remove" to "Убрать",
 
         "save.nohost" to "Нет места",
         "save.nohost.more" to "На устройстве нет места",
@@ -27,6 +41,9 @@ internal object NativeDeck {
         "hint.turn" to "Вбок по кадру\u00A0— значение",             // only here: one finger on the photo
         "hint.choose" to "Вверх-вниз по кадру\u00A0— ручка",
         "hint.drawer" to "Панель вниз\u00A0— убрать",
+        "hint.pull" to "Двумя пальцами вбок\u00A0— соседний кадр",   // only here: the roll
+        "hint.sheet" to "Свести пальцы\u00A0— все кадры",
+        "hint.film" to "Вбок по листу\u00A0— плёнка на\u00A0все кадры",
 
         "more.mock" to "Настройки",
         "more.licences" to "Шрифты и\u00A0лицензии",                  // only here: the last row of «Ещё»
@@ -35,13 +52,15 @@ internal object NativeDeck {
         "how.text" to listOf(
             "Кадр: касание\u00A0— полный вид, держать\u00A0— было, дважды\u00A0— 100\u202F%.",
             "По кадру вбок\u00A0— значение, вверх-вниз\u00A0— ручка.",
+            "Два пальца: вбок\u00A0— соседний кадр, свести\u00A0— все кадры.",
+            "Кадры: вбок по листу\u00A0— плёнка на\u00A0все нетронутые.",
             "Линейка: тянуть за число\u00A0— тоньше, дважды\u00A0— сброс.",
             "Плёнка: второе касание\u00A0— сила, держать\u00A0— примерка.",
             "Ручка, раздел: держать\u00A0— кадр без их правок.",
             "Панель: вниз\u00A0— убрать, точка внизу\u00A0— вернуть.",
             "",
             "Работает без сети. Исходник не меняется.",
-            "EXIF исходника переходит в\u00A0JPEG.",
+            "EXIF исходника сохраняется.",
         ).joinToString("\n"),
     )
 }

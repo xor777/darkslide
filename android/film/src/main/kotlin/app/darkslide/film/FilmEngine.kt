@@ -239,6 +239,13 @@ class Source(
 class Thumb(val filmId: String? = null, val paperId: String? = null, val params: Params? = null)
 
 /**
+ * One small picture for renderSmall: [source] through a look of its own, nothing of which is the engine's current one.
+ * The paper follows Catalogue.paperFor; an unknown film gives no picture. [strength] 0..1 as in setStrength. Grain is
+ * always off, as in the thumbnails. The bitmap stays the caller's: keep it unchanged until renderSmall returns.
+ */
+class Small(val source: Bitmap, val filmId: String, val paperId: String?, val params: Params, val strength: Float = 1f)
+
+/**
  * A piece of the picture as the screen would show it, for renderView (the test strip «Проба»).
  * [rect] in pixels of the SurfaceView; null: the whole image, as far as it lies in the view.
  * What is left out is the engine's current value.
@@ -409,6 +416,15 @@ interface FilmEngine {
      * Throws FilmEngineException without a source or a context.
      */
     suspend fun renderThumbs(list: List<Thumb>, size: Int = 96): List<Bitmap>
+
+    /**
+     * Other photos than the one on the screen, small and whole: each entry of the list through its own look, its long edge
+     * at most [edge] px (never enlarged, at most 1024), in the order of the list; null where one could not be drawn. Glow is
+     * as wide as in the photo itself, so the picture looks like the photo seen small. Neither the screen's picture nor any
+     * setting is touched, and none is needed. The screen's frames take their turn between two pictures, and there a cancelled
+     * call ends. The bitmaps are the caller's. Throws FilmEngineException without a context.
+     */
+    suspend fun renderSmall(list: List<Small>, edge: Int): List<Bitmap?>
 
     /**
      * Pieces of the screen's picture for other values, without touching the screen or the settings:

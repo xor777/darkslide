@@ -7,13 +7,14 @@ import java.security.MessageDigest
 /**
  * One photo of the owner's. [w] × [h] upright, 0 when not known. [at]: when it was taken, else changed, ms. [id]: its
  * number in the phone's gallery, null for a photo from elsewhere. [listed]: the gallery lists it; else it was picked.
+ * [camera]: it lies in the camera's folder.
  */
 data class Shot(
     val key: String, val uri: String, val name: String, val bytes: Long, val mime: String?,
-    val w: Int, val h: Int, val at: Long, val id: Long?, val listed: Boolean,
+    val w: Int, val h: Int, val at: Long, val id: Long?, val listed: Boolean, val camera: Boolean = false,
 ) {
     fun toJson(): Map<String, Any?> = linkedMapOf("key" to key, "uri" to uri, "name" to name, "bytes" to bytes, "mime" to mime,
-        "w" to w, "h" to h, "at" to at, "id" to id, "listed" to listed)
+        "w" to w, "h" to h, "at" to at, "id" to id, "listed" to listed, "camera" to camera)
 
     companion object {
         /** Null for anything that is not a frame. */
@@ -24,7 +25,7 @@ data class Shot(
             val name = s("name") ?: return null
             val bytes = n("bytes") ?: return null
             return Shot(s("key") ?: shotKey(name, bytes), s("uri") ?: return null, name, bytes, s("mime"),
-                (n("w") ?: 0).toInt(), (n("h") ?: 0).toInt(), n("at") ?: 0, n("id"), m["listed"] == true)
+                (n("w") ?: 0).toInt(), (n("h") ?: 0).toInt(), n("at") ?: 0, n("id"), m["listed"] == true, m["camera"] == true)
         }
     }
 }
@@ -41,11 +42,11 @@ val NEWEST: Comparator<Shot> = compareByDescending<Shot> { it.at }.thenByDescend
 
 /**
  * The gallery's photos and the picked ones as one list. A photo is there once: a copy in another folder has the same key,
- * and a picked photo is known by its number in the gallery too (the system's picker does not tell the name of a file).
+ * the one in the camera's folder stands for both, and a picked photo is known by its number in the gallery too (the system's picker does not tell the name of a file).
  */
 fun join(gallery: List<Shot>, picked: List<Shot>): List<Shot> {
     val out = LinkedHashMap<String, Shot>(gallery.size * 2)
-    for (s in gallery) out.putIfAbsent(s.key, s)
+    for (s in gallery) out[s.key].let { if (it == null || s.camera && !it.camera) out[s.key] = s }
     for (s in picked) if (twin(s, gallery) == null) out.putIfAbsent(s.key, s)
     return out.values.sortedWith(NEWEST)
 }

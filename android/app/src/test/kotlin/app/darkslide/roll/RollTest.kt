@@ -39,6 +39,13 @@ class RollTest {
         assertNull("another photo under a number given again", twin(picked[0].copy(bytes = 3), gallery))
     }
 
+    @Test fun ofTwoCopiesTheCamerasStands() {
+        val there = shot("a", 5, id = 1)
+        val here = shot("a", 5, id = 2).copy(camera = true)
+        assertEquals(listOf(here), join(listOf(there, here), emptyList()))
+        assertEquals(listOf(here), join(listOf(here, there), emptyList()))
+    }
+
     @Test fun neighboursAndTheEnds() {
         val order = Order(join(listOf(shot("a", 30), shot("b", 20), shot("c", 10)), emptyList()))
         val (a, b, c) = order.list
@@ -110,6 +117,16 @@ class RollTest {
         kept.remove("k")
         assertNull(kept.read("k"))
         assertTrue(kept.all().isEmpty() && !kept.copy("k").exists())
+    }
+
+    @Test fun aPrintIsOneWhileTheDevelopmentStandsAsItWasSaved() {
+        val m = Mark(saved = 1, film = "gold200", look = "a", print = "a")
+        kept.write("k", m, state)
+        assertEquals(m, kept.all().getValue("k"))
+        assertTrue(m.printed)
+        assertFalse("developed on", m.copy(look = "b").printed)
+        assertFalse("never saved", Mark(look = null, print = null).printed)
+        assertTrue("kept by an older version", Mark(saved = 1).printed)
     }
 
     @Test fun aFrameGoesOnUnderItsRealName() {

@@ -102,6 +102,14 @@ internal class FakeFilmEngine(
         }
     }
 
+    override suspend fun renderSmall(list: List<Small>, edge: Int): List<Bitmap?> = withContext(Dispatchers.Default) {
+        list.map { s ->
+            if (s.source.isRecycled || catalogue.filmById(s.filmId) == null) return@map null
+            val size = Tiles.exportSize(s.source.width, s.source.height, edge.coerceAtLeast(1), Tiles.TILE)
+            Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888).also { Canvas(it).drawBitmap(s.source, null, Rect(0, 0, size[0], size[1]), Paint(Paint.FILTER_BITMAP_FLAG)) }
+        }
+    }
+
     override suspend fun renderView(parts: List<ViewPart>): List<ViewPicture> {
         val s = source ?: throw FilmEngineException("renderView: no source has been set")
         val v = view ?: throw FilmEngineException("renderView: the view has no size yet")

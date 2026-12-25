@@ -424,9 +424,10 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     /**
      * Uploads a source (uploadSource in engine.js). [limit] is the longest edge a texture may have:
      * the web engine's 4096 for the picture on screen, the GPU's own for a full-size export.
+     * [pyramid]: glow targets of the caller's to use instead of new ones.
      * Throws FilmEngineException when it fails; nothing of a failed upload is kept.
      */
-    fun upload(src: GlSource, limit: Int) {
+    fun upload(src: GlSource, limit: Int, pyramid: Pyramid? = null) {
         free(src)
         clearErrors()
         val edge = min(limit, maxTexture)
@@ -442,11 +443,11 @@ internal class GlRenderer(private val shaders: ShaderSources) {
                 src.texEmis = em[0]
                 if (renderMips) renderMipmaps(src.texEmis, em[1], em[2])
             }
-            val size = LookMaths.pyramidSize(src.width, src.height)
-            src.pyramid = allocPyramid(size[0], size[1])
+            src.pyramid = pyramid ?: LookMaths.pyramidSize(src.width, src.height).let { allocPyramid(it[0], it[1]) }
             val code = GLES30.glGetError()
             if (code != GLES30.GL_NO_ERROR) throw FilmEngineException("OpenGL error 0x${code.toString(16)} while the picture was uploaded")
         } catch (e: Throwable) {
+            if (pyramid != null) src.pyramid = null           // the caller's own
             free(src)
             throw if (e is FilmEngineException) e else FilmEngineException("the picture could not be uploaded: ${e.message}", e)
         }
@@ -818,6 +819,39 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         return out
     }
 
+    // --- small pictures of other photos ------------------------------------------------------
+
+    /** Glow targets for them, by size: photos come in few proportions, and making the targets takes longer than filling them. */
+    private val smallPyramids = ArrayList<Pyramid>()
+
+    private fun smallPyramid(w: Int, h: Int): Pyramid {
+        val size = LookMaths.pyramidSize(w, h)
+        val at = smallPyramids.indexOfFirst { it.w == size[0] && it.h == size[1] }
+        val py = if (at >= 0) smallPyramids.removeAt(at) else allocPyramid(size[0], size[1])
+        smallPyramids.add(0, py)
+        while (smallPyramids.size > SMALL_KINDS) freePyramid(smallPyramids.removeAt(smallPyramids.size - 1))
+        py.downKey = ""                                       // it holds the light of another photo
+        py.halKey = ""
+        return py
+    }
+
+    /** [bitmap] whole through a look, its long edge at most [edge] px. It is uploaded for this one picture; the screen's source is not touched. */
+    fun drawSmall(bitmap: Bitmap, film: Film, paper: Paper?, p: Params, original: Double, edge: Int): Bitmap {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) throw FilmEngineException("the picture holds no pixels")
+        val src = GlSource(Source(bitmap))
+        try {
+            upload(src, maxTexture, smallPyramid(src.width, src.height))
+            val size = Tiles.exportSize(src.width, src.height, edge, src.heldEdge)
+            val w = size[0]
+            val h = size[1]
+            val pixels = renderTile(src, film, paper, p, original, doubleArrayOf(0.0, 0.0, w.toDouble(), h.toDouble()), Tiles.Tile(0, 0, w, h))
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(pixels) }
+        } finally {
+            src.pyramid = null                                // it stays for the next one
+            free(src)
+        }
+    }
+
     // --- export ------------------------------------------------------------------------------
 
     fun scratchEdge(): Int = min(LookMaths.SCRATCH_SIZE, maxTexture)
@@ -872,6 +906,8 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         freeTarget(scratch)
         freeTarget(sheet)
         freeTarget(reduced)
+        smallPyramids.forEach(::freePyramid)
+        smallPyramids.clear()
         scratch = null
         sheet = null
         reduced = null
@@ -884,12 +920,15 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     /** After a context loss: the names mean nothing any more. */
     fun forgetAll() {
         built = false
+        smallPyramids.clear()
         scratch = null
         sheet = null
         reduced = null
     }
 
     private companion object {
+        /** Proportions of small pictures whose glow targets are kept: about 5 MB each. */
+        const val SMALL_KINDS = 4
         val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
     }
 }

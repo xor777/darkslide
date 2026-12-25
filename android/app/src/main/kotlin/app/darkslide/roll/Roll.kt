@@ -25,6 +25,8 @@ import app.darkslide.core.HistoryEvent
 import app.darkslide.core.Json
 import app.darkslide.core.State
 import app.darkslide.core.UI
+import app.darkslide.core.t
+import app.darkslide.core.toEngine
 import app.darkslide.io.Io
 import app.darkslide.io.MAX_BYTES
 import app.darkslide.io.MAX_PIXELS
@@ -33,6 +35,7 @@ import app.darkslide.shell.Debug
 import app.darkslide.shell.Shell
 import app.darkslide.shell.main
 import app.darkslide.stage.Stage
+import app.darkslide.views.Kadry
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CancellationException
@@ -51,8 +54,14 @@ import kotlinx.coroutines.withContext
 object Roll {
     var access by mutableStateOf(Access.NONE)
         private set
+    /** The person was asked and gave nothing. Compose state. */
+    var refused by mutableStateOf(false)
+        private set
     /** All frames, newest first. */
     var list by mutableStateOf<List<Shot>>(emptyList())
+        private set
+    /** [list] was read with this access; null: not read yet. Compose state. */
+    internal var read by mutableStateOf<Access?>(null)
         private set
     /** The touched frames by key. */
     val marks: Map<String, Mark> get() = touched
@@ -81,6 +90,8 @@ object Roll {
         kept = Kept(File(Shell.app.filesDir, "roll"), File(Shell.app.noBackupFilesDir, "roll"))
         picked = runCatching { (Json.parse(prefs.getString("picked", null) ?: "[]") as List<*>).mapNotNull(Shot::of) }.getOrDefault(emptyList())
         access = Gallery.access(Shell.app)
+        refused = access == Access.NONE && prefs.getBoolean("refused", false)
+        want = Slice.of(prefs.getString("view", null)) ?: Slice.CAMERA
         UI.on<HistoryEvent> { noted() }
         UI.on<FrameEvent> { if (it.prev == "own" && it.id != "own") left() }
         Shell.app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -93,7 +104,9 @@ object Roll {
             override fun onActivityDestroyed(a: Activity) = Unit
         })
         Shell.scope.launch {
-            for ((key, mark) in withContext(disk) { kept.all() }) touched.putIfAbsent(key, mark)
+            // an older version did not write down the film
+            val all = withContext(disk) { kept.all().mapValues { (key, m) -> if (m.film != null) m else m.copy(film = filmOf(kept.read(key))) } }
+            for ((key, mark) in all) touched.putIfAbsent(key, mark)
             ready = true
             refresh()
         }
@@ -105,19 +118,24 @@ object Roll {
     /** Set by the page: shows the system's dialog. */
     internal var asker: (() -> Unit)? = null
     private var askedAt = 0L
+    private var then: (() -> Unit)? = null
 
     /**
      * Asks for the gallery, or, with chosen photos, lets the person choose others. Call it from a tap on the control that
-     * says so. Where the system no longer shows its dialog (refused twice), its page about the app opens.
+     * says so. Where the system no longer shows its dialog (refused twice), its page about the app opens, unless there is
+     * something to do [then], whatever the answer.
      */
-    fun ask() {
+    fun ask(then: (() -> Unit)? = null) {
         if (access == Access.ALL) return
+        this.then = then
         askedAt = SystemClock.uptimeMillis()
         asker?.invoke()
     }
 
     internal fun answered() {
         refresh()
+        if (access == Access.NONE) { refused = true; prefs.edit().putBoolean("refused", true).apply() }
+        then?.let { then = null; it(); return }
         if (access == Access.NONE && SystemClock.uptimeMillis() - askedAt < 400) runCatching {
             Shell.app.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", Shell.app.packageName, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -141,7 +159,9 @@ object Roll {
 
     /** Reads the gallery again; what changed shows in [list]. The roll does it by itself when a photo comes or goes. */
     fun refresh() {
+        Kadry.day()
         access = Gallery.access(Shell.app)
+        if (refused && access != Access.NONE) { refused = false; prefs.edit().remove("refused").apply() }
         if (!watching && access != Access.NONE) {
             watching = true
             resolver.registerContentObserver(Gallery.images, true, watch)
@@ -215,7 +235,8 @@ object Roll {
         if (found.alive != mine) keepPicked(found.alive)
         index = found.index
         order = next
-        if (!found.same) list = next.list
+        if (!found.same) { list = next.list; sift() }
+        read = may
         hand?.let { h ->
             val s = next[h.key]
             if (s != null) { if (s != h) hand = s.also(::remember); if (gone) { gone = false; noted() } }
@@ -244,8 +265,38 @@ object Roll {
 
     /** [shot]'s place in [list], or -1. */
     fun place(shot: Shot): Int = order.at(shot.key)
-    /** The frame after (1) or before (-1) the one in hand, or null at the end. While one is being opened it counts as in hand. */
-    fun beside(dir: Int): Shot? = order.beside(Io.aim ?: hand, dir, ::opens)
+
+    // ---- The view in sight
+
+    private var want = Slice.CAMERA                  // the word that was chosen
+    /** What the sheet shows, and what the neighbours in the editor follow. Compose state. */
+    var sight by mutableStateOf(Sight(Slice.CAMERA, emptyList()))
+        private set
+
+    /** Another word under the sheet. [keep]: it was chosen by hand and stands at the next start too. */
+    fun look(at: Slice, keep: Boolean = true) {
+        want = at
+        if (keep) prefs.edit().putString("view", at.word).apply()
+        sift()
+    }
+
+    /**
+     * Reads the view anew. In «Проявленные» a frame moves when its film changes: the sheet calls this while it is open, and
+     * in the editor the neighbours stay as they stood there.
+     */
+    internal fun sift() { sight = sight(want, list, if (want == Slice.DONE) marks.mapValues { it.value.film } else emptyMap()) }
+
+    /** The frames of the view in sight on the sheet, in the sheet's order, oldest first. */
+    val shown: List<Shot> get() = sight.list
+
+    /** The place of [shot] in its shoot, from 1, and the size of that shoot; null when the view does not have it. */
+    fun where(shot: Shot): IntArray? = sight.where(shot.key)
+
+    /**
+     * The frame after (1, older) or before (-1) the one in hand in the view in sight, or null at the end. While one is being
+     * opened it counts as in hand. The demo frames lie beyond the oldest one.
+     */
+    fun beside(dir: Int): Shot? = (Io.aim ?: current).let { if (it != null) sight.beside(it, dir, ::opens) else if (dir < 0) shown.firstOrNull(::opens) else null }
     /** False for a photo the app is known not to open: too large, or damaged. It is in the list; [beside] passes it over. */
     fun opens(shot: Shot) = shot.bytes <= MAX_BYTES && shot.w.toLong() * shot.h <= MAX_PIXELS && shot.key !in bad
 
@@ -270,6 +321,9 @@ object Roll {
             val new = shots.filter { s -> !s.listed && picked.none { it.key == s.key } }.distinctBy { it.key }
             if (new.isNotEmpty()) { keepPicked(picked + new); refresh() }
             val first = shots.firstOrNull()
+            Kadry.close()                            // it opens in the editor, or the editor says why not
+            // the way back leads to a sheet that has it
+            if (first != null && first.listed && !first.camera && want == Slice.CAMERA) look(Slice.ALL, keep = false)
             if (first != null) Io.open(first, chosen = true) else Io.refused(got.first().exceptionOrNull()!!)
         }
     }
@@ -288,9 +342,17 @@ object Roll {
         return s.copy(key = key, name = key.substringBeforeLast('|'), listed = s.listed && access == Access.ALL)
     }
 
-    /** A photo that was picked leaves the roll with its development and the right to read it. Not the one in hand, nor one of the gallery. */
+    /** A photo that was picked leaves the roll with its development and the right to read it; the one in hand is closed. Not one of the gallery. */
     fun remove(shot: Shot) {
-        if (shot.key == hand?.key) return
+        if (shot.key == hand?.key) {
+            gone = true                              // nothing of it is written any more
+            main.removeCallbacks(write)
+            state = null
+            State.closeOwn()
+            gone = false
+            hand = null
+            prefs.edit().remove("hand").apply()
+        }
         drop(shot.key)
         val p = picked.filter { it.key == shot.key }
         if (p.isEmpty()) return
@@ -308,8 +370,7 @@ object Roll {
         val s = hand ?: return
         val m = marks[s.key]
         if (m == null || gone) return
-        state = State.dumpOwn()
-        flush()
+        if (lent(s.key) == null) { state = State.dumpOwn(); flush() }
         if (!copied || !m.copy) copy(s)
     }
 
@@ -338,7 +399,7 @@ object Roll {
         return if (access == Access.ALL) s else picked.firstOrNull { it.key == s.key } ?: s
     }
 
-    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> withContext(disk) { kept.read(key) } }
+    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: withContext(disk) { kept.read(key) } }
 
     internal fun failed(shot: Shot, e: Throwable) {
         // a decoder that could not read says nothing of the file
@@ -347,19 +408,40 @@ object Roll {
     }
     internal fun opened(shot: Shot) = bad.opened(shot.key)
 
-    /** The frame a file is being made of, as it stands at the tap. */
-    internal class Print(val shot: Shot, val state: Any?)
-    internal fun printing(): Print? = current?.let { State.commit(); Print(it, State.dumpOwn()) }
+    /**
+     * The frame a file is being made of, as it stands at the tap. [lent]: nothing was changed in it by hand; it counts as
+     * developed from the tap on, so the loaded recipe passes it by, but nothing is written, and the mark goes if no file comes.
+     */
+    internal class Print(val shot: Shot, val film: String, val look: String) { var state: Any? = null; var lent = false }
+    private var print: Print? = null
+    private fun printOf(key: String) = print?.takeIf { now(it.shot) == key }
+    private fun lent(key: String) = printOf(key)?.takeIf { it.lent }
+    private fun lend(p: Print, key: String) {
+        p.lent = true
+        p.state = State.dumpOwn()
+        touched[key] = born(p.shot).copy(film = State.frame.film, look = sign())
+    }
+    internal fun printing(): Print? = current?.let { s ->
+        State.commit()
+        Print(s, State.frame.film, sign()).also { print = it; if (s.key !in marks && !gone) lend(it, s.key) }
+    }
     /** The file is there. The frame may have been left meanwhile. */
     internal fun printed(p: Print) {
         val key = now(p.shot)
+        if (print === p) print = null
         val here = current?.key == key
         if (here && gone) return
-        val m = marks[key]
-        val next = (m ?: born(p.shot)).let { it.copy(saved = it.saved + 1) }
+        val m = marks[key] ?: return                 // its development was thrown away meanwhile
+        val next = m.copy(saved = m.saved + 1, print = p.look)
         touched[key] = next
-        if (m != null) files { kept.mark(key, next) } else files { kept.write(key, next, p.state) }
+        if (p.lent) files { kept.write(key, next, p.state) } else files { kept.mark(key, next) }
         if (here) copy(p.shot)
+    }
+    /** No file will come. */
+    internal fun stopped(p: Print) {
+        if (print !== p) return
+        if (p.lent) drop(now(p.shot))
+        print = null
     }
 
     // ---- Keeping
@@ -371,6 +453,9 @@ object Roll {
     private val write = Runnable { flush() }
 
     private fun born(s: Shot) = Mark(id = s.id, seen = index.takeIf { s.listed })
+    /** How the frame on the stage is developed: the same sign, the same picture. */
+    private fun sign(): String = UI.toEngine(State.frame).run { "${film?.id} ${paper?.id} $strength $params" }.let { Integer.toHexString(it.hashCode()) }
+    private fun filmOf(state: Any?): String? = ((state as? Map<*, *>)?.get("frame") as? Map<*, *>)?.get("film") as? String
 
     /** A step was written, undone, redone or jumped to: the frame is touched. Written soon, before the model writes itself. */
     private fun noted() {
@@ -379,10 +464,13 @@ object Roll {
         val m = marks[s.key]
         if (State.history().steps.size < 2 && (m == null || m.saved == 0)) {              // a run came back to where it began
             state = null
+            val p = printOf(s.key)
             if (m != null) drop(s.key)
+            if (p != null) { print = p; lend(p, s.key) }     // its file is still coming
             return
         }
-        if (m == null) touched[s.key] = born(s)
+        printOf(s.key)?.lent = false
+        touched[s.key] = (m ?: born(s)).copy(film = State.frame.film, look = sign())
         state = State.dumpOwn()
         copied = false
         main.removeCallbacks(write)
@@ -404,9 +492,20 @@ object Roll {
         Shell.scope.launch(disk) { runCatching(run).onFailure { Shell.fail("the roll was not written", it) } }
     }
 
-    private fun copy(s: Shot) {
+    /** The developed copy of the frame on the stage is made if it is not up to date; [got] gets the picture. False: nothing to make. */
+    internal fun freshen(got: (Bitmap) -> Unit): Boolean {
+        State.commit()
+        val s = current ?: return false
+        val m = marks[s.key] ?: return false
+        if (gone || copied && m.copy) return false
+        copy(s, got)
+        return true
+    }
+
+    private fun copy(s: Shot, got: (Bitmap) -> Unit = {}) {
         copied = true
         Stage.copy(Gallery.SMALL) { picture ->
+            got(picture)
             if (now(s) !in marks) return@copy
             Shell.scope.launch {
                 val key = now(s)
@@ -423,12 +522,13 @@ object Roll {
     // ---- Forgetting
 
     private fun drop(key: String) {
+        printOf(key)?.let { it.lent = false; print = null }
         val m = touched.remove(key)
         if (m != null) cache.remove("$key|${m.stamp}")
         files { kept.remove(key) }
     }
 
-    /** Throws the development of a frame away: state, history and copy. The one in hand begins anew with the recipe it was opened with. */
+    /** Throws the development of a frame away: state, history and copy. The one in hand begins anew with the loaded recipe. */
     fun forget(shot: Shot) {
         if (shot.key == hand?.key) {
             if (State.frameId == "own") anew() else owed = true
@@ -437,6 +537,40 @@ object Roll {
             copied = true
         }
         drop(shot.key)
+    }
+
+    /** What [forget] threw away, to be put back by [restore]. */
+    internal class Thrown(val shot: Shot, val mark: Mark, val state: Any, val copy: ByteArray?)
+
+    /** Like [forget], but it can be taken back. Null: there was nothing to throw away. */
+    internal suspend fun throwAway(shot: Shot): Thrown? {
+        val here = current?.key == shot.key
+        if (here) State.commit()
+        if (hand?.key == shot.key) flush()
+        val m = marks[shot.key] ?: return null
+        val live = if (here) State.dumpOwn() else null
+        val was = lent(shot.key)?.state
+        val (kept, copy) = withContext(disk) { (live ?: was ?: kept.read(shot.key)) to runCatching { kept.copy(shot.key).readBytes() }.getOrNull() }
+        forget(shot)
+        return Thrown(shot, m, kept ?: return null, copy)
+    }
+
+    internal fun restore(t: Thrown) {
+        val key = t.shot.key
+        if (key in marks) return                     // developed anew meanwhile
+        touched[key] = t.mark.copy(copy = false)
+        files { kept.write(key, t.mark, t.state) }
+        if (t.copy != null) Shell.scope.launch {
+            val stamp = withContext(disk) { runCatching { kept.writeCopy(key) { it.write(t.copy) } }.getOrNull() } ?: return@launch
+            touched[key]?.let { touched[key] = it.copy(copy = true, stamp = stamp) }
+        }
+        if (hand?.key != key) return
+        owed = false
+        val source = Io.source ?: return
+        if (State.frameId != "own") return
+        quiet = true
+        State.reviveOwn(t.state, source)
+        quiet = false
     }
 
     fun forgetAll() {
@@ -448,9 +582,8 @@ object Roll {
         val source = Io.source ?: return
         quiet = true
         State.commit()
-        State.jump(0)
         quiet = false
-        State.openFrame("own", source)
+        Io.fresh(source)
     }
 
     /** Io heard that the own photo came back from behind a demo frame. */
@@ -494,6 +627,8 @@ object Roll {
             null -> Log.i("darkslide", "roll $access, ${list.size} frames (${picked.size} picked), touched ${marks.size}, hand ${hand?.let(::line)}${if (gone) " GONE" else ""}" +
                 " on stage ${current != null}, next ${beside(1)?.name}, prev ${beside(-1)?.name}, cache ${cache.size() shr 10} KB")
             "ask" -> ask()
+            "sight" -> sight.blocks.forEach { b -> Log.i("darkslide", "roll sight ${sight.slice} ${b.film ?: heading(b, java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), UI::t)}: ${b.shots.size}, ${b.shots.first().name} to ${b.shots.last().name}") }
+            "where" -> current?.let { Log.i("darkslide", "roll where ${it.name}: ${where(it)?.joinToString("/")} in ${sight.slice}") }
             "open" -> nth()?.let(::open)
             "next" -> if (!step(1)) Log.i("darkslide", "roll: the end")
             "prev" -> if (!step(-1)) Log.i("darkslide", "roll: the beginning")
