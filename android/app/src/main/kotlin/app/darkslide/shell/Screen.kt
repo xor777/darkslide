@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -56,7 +57,7 @@ fun Screen() {
         BackHandler(Back.any) { Back.run() }
         SystemBars()
         Box(Modifier.fillMaxSize().countPointers()) {
-            Box(Modifier.fillMaxSize().drawer()) {
+            Editor {
                 Stage.Layer(L)
                 if (L.wide) WidePage(L) else PhonePage(L)
             }
@@ -64,6 +65,13 @@ fun Screen() {
         }
         Io.Host()
     }
+}
+
+/** The editor. Under the sheet of all frames it is out of sight, so a screen reader is not told about it either. */
+@Composable
+private fun Editor(content: @Composable BoxScope.() -> Unit) {
+    val covered = Kadry.on && Kadry.flight == null
+    Box(Modifier.fillMaxSize().drawer().then(if (covered) Modifier.clearAndSetSemantics {} else Modifier), content = content)
 }
 
 /**
