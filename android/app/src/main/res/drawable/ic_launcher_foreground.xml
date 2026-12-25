@@ -1,9 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Light from under the dark slide: a plate covers half of a disc of light; its edge bleeds red, as halation does. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#EDEDED"
-        android:pathData="M34,38h40v32h-40z" />
-    <path android:fillColor="#E8472B"
-        android:pathData="M54,46a8,8 0,1 0,0.01 0z" />
+    <path android:pathData="M2.5,54a39,39 0 1,0 78,0a39,39 0 1,0 -78,0z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="41.5" android:centerY="54" android:gradientRadius="39">
+                <item android:offset="0.6923" android:color="#FFE8472B"/>
+                <item android:offset="0.7308" android:color="#BEE8472B"/>
+                <item android:offset="0.7692" android:color="#87E8472B"/>
+                <item android:offset="0.8077" android:color="#5BE8472B"/>
+                <item android:offset="0.8462" android:color="#38E8472B"/>
+                <item android:offset="0.8846" android:color="#1EE8472B"/>
+                <item android:offset="0.9231" android:color="#0CE8472B"/>
+                <item android:offset="0.9615" android:color="#03E8472B"/>
+                <item android:offset="1.0000" android:color="#00E8472B"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#EDEDED" android:pathData="M14.5,54a27,27 0 1,0 54,0a27,27 0 1,0 -54,0z" />
+    <path android:fillColor="#222222" android:pathData="M0,0h41.5v108h-41.5z" />
 </vector>
