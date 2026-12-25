@@ -1,0 +1,9 @@
+{
+ "id": "golden",
+ "name": "Золотой час",
+ "width": 1620,
+ "height": 1080,
+ "emissiveGain": 32,
+ "expand": 0,
+ "undoContrast": 1.25
+}

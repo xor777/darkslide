@@ -1,0 +1,1837 @@
+{
+ "generatedFrom": "prototype/js/films.js, prototype/js/engine.js",
+ "defaultParams": {
+  "exposure": 0,
+  "temp": 0,
+  "tint": 0,
+  "push": 0,
+  "print": 0,
+  "grade": 0,
+  "chroma": 0,
+  "grain": 0.3,
+  "grainSize": 1,
+  "halation": 0.25,
+  "halationRadius": 1,
+  "bloom": 0.1,
+  "vignette": 0
+ },
+ "films": [
+  {
+   "id": "portra160",
+   "name": "Kodak Portra 160",
+   "short": "Portra 160",
+   "code": "PORTRA 160",
+   "group": "neg",
+   "type": "negative",
+   "iso": 160,
+   "paper": "portra_endura",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.526,
+     0.52,
+     0.51
+    ],
+    "toe": [
+     -1.34,
+     -1.34,
+     -1.34
+    ],
+    "toeK": 5.7,
+    "shoulderK": 4.3,
+    "range": [
+     1.79,
+     1.77,
+     1.74
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.9,
+     0.12,
+     -0.02
+    ],
+    [
+     -0.05,
+     1,
+     0.05
+    ],
+    [
+     -0.025,
+     0.06,
+     0.965
+    ]
+   ],
+   "couple": {
+    "sat": 1.01
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.8,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.23,
+    "grainSize": 1,
+    "halation": 0.12,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "portra400",
+   "name": "Kodak Portra 400",
+   "short": "Portra 400",
+   "code": "PORTRA 400",
+   "group": "neg",
+   "type": "negative",
+   "iso": 400,
+   "paper": "portra_endura",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.546,
+     0.54,
+     0.529
+    ],
+    "toe": [
+     -1.36,
+     -1.36,
+     -1.36
+    ],
+    "toeK": 5.5,
+    "shoulderK": 4.1,
+    "range": [
+     1.91,
+     1.88,
+     1.85
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.88,
+     0.14,
+     -0.02
+    ],
+    [
+     -0.044,
+     0.994,
+     0.05
+    ],
+    [
+     -0.025,
+     0.06,
+     0.965
+    ]
+   ],
+   "couple": {
+    "sat": 1.11
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 1,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.3,
+    "grainSize": 1,
+    "halation": 0.12,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "portra800",
+   "name": "Kodak Portra 800",
+   "short": "Portra 800",
+   "code": "PORTRA 800",
+   "group": "neg",
+   "type": "negative",
+   "iso": 800,
+   "paper": "portra_endura",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.59,
+     0.583,
+     0.571
+    ],
+    "toe": [
+     -1.48,
+     -1.48,
+     -1.48
+    ],
+    "toeK": 5.3,
+    "shoulderK": 4,
+    "range": [
+     1.92,
+     1.89,
+     1.86
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.88,
+     0.14,
+     -0.02
+    ],
+    [
+     -0.044,
+     1.004,
+     0.04
+    ],
+    [
+     -0.024,
+     0.05,
+     0.974
+    ]
+   ],
+   "couple": {
+    "sat": 1.13
+   },
+   "cast": [
+    0.008,
+    0,
+    -0.01
+   ],
+   "grain": {
+    "size": 1.2,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.4,
+    "grainSize": 1,
+    "halation": 0.14,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "ektar100",
+   "name": "Kodak Ektar 100",
+   "short": "Ektar 100",
+   "code": "EKTAR 100",
+   "group": "neg",
+   "type": "negative",
+   "iso": 100,
+   "paper": "endura_premier",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.566,
+     0.555,
+     0.558
+    ],
+    "toe": [
+     -1.28,
+     -1.24,
+     -1.14
+    ],
+    "toeK": 5.3,
+    "shoulderK": 4,
+    "range": [
+     1.95,
+     1.89,
+     1.85
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     1.06,
+     -0.06,
+     0
+    ],
+    [
+     -0.1,
+     1.1,
+     0
+    ],
+    [
+     -0.025,
+     0.07,
+     0.955
+    ]
+   ],
+   "couple": {
+    "sat": 1.08
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.7,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.13,
+    "grainSize": 1,
+    "halation": 0.1,
+    "halationRadius": 1,
+    "bloom": 0.08
+   }
+  },
+  {
+   "id": "gold200",
+   "name": "Kodak Gold 200",
+   "short": "Gold 200",
+   "code": "GOLD 200",
+   "group": "neg",
+   "type": "negative",
+   "iso": 200,
+   "paper": "edge",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.553,
+     0.545,
+     0.531
+    ],
+    "toe": [
+     -1.41,
+     -1.41,
+     -1.41
+    ],
+    "toeK": 5.4,
+    "shoulderK": 4.1,
+    "range": [
+     1.61,
+     1.59,
+     1.55
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.82,
+     0.07,
+     0.11
+    ],
+    [
+     -0.065,
+     0.895,
+     0.17
+    ],
+    [
+     -0.022,
+     -0.1,
+     1.122
+    ]
+   ],
+   "couple": {
+    "sat": 1.13
+   },
+   "cast": [
+    0.015,
+    0.003,
+    -0.018
+   ],
+   "grain": {
+    "size": 0.95,
+    "chroma": 0.65
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.36,
+     0.06
+    ]
+   },
+   "defaults": {
+    "grain": 0.35,
+    "grainSize": 1,
+    "halation": 0.4,
+    "halationRadius": 1,
+    "bloom": 0.12
+   }
+  },
+  {
+   "id": "ultramax400",
+   "name": "Kodak UltraMax 400",
+   "short": "UltraMax",
+   "code": "ULTRAMAX 400",
+   "group": "neg",
+   "type": "negative",
+   "iso": 400,
+   "paper": "edge",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.577,
+     0.57,
+     0.56
+    ],
+    "toe": [
+     -1.51,
+     -1.51,
+     -1.51
+    ],
+    "toeK": 5.2,
+    "shoulderK": 3.9,
+    "range": [
+     1.96,
+     1.93,
+     1.9
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.9,
+     0.12,
+     -0.02
+    ],
+    [
+     -0.06,
+     1.01,
+     0.05
+    ],
+    [
+     -0.023,
+     0,
+     1.023
+    ]
+   ],
+   "couple": {
+    "sat": 1.12
+   },
+   "cast": [
+    0.005,
+    0,
+    -0.008
+   ],
+   "grain": {
+    "size": 1.1,
+    "chroma": 0.65
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.36,
+     0.06
+    ]
+   },
+   "defaults": {
+    "grain": 0.35,
+    "grainSize": 1,
+    "halation": 0.4,
+    "halationRadius": 1,
+    "bloom": 0.12
+   }
+  },
+  {
+   "id": "pro400h",
+   "name": "Fujifilm Pro 400H",
+   "short": "Pro 400H",
+   "code": "PRO 400H",
+   "group": "neg",
+   "type": "negative",
+   "iso": 400,
+   "paper": "crystal",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.455,
+     0.446,
+     0.45
+    ],
+    "toe": [
+     -1.44,
+     -1.44,
+     -1.44
+    ],
+    "toeK": 6.5,
+    "shoulderK": 4.9,
+    "range": [
+     1.53,
+     1.5,
+     1.51
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.98,
+     0.04,
+     -0.02
+    ],
+    [
+     -0.043,
+     0.983,
+     0.06
+    ],
+    [
+     -0.028,
+     0.18,
+     0.848
+    ]
+   ],
+   "couple": {
+    "sat": 1.08
+   },
+   "cast": [
+    -0.006,
+    0.003,
+    0.008
+   ],
+   "grain": {
+    "size": 0.95,
+    "chroma": 0.55
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.27,
+    "grainSize": 1,
+    "halation": 0.12,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "superia400",
+   "name": "Fujifilm Superia X-TRA 400",
+   "short": "Superia",
+   "code": "SUPERIA 400",
+   "group": "neg",
+   "type": "negative",
+   "iso": 400,
+   "paper": "crystal",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.591,
+     0.578,
+     0.587
+    ],
+    "toe": [
+     -1.15,
+     -1.15,
+     -1.15
+    ],
+    "toeK": 5,
+    "shoulderK": 3.8,
+    "range": [
+     2.21,
+     2.16,
+     2.2
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     1.02,
+     -0.02,
+     0
+    ],
+    [
+     -0.044,
+     1.004,
+     0.04
+    ],
+    [
+     -0.028,
+     0.18,
+     0.848
+    ]
+   ],
+   "couple": {
+    "sat": 1.16
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 1.1,
+    "chroma": 0.65
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.36,
+     0.06
+    ]
+   },
+   "defaults": {
+    "grain": 0.37,
+    "grainSize": 1,
+    "halation": 0.36,
+    "halationRadius": 1,
+    "bloom": 0.12
+   }
+  },
+  {
+   "id": "cs800t",
+   "name": "CineStill 800T",
+   "short": "CS 800T",
+   "code": "CINESTILL 800T",
+   "group": "cine",
+   "type": "negative",
+   "iso": 800,
+   "paper": "v2383",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.506,
+     0.5,
+     0.494
+    ],
+    "toe": [
+     -1.63,
+     -1.63,
+     -1.63
+    ],
+    "toeK": 5.9,
+    "shoulderK": 4.4,
+    "range": [
+     1.93,
+     1.91,
+     1.89
+    ],
+    "speed": [
+     -0.2,
+     -0.2,
+     -0.2
+    ]
+   },
+   "sens": [
+    [
+     0.95,
+     0.06,
+     -0.01
+    ],
+    [
+     -0.053,
+     1.013,
+     0.04
+    ],
+    [
+     -0.031,
+     0.1,
+     0.931
+    ]
+   ],
+   "couple": {
+    "sat": 0.89
+   },
+   "cast": [
+    -0.02,
+    0,
+    0.025
+   ],
+   "grain": {
+    "size": 1.15,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     2,
+     0.36,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.31,
+    "grainSize": 1,
+    "halation": 0.8,
+    "halationRadius": 1.4,
+    "bloom": 0.18
+   }
+  },
+  {
+   "id": "v3_250d",
+   "name": "Kodak Vision3 250D",
+   "short": "V3 250D",
+   "code": "VISION3 250D",
+   "group": "cine",
+   "type": "negative",
+   "iso": 250,
+   "paper": "v2383",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.47,
+     0.47,
+     0.47
+    ],
+    "toe": [
+     -1.56,
+     -1.56,
+     -1.56
+    ],
+    "toeK": 6.3,
+    "shoulderK": 4.7,
+    "range": [
+     1.78,
+     1.78,
+     1.78
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.95,
+     0.06,
+     -0.01
+    ],
+    [
+     -0.044,
+     1.004,
+     0.04
+    ],
+    [
+     -0.025,
+     0.09,
+     0.935
+    ]
+   ],
+   "couple": {
+    "sat": 0.91
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.9,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.17,
+    "grainSize": 1,
+    "halation": 0.05,
+    "halationRadius": 0.8,
+    "bloom": 0.12
+   }
+  },
+  {
+   "id": "v3_500t",
+   "name": "Kodak Vision3 500T",
+   "short": "V3 500T",
+   "code": "VISION3 500T",
+   "group": "cine",
+   "type": "negative",
+   "iso": 500,
+   "paper": "v2383",
+   "papers": [
+    "portra_endura",
+    "edge",
+    "crystal",
+    "endura_premier",
+    "v2383",
+    "v2393"
+   ],
+   "curve": {
+    "gamma": [
+     0.459,
+     0.455,
+     0.451
+    ],
+    "toe": [
+     -1.63,
+     -1.63,
+     -1.63
+    ],
+    "toeK": 6.5,
+    "shoulderK": 4.9,
+    "range": [
+     1.75,
+     1.74,
+     1.72
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.95,
+     0.06,
+     -0.01
+    ],
+    [
+     -0.044,
+     1.004,
+     0.04
+    ],
+    [
+     -0.025,
+     0.09,
+     0.935
+    ]
+   ],
+   "couple": {
+    "sat": 0.94
+   },
+   "cast": [
+    -0.03,
+    0,
+    0.04
+   ],
+   "grain": {
+    "size": 1.05,
+    "chroma": 0.6
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.3,
+     0.05
+    ]
+   },
+   "defaults": {
+    "grain": 0.2,
+    "grainSize": 1,
+    "halation": 0.05,
+    "halationRadius": 0.8,
+    "bloom": 0.12
+   }
+  },
+  {
+   "id": "velvia50",
+   "name": "Fujichrome Velvia 50",
+   "short": "Velvia 50",
+   "code": "VELVIA 50",
+   "group": "slide",
+   "type": "slide",
+   "iso": 50,
+   "paper": null,
+   "papers": [],
+   "curve": {
+    "gamma": [
+     1.91,
+     1.91,
+     1.91
+    ],
+    "toe": [
+     -1.5,
+     -1.5,
+     -1.5
+    ],
+    "toeK": 2.5,
+    "shoulderK": 5,
+    "range": [
+     3.55,
+     3.55,
+     3.55
+    ],
+    "speed": [
+     -0.032,
+     -0.032,
+     -0.032
+    ]
+   },
+   "sens": [
+    [
+     1.08,
+     -0.08,
+     0
+    ],
+    [
+     -0.12,
+     1.12,
+     0
+    ],
+    [
+     -0.025,
+     0.07,
+     0.955
+    ]
+   ],
+   "couple": {
+    "sat": 1.03
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.7,
+    "chroma": 0.5
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.15,
+     0.02
+    ]
+   },
+   "defaults": {
+    "grain": 0.3,
+    "grainSize": 1,
+    "halation": 0.15,
+    "halationRadius": 1,
+    "bloom": 0.06
+   }
+  },
+  {
+   "id": "provia100f",
+   "name": "Fujichrome Provia 100F",
+   "short": "Provia 100",
+   "code": "PROVIA 100F",
+   "group": "slide",
+   "type": "slide",
+   "iso": 100,
+   "paper": null,
+   "papers": [],
+   "curve": {
+    "gamma": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "toe": [
+     -1.5,
+     -1.5,
+     -1.5
+    ],
+    "toeK": 3,
+    "shoulderK": 5,
+    "range": [
+     3,
+     3,
+     3
+    ],
+    "speed": [
+     0.003,
+     0.003,
+     0.003
+    ]
+   },
+   "sens": [
+    [
+     1,
+     0,
+     0
+    ],
+    [
+     -0.044,
+     1.024,
+     0.02
+    ],
+    [
+     -0.024,
+     0.05,
+     0.974
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.72,
+    "chroma": 0.5
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.15,
+     0.02
+    ]
+   },
+   "defaults": {
+    "grain": 0.28,
+    "grainSize": 1,
+    "halation": 0.15,
+    "halationRadius": 1,
+    "bloom": 0.06
+   }
+  },
+  {
+   "id": "e100",
+   "name": "Kodak Ektachrome E100",
+   "short": "E100",
+   "code": "E100",
+   "group": "slide",
+   "type": "slide",
+   "iso": 100,
+   "paper": null,
+   "papers": [],
+   "curve": {
+    "gamma": [
+     1.55,
+     1.55,
+     1.55
+    ],
+    "toe": [
+     -1.58,
+     -1.58,
+     -1.58
+    ],
+    "toeK": 3,
+    "shoulderK": 6,
+    "range": [
+     3.2,
+     3.2,
+     3.2
+    ],
+    "speed": [
+     0.002,
+     0.002,
+     0.002
+    ]
+   },
+   "sens": [
+    [
+     1.02,
+     0,
+     -0.02
+    ],
+    [
+     -0.044,
+     0.994,
+     0.05
+    ],
+    [
+     -0.024,
+     0.03,
+     0.994
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.72,
+    "chroma": 0.5
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.15,
+     0.02
+    ]
+   },
+   "defaults": {
+    "grain": 0.28,
+    "grainSize": 1,
+    "halation": 0.15,
+    "halationRadius": 1,
+    "bloom": 0.06
+   }
+  },
+  {
+   "id": "kodachrome64",
+   "name": "Kodak Kodachrome 64",
+   "short": "Kodachrome",
+   "code": "KODACHROME 64",
+   "group": "slide",
+   "type": "slide",
+   "iso": 64,
+   "paper": null,
+   "papers": [],
+   "curve": {
+    "gamma": [
+     1.7,
+     1.7,
+     1.7
+    ],
+    "toe": [
+     -1.5,
+     -1.5,
+     -1.5
+    ],
+    "toeK": 3,
+    "shoulderK": 4.5,
+    "range": [
+     3.2,
+     3.2,
+     3.2
+    ],
+    "speed": [
+     -0.054,
+     -0.054,
+     -0.054
+    ]
+   },
+   "sens": [
+    [
+     1.06,
+     -0.04,
+     -0.02
+    ],
+    [
+     -0.1,
+     1.08,
+     0.02
+    ],
+    [
+     -0.03,
+     -0.03,
+     1.06
+    ]
+   ],
+   "couple": {
+    "sat": 0.93
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.8,
+    "chroma": 0.45
+   },
+   "halation": {
+    "tint": [
+     1,
+     0.15,
+     0.02
+    ]
+   },
+   "defaults": {
+    "grain": 0.37,
+    "grainSize": 1,
+    "halation": 0.3,
+    "halationRadius": 1,
+    "bloom": 0.07
+   }
+  },
+  {
+   "id": "trix400",
+   "name": "Kodak Tri-X 400",
+   "short": "Tri-X 400",
+   "code": "TRI-X 400",
+   "group": "bw",
+   "type": "bw",
+   "iso": 400,
+   "paper": "multigrade",
+   "papers": [
+    "multigrade"
+   ],
+   "curve": {
+    "gamma": [
+     0.8,
+     0.8,
+     0.8
+    ],
+    "toe": [
+     -0.95,
+     -0.95,
+     -0.95
+    ],
+    "toeK": 5,
+    "shoulderK": 1.8,
+    "range": [
+     2,
+     2,
+     2
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.3,
+     0.45,
+     0.25
+    ],
+    [
+     0.3,
+     0.45,
+     0.25
+    ],
+    [
+     0.3,
+     0.45,
+     0.25
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 1.4,
+    "chroma": 0
+   },
+   "halation": {
+    "tint": [
+     1,
+     1,
+     1
+    ]
+   },
+   "defaults": {
+    "grain": 0.6,
+    "grainSize": 1,
+    "halation": 0.35,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "hp5",
+   "name": "Ilford HP5 Plus",
+   "short": "HP5 Plus",
+   "code": "HP5 PLUS",
+   "group": "bw",
+   "type": "bw",
+   "iso": 400,
+   "paper": "multigrade",
+   "papers": [
+    "multigrade"
+   ],
+   "curve": {
+    "gamma": [
+     0.6,
+     0.6,
+     0.6
+    ],
+    "toe": [
+     -1.15,
+     -1.15,
+     -1.15
+    ],
+    "toeK": 4,
+    "shoulderK": 3,
+    "range": [
+     3.2,
+     3.2,
+     3.2
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.32,
+     0.44,
+     0.24
+    ],
+    [
+     0.32,
+     0.44,
+     0.24
+    ],
+    [
+     0.32,
+     0.44,
+     0.24
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 1.35,
+    "chroma": 0
+   },
+   "halation": {
+    "tint": [
+     1,
+     1,
+     1
+    ]
+   },
+   "defaults": {
+    "grain": 0.51,
+    "grainSize": 1,
+    "halation": 0.35,
+    "halationRadius": 1,
+    "bloom": 0.1
+   }
+  },
+  {
+   "id": "tmax100",
+   "name": "Kodak T-Max 100",
+   "short": "T-Max 100",
+   "code": "T-MAX 100",
+   "group": "bw",
+   "type": "bw",
+   "iso": 100,
+   "paper": "multigrade",
+   "papers": [
+    "multigrade"
+   ],
+   "curve": {
+    "gamma": [
+     0.63,
+     0.63,
+     0.63
+    ],
+    "toe": [
+     -1.05,
+     -1.05,
+     -1.05
+    ],
+    "toeK": 7,
+    "shoulderK": 3,
+    "range": [
+     3.4,
+     3.4,
+     3.4
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.34,
+     0.5,
+     0.16
+    ],
+    [
+     0.34,
+     0.5,
+     0.16
+    ],
+    [
+     0.34,
+     0.5,
+     0.16
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.75,
+    "chroma": 0
+   },
+   "halation": {
+    "tint": [
+     1,
+     1,
+     1
+    ]
+   },
+   "defaults": {
+    "grain": 0.26,
+    "grainSize": 1,
+    "halation": 0.22,
+    "halationRadius": 1,
+    "bloom": 0.08
+   }
+  },
+  {
+   "id": "acros2",
+   "name": "Fujifilm Neopan Acros II",
+   "short": "Acros II",
+   "code": "ACROS II",
+   "group": "bw",
+   "type": "bw",
+   "iso": 100,
+   "paper": "multigrade",
+   "papers": [
+    "multigrade"
+   ],
+   "curve": {
+    "gamma": [
+     0.8,
+     0.8,
+     0.8
+    ],
+    "toe": [
+     -0.75,
+     -0.75,
+     -0.75
+    ],
+    "toeK": 2.5,
+    "shoulderK": 3,
+    "range": [
+     3,
+     3,
+     3
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.22,
+     0.5,
+     0.28
+    ],
+    [
+     0.22,
+     0.5,
+     0.28
+    ],
+    [
+     0.22,
+     0.5,
+     0.28
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 0.7,
+    "chroma": 0
+   },
+   "halation": {
+    "tint": [
+     1,
+     1,
+     1
+    ]
+   },
+   "defaults": {
+    "grain": 0.28,
+    "grainSize": 1,
+    "halation": 0.22,
+    "halationRadius": 1,
+    "bloom": 0.08
+   }
+  },
+  {
+   "id": "doublex",
+   "name": "Kodak Double-X 5222",
+   "short": "Double-X",
+   "code": "DOUBLE-X",
+   "group": "bw",
+   "type": "bw",
+   "iso": 250,
+   "paper": "multigrade",
+   "papers": [
+    "multigrade"
+   ],
+   "curve": {
+    "gamma": [
+     0.74,
+     0.74,
+     0.74
+    ],
+    "toe": [
+     -1.1,
+     -1.1,
+     -1.1
+    ],
+    "toeK": 7,
+    "shoulderK": 1.5,
+    "range": [
+     1.8,
+     1.8,
+     1.8
+    ],
+    "speed": [
+     0,
+     0,
+     0
+    ]
+   },
+   "sens": [
+    [
+     0.29,
+     0.43,
+     0.28
+    ],
+    [
+     0.29,
+     0.43,
+     0.28
+    ],
+    [
+     0.29,
+     0.43,
+     0.28
+    ]
+   ],
+   "couple": {
+    "sat": 1
+   },
+   "cast": [
+    0,
+    0,
+    0
+   ],
+   "grain": {
+    "size": 1.3,
+    "chroma": 0
+   },
+   "halation": {
+    "tint": [
+     1,
+     1,
+     1
+    ]
+   },
+   "defaults": {
+    "grain": 0.48,
+    "grainSize": 1,
+    "halation": 0.38,
+    "halationRadius": 1.2,
+    "bloom": 0.16
+   }
+  }
+ ],
+ "papers": [
+  {
+   "id": "portra_endura",
+   "name": "Kodak Portra Endura",
+   "short": "Endura",
+   "code": "ENDURA",
+   "gamma": 2.34,
+   "range": 2.1,
+   "toeK": 4,
+   "shoulderK": 3.5,
+   "blackComp": 0.7,
+   "tone": [
+    1,
+    1,
+    1
+   ],
+   "base": [
+    1,
+    0.997,
+    0.991
+   ],
+   "hardness": 1,
+   "bw": false,
+   "note": "Мягкая портретная бумага. Бережёт кожу и света."
+  },
+  {
+   "id": "edge",
+   "name": "Kodak Ektacolor Edge",
+   "short": "Edge",
+   "code": "EDGE",
+   "gamma": 2.48,
+   "range": 2,
+   "toeK": 4,
+   "shoulderK": 4,
+   "blackComp": 0.6,
+   "tone": [
+    1,
+    1,
+    1
+   ],
+   "base": [
+    1,
+    0.997,
+    0.99
+   ],
+   "hardness": 2,
+   "bw": false,
+   "note": "Бумага минилабов. Те самые отпечатки 10 × 15."
+  },
+  {
+   "id": "crystal",
+   "name": "Fujicolor Crystal Archive",
+   "short": "Crystal",
+   "code": "CRYSTAL",
+   "gamma": 2.56,
+   "range": 2.2,
+   "toeK": 4.5,
+   "shoulderK": 4,
+   "blackComp": 0.75,
+   "tone": [
+    1,
+    1,
+    1
+   ],
+   "base": [
+    0.992,
+    0.998,
+    1
+   ],
+   "hardness": 3,
+   "bw": false,
+   "note": "Бумага Fujifilm: плотнее, белый чистый и чуть холодный."
+  },
+  {
+   "id": "endura_premier",
+   "name": "Kodak Endura Premier",
+   "short": "Premier",
+   "code": "PREMIER",
+   "gamma": 2.87,
+   "range": 2.25,
+   "toeK": 4,
+   "shoulderK": 4.5,
+   "blackComp": 0.8,
+   "tone": [
+    1,
+    1,
+    1
+   ],
+   "base": [
+    1,
+    0.996,
+    0.987
+   ],
+   "hardness": 4,
+   "bw": false,
+   "note": "Плотная и звонкая: глубокий чёрный, тёплый белый."
+  },
+  {
+   "id": "v2383",
+   "name": "Kodak Vision 2383",
+   "short": "Vision 2383",
+   "code": "2383",
+   "gamma": 3.5,
+   "range": 3.3,
+   "toeK": 3,
+   "shoulderK": 3,
+   "blackComp": 0.5,
+   "tone": [
+    0.975,
+    0.99,
+    1
+   ],
+   "base": [
+    1,
+    0.996,
+    0.98
+   ],
+   "hardness": 5,
+   "bw": false,
+   "note": "Киноплёнка для прокатных копий. Глубокий чёрный, плотный цвет."
+  },
+  {
+   "id": "v2393",
+   "name": "Kodak Vision Premier 2393",
+   "short": "Vision 2393",
+   "code": "2393",
+   "gamma": 4,
+   "range": 4,
+   "toeK": 2.8,
+   "shoulderK": 3,
+   "blackComp": 0.5,
+   "tone": [
+    0.975,
+    0.99,
+    1
+   ],
+   "base": [
+    1,
+    0.996,
+    0.98
+   ],
+   "hardness": 6,
+   "bw": false,
+   "note": "Прокатная копия пожёстче: чёрный ещё глубже, цвет плотнее."
+  },
+  {
+   "id": "multigrade",
+   "name": "Ilford Multigrade",
+   "short": "Multigrade",
+   "code": "MULTIGRADE",
+   "gamma": 2.3,
+   "range": 2.1,
+   "toeK": 3.5,
+   "shoulderK": 4,
+   "blackComp": 0.9,
+   "tone": [
+    1,
+    1,
+    1
+   ],
+   "base": [
+    1,
+    1,
+    1
+   ],
+   "hardness": 3,
+   "bw": true,
+   "note": "Чёрно-белая бумага с переменным контрастом. Градацию выбираешь ты."
+  }
+ ]
+}

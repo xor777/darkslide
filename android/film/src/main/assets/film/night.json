@@ -1,0 +1,9 @@
+{
+ "id": "night",
+ "name": "Ночная улица",
+ "width": 1200,
+ "height": 1600,
+ "emissiveGain": 24,
+ "expand": 0,
+ "undoContrast": 1.25
+}

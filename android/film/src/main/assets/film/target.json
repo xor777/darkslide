@@ -1,0 +1,9 @@
+{
+ "id": "target",
+ "name": "Мишень",
+ "width": 1200,
+ "height": 1500,
+ "emissiveGain": 16,
+ "expand": 0,
+ "undoContrast": 1.25
+}
