@@ -20,6 +20,7 @@ import app.darkslide.films.Lenta
 import app.darkslide.ruler.Grip
 import app.darkslide.ruler.Ruler
 import app.darkslide.shell.Back
+import app.darkslide.shell.DragEvent
 import app.darkslide.shell.Edge
 import app.darkslide.shell.Page
 import app.darkslide.shell.Panel
@@ -30,18 +31,20 @@ import kotlin.math.abs
 /**
  * One finger sideways on the photo turns the selected control (native only). The tape's controls go through the ruler's
  * grip, with all its rules; films and papers go by steps, as their strips move: to the left is the next one. In the full
- * view the stage's tag names the control and its value.
+ * view the small tape on the photo's top edge shows it ([SmallTape]).
  */
 internal object Turn {
     /** Films and papers: dp of travel for one step. */
-    private const val STEP = 56f
-    private const val TAG_STAYS = 600L
+    const val STEP = 56f
+    private const val TAPE_STAYS = 600L
 
     private var grip: Grip? = null
     private var steps: Steps? = null
     /** Steps are under way: Back takes them back (a grip has the ruler's own link). Compose state. */
     private var stepping by mutableStateOf(false)
     private var on = false
+    /** Back or another frame has ended the grip while the finger still rests on the glass: the tape goes as after a lift. */
+    private var lost = false
 
     // for the hint
     private var elsewhere = 0
@@ -50,7 +53,8 @@ internal object Turn {
     fun init() {
         Back.on(40, { stepping }) { Gestures.drop() }
         UI.on("value") { tell() }
-        UI.on("hidden") { if (it == false) quiet.run() else tell() }       // a turn may begin while the rows are still leaving
+        UI.on("hidden") { if (it == false) Stage.band(false) else tell() }  // a turn may begin while the rows are still leaving
+        UI.on("drag") { if (!(it as DragEvent).on && grip != null) lose() }
         UI.on<CommitEvent> {
             // a step of one control has an id, films and whole recipes have a text
             if (mine() || it.step.label.id == null || Page.hidden) return@on
@@ -69,6 +73,8 @@ internal object Turn {
         val id = State.frame.sel.control
         if (id == "film" || id == "paper") { steps = Steps(id == "film"); stepping = true } else grip = Ruler.remote() ?: return false
         on = true
+        lost = false
+        SmallTape.begin()
         State.hintDone("turn")                                   // found without being told
         tell()
         return true
@@ -77,47 +83,83 @@ internal object Turn {
     /** [dx]: dp from where the turn began. */
     fun move(dx: Float) {
         grip?.move(dx)
-        steps?.let { it.move(dx); tell() }
+        steps?.let { val met = it.move(dx); SmallTape.slide(it.way, met) }
     }
 
     fun end() {
-        grip?.end()
+        val from = SmallTape.place()
+        letGo()?.end()
         steps?.end()
+        SmallTape.seat(from)
         over()
         if (!Page.hidden) Edge.hint("choose")
     }
 
     /** What stood before returns. */
     fun cancel() {
-        grip?.cancel()
+        val from = SmallTape.place()
+        letGo()?.cancel()
         steps?.rewind()
+        SmallTape.seat(from)
         over()
+    }
+
+    /** The grip, to be ended here: what it tells then is not a loss. */
+    private fun letGo(): Grip? = grip.also { grip = null }
+
+    private fun lose() {
+        grip = null
+        lost = true
+        main.postDelayed(quiet, TAPE_STAYS)
     }
 
     private fun over() {
         if (!on) return
         tell()
         on = false
-        grip = null
         steps = null
         stepping = false
         endedAt = SystemClock.uptimeMillis()
-        main.postDelayed(quiet, TAG_STAYS)
+        if (!lost) main.postDelayed(quiet, TAPE_STAYS)
     }
 
-    // ---- The tag of the full view
+    // ---- The small tape of the full view
 
-    private val quiet = Runnable { if (!on) Stage.tell(null) }
+    private val quiet = Runnable { if (!on || lost) Stage.band(false) }
 
-    /** «ЭКСПОЗИЦИЯ +0,35»; for the films the name alone. */
     private fun tell() {
-        if (!on || !Page.hidden) return
+        if (!on || lost || !Page.hidden) return
         main.removeCallbacks(quiet)
-        val id = State.frame.sel.control
-        Stage.tell((if (id == "film") Lenta.name(State.applied()) else UI.label(id, State.film()) + " " + State.cell(id)).uppercase())
+        SmallTape.of(State.frame.sel.control)
+        Stage.band(true)
     }
 
     // ---- Films and papers
+
+    /** The finger's way over a strip, counted in steps. */
+    internal class Travel {
+        private var at = 0f
+        private var stopped = 0
+        /** Since the last step, dp. */
+        var way = 0f
+            private set
+
+        /** [dx]: dp from where it began. [step]: goes one entry (−1 or 1), says what was met there and whether it moved. Returns what the hand is told, if anything. */
+        fun move(dx: Float, step: (Int) -> Pair<Signal, Boolean>): Signal? {
+            var met: Signal? = null                              // several steps in one sample of a fast finger are one signal
+            while (abs(dx - at) >= STEP) {
+                val dir = if (dx > at) -1 else 1
+                val (told, moved) = step(dir)
+                if (told != Signal.WALL || stopped != dir) met = maxOf(met ?: told, told)
+                stopped = if (told == Signal.WALL) dir else 0    // told once, however far the finger goes on
+                if (!moved) { at = dx; break }
+                at -= dir * STEP
+            }
+            if ((dx - at) * stopped < 0) at = dx                 // on against the end of the strip: the way back starts at once
+            way = dx - at
+            return met
+        }
+    }
 
     /** Every step is the strip's own; when the finger lifts they become one step of the history. */
     private class Steps(val films: Boolean) {
@@ -125,26 +167,23 @@ internal object Turn {
         private val before: Frame = UI.frameCopy(State.frame)
         private val first = now()
         private var taken = 0
-        private var at = 0f
-        private var stopped = 0
+        private val travel = Travel()
+        /** The finger's way since the last step, dp. */
+        val way get() = travel.way
 
         private fun now(): String? = if (films) State.applied() else State.paper()?.id
 
-        fun move(dx: Float) {
-            var met: Signal? = null                              // several steps in one sample of a fast finger are one signal
-            while (abs(dx - at) >= STEP) {
-                val right = dx > at
-                val dir = if (right) -1 else 1
+        /** What the hand was told, if anything. */
+        fun move(dx: Float): Signal? {
+            val met = travel.move(dx) { dir ->
                 val was = now()
-                val step = if (!films) Lenta.stepPaper(dir) else if (Lenta.stepFilm(dir)) Signal.TOOTH else Signal.WALL
+                val told = if (!films) Lenta.stepPaper(dir) else if (Lenta.stepFilm(dir)) Signal.TOOTH else Signal.WALL
                 val moved = now() != was
-                if (step != Signal.WALL || stopped != dir) met = maxOf(met ?: step, step)
-                stopped = if (step == Signal.WALL) dir else 0    // told once, however far the finger goes on
-                if (!moved) { at = dx; break }                   // the end of the strip: the way back starts at once
-                taken++
-                at += if (right) STEP else -STEP
+                if (moved) taken++
+                told to moved
             }
             met?.let { Feel.play(it) }
+            return met
         }
 
         /** The history too stands as it stood: nothing to redo that was not there before, and what was there still is. */

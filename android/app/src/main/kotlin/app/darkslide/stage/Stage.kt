@@ -97,6 +97,9 @@ object Stage {
         private set
     internal var tagOn by mutableStateOf(false)
         private set
+    /** The small tape of a turn is seen. */
+    internal var bandOn by mutableStateOf(false)
+        private set
     internal var zoomText by mutableStateOf("")
         private set
     internal var zoomOn by mutableStateOf(false)
@@ -534,12 +537,13 @@ object Stage {
     }
 
     private var probaTag: String? = null
-    private var turnTag: String? = null
+    private var turning = false
 
     private fun showTag(text: String?) {
-        val shown = text ?: probaTag ?: turnTag                   // a hold that ends over an open test strip gives the tag back
+        val shown = text ?: probaTag                               // a hold that ends over an open test strip gives the tag back
         if (shown != null) tagText = shown
         tagOn = shown != null
+        bandOn = turning && shown == null
     }
 
     /** The tag of the test strip «Проба», kept while the strip is open; null takes it away. */
@@ -548,10 +552,10 @@ object Stage {
         showTag(if (held != null) tagText else null)
     }
 
-    /** The tag of a turn in the full view: the control and its value; null takes it away. A hold and the test strip go before it. */
-    internal fun tell(text: String?) {
-        if (text == turnTag) return
-        turnTag = text
+    /** The small tape of a turn in the full view comes or goes. A hold and the test strip go before it. */
+    internal fun band(on: Boolean) {
+        if (on == turning) return
+        turning = on
         if (held == null) showTag(null)
     }
 
@@ -586,7 +590,7 @@ object Stage {
         snapBack()
         val h = Held(what, arg, target)
         held = h
-        turnTag = null
+        turning = false
         holding = what
         busy(true, "hold")
         showTag(holdTag(what, arg))
@@ -819,7 +823,7 @@ object Stage {
     }
 
     /** One line about the stage for the tests. */
-    internal fun report() = "zoom ${engine.getView()} tag $zoomOn ${zoomText} | hold $holding '$tagText' $tagOn | photo ${engine.imageRect()} hair $hairOn" +
+    internal fun report() = "zoom ${engine.getView()} tag $zoomOn ${zoomText} | hold $holding '$tagText' $tagOn band $bandOn | photo ${engine.imageRect()} hair $hairOn" +
         " | free $free | vis $vis pic $pic | cmp $cmp | scale ${engine.getRenderScale()} tier $ownTier | frame ${engine.frameMs()} ms | away ${Drawer.away} out ${Drawer.out} hidden ${Page.hidden}" +
         " | shots ${shots.keys.toList()} | proba ${Proba.isOpen} ${Proba.ms} ms | busy $busyWhy"
 

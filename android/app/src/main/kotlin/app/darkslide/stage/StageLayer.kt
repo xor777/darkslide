@@ -98,6 +98,8 @@ internal fun StageLayer(L: Layout) {
         Box(Modifier.offset { IntOffset((left() + 8.dp.toPx()).toInt(), (top() + 8.dp.toPx()).toInt()) }
             .graphicsLayer { alpha = seen }.background(T.veil).padding(8.dp, 4.dp)) { Txt(Stage.tagText, Type.code.fixed(), T.ink) }
 
+        SmallTape.Layer(L, top)
+
         ZoomTag(Modifier.align(Alignment.TopEnd))
 
         // the handle of the drawer: its finger is heard in shell/Drawer.kt
