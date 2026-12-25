@@ -1,0 +1,353 @@
+/*
+ * Darkslide — css/app.css. Owner: shell.
+ *
+ * Everything the shell draws: type roles, the rows of the phone layout (normal and short), the wide
+ * column, the panel's rows and their modes, the sheet mechanics, press, focus, the check mode.
+ * Tokens and the first-paint rules are inline in index.html (spec 2.1, 14); module styles follow in
+ * ruler.css, stage.css, films.css, views.css, io.css, in that order, and may override what is here.
+ *
+ * Conventions
+ *   #app.is-short   H < 700            #app.is-wide    W >= 720 and W > H
+ *   #app.is-hidden  the interface is hidden (set by js/app.js on the bus event 'hidden')
+ *   #app.sheet-on   a sheet is open on the phone      #app.no-gl   the engine could not start
+ *   #app[data-check]                   «Проверка»: every hit box is outlined
+ *   #panel[data-mode]                  tape | tiles | strip | keypad: which rows the panel shows
+ *   .is-on  selected    .is-mod  carries a modified value    .is-down  pressed (set by UI.press)
+ *   .is-inert  drawn but not operable
+ *   --ts on <html> is the text scale (1, 1.15, 1.3). Three kinds of text:
+ *     grows freely            font-size: calc(Npx * var(--ts))               sheets, the readout
+ *     width-bound, stops at   font-size: calc(Npx * min(var(--ts), 1.15))    rail, cells, top strip,
+ *     115 %                                                                  «Было», keypad
+ *     never scales            plain px                                       edge line, frame labels,
+ *                                                                            group tabs, tape numerals
+ */
+
+/* ------------------------------------------------------------------------------------------------
+   Type roles (spec 2.1). A role class sets family, weight, size and line height.
+   .t-bound stops at 115 %, .t-fixed never scales.
+   ------------------------------------------------------------------------------------------------ */
+.t-word, .t-name, .t-label, .t-msg, .t-body, .t-title, .t-read, .t-val, .t-code { --k: var(--ts); }
+.t-bound { --k: min(var(--ts), 1.15); }
+.t-fixed { --k: 1; }
+.t-word  { font: 500 calc(15px * var(--k)) / calc(20 / 15) var(--f-text); }
+.t-name  { font: 500 calc(13px * var(--k)) / calc(16 / 13) var(--f-text); }
+.t-name.is-on { font-weight: 600; }
+.t-label { font: 500 calc(12px * var(--k)) / calc(16 / 12) var(--f-text); }
+.t-msg   { font: 500 calc(13px * var(--k)) / calc(16 / 13) var(--f-text); }
+.t-body  { font: 400 calc(15px * var(--k)) / calc(22 / 15) var(--f-text); }
+.t-title { font: 600 calc(20px * var(--k)) / calc(24 / 20) var(--f-text); }
+.t-read  { font: 500 calc(16px * var(--k)) / calc(20 / 16) var(--f-mono); font-stretch: 87.5%; }
+.t-val   { font: 500 calc(13px * var(--k)) / calc(16 / 13) var(--f-mono); font-stretch: 75%; }
+.t-code  { font: 400 calc(12px * var(--k)) / calc(14 / 12) var(--f-mono); font-stretch: 75%;
+           text-transform: uppercase; letter-spacing: .04em; }
+.t-code.t-tight { letter-spacing: 0; }                 /* frame labels */
+
+/* ------------------------------------------------------------------------------------------------
+   Tightenings found by the type proof (dev/type-proof.html, build/ui/shell/type-proof.md).
+   The real Martian Mono is 0.60 em wide at 75 % (0.525 was assumed), Golos Text labels 0.61 em (0.58).
+   A slot the real fonts overfill gets tighter tracking and keeps its size; nothing wraps or clips.
+   ------------------------------------------------------------------------------------------------ */
+:root {
+  --trk-formula: -.01em;     /* the 47 characters of the opening formula in 336 px: 332.8 */
+  --trk-top: .42em;          /* × (1 − scale): «Подтверди…» at 115 % in the plate's 100 px */
+  --trk-bound: .24em;        /* × (1 − scale): rail («Проектор») and cell values («полукадр», «Vision 2383») at 115 % */
+}
+
+/* ------------------------------------------------------------------------------------------------
+   Page
+   ------------------------------------------------------------------------------------------------ */
+body { color: var(--ink-2); font: 500 15px/20px var(--f-text); }
+#app { --h-panel: calc(var(--h-edge) + var(--h-win) + var(--h-band) + var(--h-cells) + var(--h-rail)); }
+
+button, label[for] {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; margin: 0; padding: 0; border: 0;
+  border-radius: 0; background: none; color: var(--ink-2); font: inherit; letter-spacing: inherit;
+  text-align: center; cursor: default; outline: none;
+  transition: color 120ms linear;                      /* a pressed control returns in 120 ms */
+}
+button.is-down, label.is-down { color: var(--ink); transition-duration: 0s; }      /* and turns at once */
+button.is-inert, button:disabled { color: var(--tick); }
+button.is-inert.is-down { color: var(--tick); }
+button::-moz-focus-inner { border: 0; }
+:focus-visible { outline: 1px solid var(--ink); outline-offset: -3px; }
+::selection { background: var(--sel); color: var(--ink); }
+svg { display: block; flex: none; pointer-events: none; }
+canvas { display: block; }
+[hidden] { display: none !important; }
+
+/* a 4 px safelight dot: modified cells, places, the current row of a list */
+.dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: var(--safe); pointer-events: none; }
+
+/* ------------------------------------------------------------------------------------------------
+   Stage: the shell only places the box; css/stage.css draws what is in it
+   ------------------------------------------------------------------------------------------------ */
+#stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 1; }
+#stage > * { position: absolute; }
+#hair, #tag-hold, #tag-zoom, #hist, #proba, #plate, #dot, #drop { display: none; }
+/* the plate as the minimal stage needs it: a line of text in the middle of the free rect */
+#plate.is-on {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  left: 0; right: 0; top: var(--free-top, 0px); bottom: var(--free-bottom, 0px);
+  padding: 0 24px; color: var(--ink-2); pointer-events: none;
+  font: 500 calc(13px * var(--ts)) / calc(16 / 13) var(--f-text);
+}
+#app.is-wide #plate.is-on { right: var(--free-right, 0px); }
+#app.no-gl #plate.is-on { top: 0; right: 0; bottom: 0; color: var(--ink); font: 400 calc(15px * var(--ts)) / calc(22 / 15) var(--f-text); }
+#app.no-gl #plate.is-on > span { max-width: 320px; }
+#app.no-gl #top, #app.no-gl #panel, #app.no-gl #mid, #app.no-gl #keys, #app.no-gl #catch, #app.no-gl::after { display: none; }
+
+/* ------------------------------------------------------------------------------------------------
+   Rows: opaque field, fixed height, content capped at --cap and centred, backgrounds span W
+   ------------------------------------------------------------------------------------------------ */
+#top, #panel, #keys { position: absolute; left: 0; right: 0; z-index: 10; background: var(--field); }
+#top, #panel > *, #keys { box-sizing: border-box; }
+#app:not(.is-wide) #top, #app:not(.is-wide) #panel > * {
+  padding-left: max(0px, calc((100% - var(--cap)) / 2)); padding-right: max(0px, calc((100% - var(--cap)) / 2));
+}
+#top, #panel, #mid, #keys, #app::after { transition: opacity 200ms linear; }
+#app.is-hidden #top, #app.is-hidden #panel, #app.is-hidden #keys,
+#app.is-hidden.is-wide #mid, #app.is-hidden::after { opacity: 0; pointer-events: none; }
+
+/* ---- #top: rare actions ---------------------------------------------------------------------- */
+#top { top: 0; height: var(--h-top); display: flex; align-items: flex-start; }
+#top > button { height: max(48px, var(--h-top)); flex: none; position: relative; }   /* short: 4 px overhang downward */
+#btn-frame { width: 64px; margin-left: 4px; font: 500 calc(15px * min(var(--ts), 1.15)) / 1 var(--f-text);
+             letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-top)); }
+#btn-more { width: 48px; margin-left: auto; display: flex; align-items: center; justify-content: center; }
+#btn-more > svg { margin-top: calc(var(--h-top) - max(48px, var(--h-top))); }      /* the icon stays centred in the row */
+#btn-frame { padding-bottom: calc(max(48px, var(--h-top)) - var(--h-top)); }
+#btn-save { width: 116px; margin-right: 8px; }
+#btn-save .plate {
+  position: absolute; left: 0; right: 0; top: calc((var(--h-top) - var(--h-plate)) / 2); height: var(--h-plate);
+  box-sizing: border-box; border: 1px solid var(--ink-3); border-radius: 2px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; white-space: nowrap;
+  font: 500 calc(15px * min(var(--ts), 1.15)) / 1 var(--f-text);
+  letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-top));
+}
+#app { --h-plate: 36px; }
+#app.is-short { --h-plate: 32px; }
+
+/* ---- #panel: everything frequent -------------------------------------------------------------- */
+#panel { bottom: 0; height: var(--h-panel); }
+#panel > * { position: relative; }
+
+/* «кромка»: one line; its tap target owns the empty strip above the panel (phone layout) */
+#edge { height: var(--h-edge); display: flex; align-items: stretch; }
+#edge > button { position: relative; height: 100%; min-width: 0; }
+#app:not(.is-wide) #edge > button::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: calc(100% - 1px); height: calc(var(--gap-edge) + 1px);
+  background: var(--field);        /* a zoomed picture is seen in the free rect only, not on this tap strip;
+                                      1 px of overlap: at a fractional pixel ratio the seam let the picture through */
+}
+/* the same for the 8 px under #top: opaque field, but the stage keeps its gestures there */
+#app:not(.is-wide) #top::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 9px; background: var(--field); pointer-events: none; }
+#edge-text { flex: 1 1 auto; text-align: left; }             /* no overflow: hidden here, it would cut the strip off */
+#edge > #edge-act {
+  flex: none; min-width: 88px; padding: 0 12px 0 8px; text-align: right; color: var(--ink);
+  font: 500 13px/16px var(--f-text); white-space: nowrap; animation: edge-in 160ms linear;
+}
+#edge-act > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+@keyframes edge-in { from { opacity: 0; } to { opacity: 1; } }
+.edge-l {                                                   /* two layers that crossfade in 160 ms */
+  position: absolute; left: 12px; right: 12px; top: 0; bottom: 0; display: flex; align-items: center;
+  white-space: nowrap; overflow: hidden; opacity: 0; transition: opacity 160ms linear;
+  color: var(--ink-2); font: 500 13px/16px var(--f-text);
+}
+.edge-l.is-on { opacity: 1; }
+.edge-l.is-cut {                                            /* what does not fit fades over its last 32 px */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+          mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.edge-l[data-grade="formula"] { font: 400 12px/14px var(--f-mono); font-stretch: 75%; letter-spacing: var(--trk-formula); text-transform: uppercase; }
+.edge-l[data-grade="message"], .edge-l[data-grade="fail"] { color: var(--ink); }
+.edge-l[data-grade="fail"]::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--safe); margin-right: 8px;
+}
+.edge-l svg { display: inline-block; margin: 0 5px; }       /* the arrow of «31 → 35» */
+.edge-l > span { display: inline-flex; align-items: center; flex: none; white-space: pre; }
+.edge-probe { right: auto; overflow: visible; visibility: hidden; pointer-events: none; }   /* js/panel.js measures the formula's advance on it */
+
+/* «окно» */
+#window { height: var(--h-win); display: grid; grid-template-columns: 64px minmax(0, 1fr) 48px 48px 48px; align-items: center; }
+/* Short: the 44 px row holds 48 px boxes. They overhang 4 px downward, over the top of the band, the
+   strip or the keypad (the spec says 2 px up and down, but the 2 px upward would be taken from #edge,
+   whose target is exactly 48 px: 24 of strip and 24 of row). The padding keeps the content centred in the row. */
+#window { z-index: 1; }
+#window > button, #win-film > button { height: max(48px, var(--h-win)); box-sizing: border-box;
+                                       padding-bottom: calc(max(48px, var(--h-win)) - var(--h-win)); }
+#btn-was { font: 500 calc(15px * min(var(--ts), 1.15)) / 1 var(--f-text); }
+#btn-reset, #btn-undo, #btn-redo { display: flex; align-items: center; justify-content: center; }
+#btn-reset { grid-column: 3; } #btn-undo { grid-column: 4; } #btn-redo { grid-column: 5; }
+#btn-reset.is-off { visibility: hidden; }                  /* the slot stays, so ↶ ↷ never move */
+#readout { grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
+.ro-label { display: block; white-space: nowrap; color: var(--ink-2);
+            font: 500 calc(12px * var(--ts)) / 1.25 var(--f-text); }
+.ro-line  { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 5px;
+            width: 100%; height: calc(16px * var(--ts) * 1.15 + 2px); margin-bottom: -2px; overflow: hidden; }
+/* (one line high: a word that does not fit wraps to a second line, which is cut off whole; the 2 px keep descenders) */
+.ro-num   { white-space: nowrap; color: var(--ink); font: 500 calc(16px * var(--ts)) / 1.15 var(--f-mono); font-stretch: 87.5%; }
+.ro-word  { white-space: nowrap; color: var(--ink-2); font: 400 calc(13px * var(--ts)) / calc(16 * 1.15 / 13) var(--f-text); }
+.ro-word:empty { display: none; }                          /* else its column-gap pushes the number off the label's centre */
+.ro-word.is-range { color: var(--ink-3); font-weight: 500; }
+.ro-caret { flex: none; align-self: center; width: 1.5px; height: calc(16px * var(--ts)); margin-left: 1px; background: var(--safe); }
+#readout.is-down .ro-label, #readout.is-down .ro-word { color: var(--ink); }
+/* in «Плёнка» two buttons share the readout and the ↺ slot in equal halves */
+#win-film { grid-column: 2 / 4; grid-row: 1; display: none; min-width: 0; }
+#window.is-film #win-film { display: flex; }
+#window.is-film #readout, #window.is-film #btn-reset { display: none; }
+#win-film > button { flex: 1 1 0; min-width: 0; white-space: nowrap; font: 500 calc(13px * min(var(--ts), 1.15)) / 1 var(--f-text); }
+#btn-strength > b { margin-left: 4px; font: 500 calc(13px * min(var(--ts), 1.15)) / 1 var(--f-mono); font-stretch: 75%; }
+
+/* «линейка»: the keys stay, the tape and the paper tiles share the middle */
+#band { height: var(--h-band); display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; grid-template-rows: minmax(0, 1fr); }   /* the row is the band: a canvas must not stretch it */
+#key-minus { grid-column: 1; grid-row: 1; } #key-plus { grid-column: 3; grid-row: 1; }
+#key-minus, #key-plus { display: flex; align-items: center; justify-content: center; }
+#tape, #tiles { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; width: 100%; height: 100%; }
+#tiles { display: none; box-sizing: border-box; }
+#panel[data-mode="tiles"] #tape { visibility: hidden; }
+#panel[data-mode="tiles"] #tiles { display: flex; }
+
+/* «лента» and the keypad take the place of whole rows */
+#strip  { height: calc(var(--h-band) + var(--h-cells)); display: none; min-width: 0; }
+#keypad { height: calc(var(--h-band) + var(--h-cells) + var(--h-rail)); display: none; }
+#panel[data-mode="strip"] #strip { display: block; }
+#panel[data-mode="strip"] #band, #panel[data-mode="strip"] #cells { display: none; }
+#panel[data-mode="keypad"] #keypad { display: block; }
+#panel[data-mode="keypad"] #band, #panel[data-mode="keypad"] #strip,
+#panel[data-mode="keypad"] #cells, #panel[data-mode="keypad"] #rail { display: none; }
+
+/* «ручки» */
+#cells { height: var(--h-cells); display: flex; }
+.cell { flex: 1 1 0; min-width: 0; height: 100%; position: relative; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; padding: 0 4px; white-space: nowrap; }
+.cell.is-on { color: var(--ink); }
+.cell.is-on::before { content: ""; position: absolute; left: 50%; top: 0; width: 12px; height: 2px; margin-left: -6px; background: var(--ink); }
+.cell-l { display: block; font: 500 calc(12px * min(var(--ts), 1.15)) / 1.25 var(--f-text); }
+.cell-v { display: block; font: 500 calc(13px * min(var(--ts), 1.15)) / 1.15 var(--f-mono); font-stretch: 75%;
+          letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-bound)); }
+.cell .dot { right: 6px; top: 6px; display: none; }
+.cell.is-mod .dot { display: block; }
+.cell-faces { position: absolute; left: 0; right: 0; bottom: 4px; height: 4px; display: flex; justify-content: center; gap: 4px; pointer-events: none; }
+.cell-faces > i { width: 4px; height: 4px; border-radius: 50%; background: var(--tick); }
+.cell-faces > i.is-on { background: var(--ink-2); }
+.cell-faces > i.is-mod { background: var(--safe); }      /* this face carries a modified value, also when turned away */
+.cell.is-solo { flex: 0 0 96px; }                          /* «Лампа» in «Проектор» */
+.cell-note { flex: 1 1 0; min-width: 0; box-sizing: border-box; padding: 0 4px; display: flex; align-items: center;
+             white-space: normal; text-wrap: balance; color: var(--ink-3); font: 500 calc(12px * min(var(--ts), 1.15)) / 1.25 var(--f-text); }
+#btn-proba { flex: 0 0 56px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+             gap: 3px; font: 500 calc(12px * min(var(--ts), 1.15)) / 1.25 var(--f-text); }
+#btn-proba.is-off { visibility: hidden; }                  /* the slot stays for controls without a test strip */
+/* In the 48 px cells of the short layout enlarged text would reach the two face dots (descenders of
+   «полукадр» touched them at 115 %): the text of the whole row sits 3 px higher there. */
+#app.is-short .cell, #app.is-short #btn-proba { padding-bottom: 6px; }
+
+/* «места» */
+#rail { height: var(--h-rail); display: flex; }
+#rail > button { flex: 1 1 0; min-width: 0; height: 100%; position: relative; white-space: nowrap;
+                 font: 500 calc(13px * min(var(--ts), 1.15)) / 1 var(--f-text);
+                 letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-bound)); }
+#rail > button.is-on { color: var(--ink); font-weight: 600; }
+#rail > button .dot { left: 50%; bottom: 8px; margin-left: -2px; display: none; }
+#rail > button.is-mod .dot { display: block; }
+
+/* a 320 px phone: «Vision 2383», «Проектор», «Виньетка» fill their slots at 100 % already, so these texts stop there */
+@media (max-width: 340px) {
+  #cells, #rail, #panel[data-mode="tiles"] #readout, #panel[data-mode="keypad"] #readout { --ts: 1; }
+  .cell-v, #panel[data-mode="tiles"] .ro-num, .ro-word.is-range { letter-spacing: -.04em; }
+}
+
+/* ---- #keys: one quiet line under the panel of the wide column -------------------------------- */
+#keys { bottom: 0; height: var(--h-keys); display: none; align-items: center; padding: 0 12px; white-space: nowrap; overflow: hidden;
+        color: var(--ink-3); font: 500 calc(12px * var(--ts)) / 1 var(--f-text); }
+#keys svg { display: inline-block; margin-right: 2px; }
+#keys > span { display: inline-flex; align-items: center; white-space: pre; }
+#keys > span > svg:last-of-type { margin-right: 6px; }
+#keys > .keys-dot { margin: 0 5px; }
+#keys > .keys-dot + span > svg:first-child { margin-left: -2px; }     /* the empty left side of the arrow's own box */
+
+/* ------------------------------------------------------------------------------------------------
+   #mid: a bottom sheet on the phone, the middle of the column when wide (spec 10)
+   ------------------------------------------------------------------------------------------------ */
+#catch { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 30; display: none; }
+#app.sheet-on #catch { display: block; }
+#mid {
+  position: absolute; z-index: 31; left: 0; right: 0; bottom: 0; margin: 0 auto; box-sizing: border-box;
+  width: min(100%, var(--cap)); max-height: var(--sheet-max, 60%);
+  display: flex; flex-direction: column; background: var(--raise); border-top: 1px solid var(--line);
+  visibility: hidden; transform: translateY(100%);
+  transition: transform 220ms var(--ease), visibility 0s linear 220ms;       /* out */
+}
+#app.sheet-on #mid { visibility: visible; transform: none; transition: transform 280ms var(--ease), visibility 0s; }   /* in */
+/* --ink-3 is 4,0:1 on --raise at 12 px, and in the sheets it sets real reading (captions, light lines,
+   undone steps): one step lighter there, 4,7:1, still well under --ink-2 */
+#app:not(.is-wide) #mid { --ink-3: #868686; }
+/* field under the sheet's bottom edge, for the moment one view replaces a taller one */
+#app:not(.is-wide) #mid::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 100dvh; background: inherit; }
+.view { display: none; flex-direction: column; flex: 1 1 auto; min-height: 0; position: relative; }
+.view.is-on { display: flex; }
+.v-head { flex: none; height: 44px; display: flex; align-items: center; padding-left: 16px;
+          position: relative; z-index: 1; }                 /* its 48 px close button hangs over the body */
+.v-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--ink);
+           font: 600 calc(15px * var(--ts)) / calc(20 / 15) var(--f-text); }
+.v-close { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
+/* The head repeats the edge line while the sheet covers it (js/sheets.js say()): the message role in place
+   of the title, 8 px from the sheet's edge, the action word before the close button. */
+.v-title[data-grade] { margin-left: -8px; display: flex; align-items: center; height: 100%;
+                       color: var(--ink-2); font: 500 calc(13px * var(--ts)) / calc(16 / 13) var(--f-text); animation: edge-in 160ms linear; }
+.v-title[data-grade="message"], .v-title[data-grade="fail"] { color: var(--ink); }
+.v-title[data-grade="fail"]::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--safe); margin-right: 8px; }
+.v-title[data-grade] > span { display: inline-flex; align-items: center; flex: none; white-space: pre; }
+.v-title[data-grade] svg { display: inline-block; margin: 0 5px; }
+.v-act { flex: none; min-width: 88px; height: 48px; padding: 0 4px 0 8px; text-align: right; color: var(--ink);
+         font: 500 calc(13px * var(--ts)) / calc(16 / 13) var(--f-text); white-space: nowrap; animation: edge-in 160ms linear; }
+.v-act > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.v-close > .ic-back { display: none; }                      /* the column's close goes back to «Все плёнки» */
+.v-body { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y;
+          overscroll-behavior: contain; scrollbar-width: none; }
+.v-body::-webkit-scrollbar, .v-scroll::-webkit-scrollbar { display: none; }
+.v-body.is-fixed { overflow: hidden; display: flex; flex-direction: column; touch-action: none; }   /* def.scroll === false */
+.v-scroll { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y;
+            overscroll-behavior: contain; scrollbar-width: none; }
+
+/* ------------------------------------------------------------------------------------------------
+   Wide: the photo on the left, a column --col wide on the right (spec 2.5)
+   ------------------------------------------------------------------------------------------------ */
+#app.is-wide #top, #app.is-wide #panel, #app.is-wide #keys, #app.is-wide #mid { left: auto; right: 0; width: var(--col); }
+#app.is-wide #panel { bottom: var(--h-keys); }
+#app.is-wide #keys { display: flex; }
+#app.is-wide #mid {
+  top: var(--h-top); bottom: calc(var(--h-panel) + var(--h-keys)); margin: 0; max-height: none;
+  z-index: 9;                       /* under #top: in short its buttons overhang 4 px into the column's middle */
+  background: var(--field); border-top: 0; visibility: visible; transform: none; transition: opacity 200ms linear;
+}
+#app.is-wide #catch { display: none; }
+/* a 40 px head, but its close button keeps a 48 px box: it hangs down over the body, and in short it is
+   4 px taller still, because the buttons of #top cover its first 4 px */
+#app.is-wide .v-head { height: 40px; align-items: flex-start; }
+#app.is-wide .v-title { align-self: center; }
+#app.is-wide .v-close { height: calc(48px + max(48px, var(--h-top)) - var(--h-top)); box-sizing: border-box;
+                        padding-bottom: calc(8px + max(48px, var(--h-top)) - var(--h-top)); }
+#app.is-wide .v-close > .ic-close { display: none; }
+#app.is-wide .v-close > .ic-back { display: block; }
+#app.is-wide::after {                                     /* the hairline on the column's left edge */
+  content: ""; position: absolute; z-index: 11; top: 0; bottom: 0; right: calc(var(--col) - 1px); width: 1px;
+  background: var(--line); pointer-events: none;
+}
+
+/* ------------------------------------------------------------------------------------------------
+   «Проверка»: every hit box gets a 1 px outline, the edge guards a 12 % tint
+   ------------------------------------------------------------------------------------------------ */
+#app[data-check] button, #app[data-check] label[for], #app[data-check] [data-hit],
+#app[data-check]:not(.is-wide) #edge > button::before { outline: 1px solid var(--safe); outline-offset: -1px; }
+#app[data-check] .guard { background: rgba(232, 71, 43, .12); }
+
+/* ------------------------------------------------------------------------------------------------
+   Reduced motion: nothing tweens; sheets change by opacity only
+   ------------------------------------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  button, label[for], .edge-l, #top, #panel, #keys, #app::after { transition-duration: 0s !important; }
+  #edge-act { animation: none; }
+  #app:not(.is-wide) #mid { transform: none; opacity: 0; transition: opacity 220ms linear, visibility 0s linear 220ms; }
+  #app:not(.is-wide).sheet-on #mid { transform: none; opacity: 1; transition: opacity 280ms linear, visibility 0s; }
+  #app.is-wide #mid { transition: none; }
+}

@@ -1,0 +1,20 @@
+/* Darkslide — css/ruler.css. Owner: ruler. The band and the keypad (spec 4); css/app.css places the rows. */
+
+/* The tape is drawn by js/ruler.js on whole device pixels; the script sets its exact size and a
+   sub-pixel offset inline, so the canvas may stand a fraction of a pixel off its grid cell. */
+#tape { justify-self: start; align-self: start; }
+@media (hover: hover) { #tape { cursor: ew-resize; } }
+
+/* The keypad: twelve columns, three rows of 60 (52) px, 4 (2) px above and below (spec 4.7).
+   Only the vertical padding is set here: the sides belong to the panel's 520 px cap. */
+#keypad { padding-top: 4px; padding-bottom: 4px; }
+#app.is-short #keypad { padding-top: 2px; padding-bottom: 2px; }
+#panel[data-mode="keypad"] #keypad {
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.kp { grid-column: span 2; display: flex; align-items: center; justify-content: center; min-width: 0; white-space: nowrap; }
+.kp.kp-3 { grid-column: span 3; }
+.kp.kp-4 { grid-column: span 4; }
+.kp.t-read { color: var(--ink); }
+.kp.kp-done { color: var(--ink); font-weight: 600; }
+.kp.is-inert, .kp.is-inert.is-down { color: var(--tick); }

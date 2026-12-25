@@ -1,0 +1,87 @@
+/* Darkslide — css/views.css. Owner: views. The bodies of «Кадр», «Рецепт», «История», «Ещё» (spec 10, 14).
+   Every colour is explicit; rows are at least 48 px and may wrap; text sizes are px × --ts (sheet rows grow). */
+
+.vw-body { color: var(--ink-2); padding-bottom: 8px; }
+
+/* ---- a row: label left, state word right ---- */
+.vw-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; box-sizing: border-box;
+          padding: 6px 16px; text-align: left; color: var(--ink-2); cursor: pointer; }
+.vw-row.is-main { color: var(--ink); }
+.vw-row.is-down { color: var(--ink); }
+.vw-row.is-inert, .vw-row.is-main.is-inert { color: var(--ink-3); cursor: default; }
+.vw-row-l { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.vw-row-w { flex: none; color: var(--ink-2); }
+.vw-row .dot { right: 16px; top: 50%; margin-top: -2px; }
+.vw-row, .vw-frame { position: relative; }
+
+/* ---- captions and plain text ---- */
+.vw-cap { margin: 0; padding: 2px 16px 10px; color: var(--ink-3); }
+.vw-text { margin: 0; padding: 14px 16px; color: var(--ink-2); }
+.vw-rule { height: 1px; margin: 8px 0 0; background: var(--line); }
+.vw-caption { padding: 14px 16px 6px; color: var(--ink-3); }
+
+/* ---- a group of 48 px tiles under its label ---- */
+.vw-group { padding: 6px 16px 10px; color: var(--ink-2); }
+.vw-group.is-main > .vw-group-l { color: var(--ink); }
+.vw-group-l { padding: 8px 0; }
+.vw-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.vw-tile { flex: 1 1 0; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 4px 8px;
+           border: 1px solid var(--line); color: var(--ink-2); text-align: center; white-space: nowrap; cursor: pointer; }
+.vw-sizes .vw-tile { flex: 1 1 calc(50% - 3px); }          /* «1200 × 1600» four in a row do not fit 360 px */
+.vw-tile.is-on { background: var(--raise); border-color: var(--tick); color: var(--ink); }
+#app:not(.is-wide) .vw-tile.is-on { background: var(--field); }   /* the sheet's ground is --raise already */
+.vw-tile.is-down { color: var(--ink); }
+
+/* ---- «Кадр» ---- */
+.vw-frame { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; box-sizing: border-box;
+            padding: 6px 32px 6px 16px; text-align: left; color: var(--ink-2); cursor: pointer; }
+.vw-frame .dot { right: 16px; top: 50%; margin-top: -2px; }
+.vw-thumb { flex: none; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
+.vw-thumb > canvas { display: block; }
+.vw-thumb-none { display: block; box-sizing: border-box; border: 1px solid var(--line); }
+.vw-frame-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.vw-frame-n { color: var(--ink-2); }
+.vw-frame.is-on .vw-frame-n, .vw-frame.is-down .vw-frame-n { color: var(--ink); }
+.vw-frame-h { color: var(--ink-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* (padding again: the reset of app.css for label[for] is more specific than .vw-row) */
+label.vw-open { display: flex; justify-content: flex-start; padding: 6px 16px; text-align: left; color: var(--ink); }
+.vwb-frames .vw-cap { padding-bottom: 4px; }
+
+/* ---- «Рецепт» ---- */
+.vw-recipe { margin: 0; padding: 4px 16px 0; color: var(--ink); line-height: calc(20px * var(--ts)); white-space: pre-wrap;
+             overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; touch-action: pan-y; cursor: text; }
+.vw-light { padding: 10px 16px 6px; color: var(--ink-3); line-height: calc(20px * var(--ts)); }
+.vw-recipe::selection, .vw-paste::selection { background: var(--sel); color: var(--ink); }
+.vw-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 16px 8px; }
+.vw-act { flex: 1 1 0; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 4px 10px;
+          border: 1px solid var(--line); color: var(--ink); text-align: center; cursor: pointer; }
+.vw-act.is-down { border-color: var(--tick); }
+.vw-paste { display: block; width: calc(100% - 32px); margin: 0 16px 10px; box-sizing: border-box; min-height: 168px;
+            padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--raise); color: var(--ink);
+            caret-color: var(--safe); line-height: calc(20px * var(--ts)); resize: none; outline: none; appearance: none;
+            user-select: text; -webkit-user-select: text; touch-action: pan-y; }
+#app:not(.is-wide) .vw-paste { background: var(--field); }      /* on the sheet, whose ground is --raise */
+.vw-paste::placeholder { color: var(--ink-3); opacity: 1; }
+.vw-paste:focus { border-color: var(--tick); }
+
+/* ---- «История» ---- */
+.vw-step { color: var(--ink-2); }
+.vw-step.is-on { color: var(--ink); }
+.vw-step.is-undone { color: var(--ink-3); }
+.vw-step .vw-row-l { padding-right: 16px; }
+.vw-arrow { display: inline-block; vertical-align: baseline; margin: 0 6px; }
+.vw-arrow > svg { display: inline-block; }
+
+/* ---- «Ещё» ---- */
+.vw-speed { cursor: default; color: var(--ink-2); }
+.vw-back { color: var(--ink); gap: 8px; }
+.vw-back-i { flex: none; display: flex; align-items: center; }
+.vw-card { padding: 4px 16px 16px; color: var(--ink-2); }
+.vw-card > .vw-mark { padding: 8px 0 12px; }
+.vw-card-t { margin: 0 0 12px; color: var(--ink); }
+.vw-card > p { margin: 0 0 12px; color: var(--ink-2); }
+.vw-claude { display: flex; flex-wrap: wrap; align-items: center; padding: 0 4px;
+             --claude-color: var(--ink-2); --claude-background: transparent; --claude-radius: 2px;
+             --claude-height: 48px; --claude-font-family: var(--f-text); }
+.vw-mark { display: flex; align-items: center; gap: 6px; padding: 16px 16px 12px; color: var(--ink-3); }
+.vw-mark > span { letter-spacing: .08em; color: var(--ink-3); }

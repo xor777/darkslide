@@ -1,0 +1,43 @@
+/* Darkslide — css/io.css. Owner: io. The plate's states, the drop overlay, the test strip «Проба». */
+
+/* ---- the plate «Сохранить»: the width never changes, only the word and the 2 px line ---- */
+#btn-save .plate-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--safe);
+  transform: scaleX(0); transform-origin: 0 50%; transition: transform 90ms linear; pointer-events: none;
+}
+#btn-save:not([data-state="print"]) .plate-bar { transition: none; }
+#btn-save[data-state="print"] .plate-t, #btn-save[data-state="pack"] .plate-t,
+#btn-save[data-state="confirm"] .plate-t, #btn-save[data-state="done"] .plate-t { color: var(--ink); }
+
+/* ---- the drop: a veil over the photo's side and one line in the middle of the free rect ---- */
+#drop.is-on {
+  display: flex; align-items: center; justify-content: center; left: 0; top: 0; right: 0; bottom: 0;
+  padding: var(--free-top, 0px) 24px var(--free-bottom, 0px); box-sizing: border-box;
+  background: var(--veil); color: var(--ink); pointer-events: none; z-index: 3;
+  font: 500 calc(15px * var(--ts)) / calc(20 / 15) var(--f-text);
+}
+#app.is-wide #drop.is-on { padding-right: calc(var(--free-right, 0px)); }
+
+/* ---- «Проба»: a canvas with the box of #gl, so that every copied pixel lies on the pixel it copies ---- */
+#proba {
+  display: block; left: 0; top: 0; width: 100%; height: 100%; z-index: 2;
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity 120ms linear, visibility 0s linear 120ms;
+}
+#proba.is-on { opacity: 1; visibility: visible; pointer-events: auto; transition: none; }
+#proba-caps { left: 0; top: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; overflow: hidden; }
+#proba-caps > span {
+  position: absolute; box-sizing: border-box; height: 24px; display: flex; align-items: center; justify-content: center;
+  white-space: nowrap; color: var(--ink); background: var(--veil);
+  font: 400 12px/14px var(--f-mono); font-stretch: 75%; letter-spacing: .04em; text-transform: uppercase;
+  opacity: 0; transition: opacity 120ms linear;
+}
+#proba-caps.is-prints > span { background: none; }
+@media (max-width: 360px) { #proba-caps > span { letter-spacing: -.06em; } }    /* «35 мм» and «полукадр» side by side in 50 px bands */
+#proba-caps.is-on > span { opacity: 1; }
+#proba-caps > span > i { flex: none; width: 4px; height: 4px; margin-right: 5px; border-radius: 50%; background: var(--safe); }
+/* the tag is the stage's (css/stage.css draws it); while the strip is open it stays on */
+#tag-hold.is-proba { opacity: 1; z-index: 3; }
+@media (prefers-reduced-motion: reduce) {
+  #proba, #proba-caps > span, #btn-save .plate-bar { transition: none !important; }
+}

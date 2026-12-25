@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Проявка — type proof</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Martian+Mono:wdth,wght@75..112.5,100..800&display=swap">
+<style>
+/* a copy of the tokens of index.html: keep the two in step */
+:root {
+  color-scheme: dark;
+  --field: #111111; --raise: #1B1B1B; --line: #2C2C2C; --tick: #5A5A5A;
+  --ink-3: #7A7A7A; --ink-2: #A3A3A3; --ink: #EDEDED; --safe: #E8472B;
+  --veil: rgba(0, 0, 0, .62); --sel: #3A3A3A;
+  --f-text: "Golos Text", system-ui, sans-serif;
+  --f-mono: "Martian Mono", ui-monospace, monospace;
+  --ts: 1;
+  --h-top: 52px; --h-edge: 28px; --h-win: 48px; --h-band: 80px; --h-cells: 56px; --h-rail: 52px;
+  --gap-edge: 20px; --col: 392px; --cap: 520px; --h-keys: 20px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+html { text-size-adjust: 100%; -webkit-text-size-adjust: 100%; background: var(--field); }
+body { margin: 0; padding: 16px; background: var(--field); }
+</style>
+<link rel="stylesheet" href="../css/app.css">
+<style>
+/* the proof's own furniture; everything typographic comes from ../css/app.css */
+h1, h2, h3, p, pre, td, th { color: var(--ink-2); font: 500 12px/16px var(--f-text); margin: 0; }
+h1 { color: var(--ink); font: 600 20px/24px var(--f-text); margin-bottom: 4px; }
+h2 { color: var(--ink); font: 600 15px/20px var(--f-text); margin: 28px 0 8px; }
+h3 { color: var(--ink-3); margin: 14px 0 4px; }
+pre { white-space: pre-wrap; font: 400 12px/16px var(--f-mono); font-stretch: 75%; user-select: text; -webkit-user-select: text; }
+table { border-collapse: collapse; user-select: text; -webkit-user-select: text; }
+td, th { border-bottom: 1px solid var(--line); padding: 2px 10px 2px 0; text-align: left; white-space: nowrap; }
+td.n { font: 400 12px/16px var(--f-mono); font-stretch: 75%; text-align: right; }
+.bad { color: var(--safe); }
+.specs { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.spec { flex: none; background: var(--field); outline: 1px solid var(--line); }
+.prow { display: flex; align-items: center; height: 48px; border-bottom: 1px solid var(--line); box-sizing: border-box; overflow: visible; }
+.slot { flex: none; box-sizing: border-box; height: 100%; display: flex; align-items: center; justify-content: center;
+        box-shadow: inset 0 0 0 .5px var(--line); white-space: nowrap; color: var(--ink-2); position: relative; min-width: 0; }
+.slot.col { flex-direction: column; }
+.slot.over { box-shadow: inset 0 0 0 1px var(--safe); }
+.slot.left { justify-content: flex-start; }
+.tx { white-space: nowrap; }
+/* the tightenings of css/app.css, by the same tokens */
+.x-top { letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-top)); }
+.x-bound { letter-spacing: calc((1 - min(var(--ts), 1.15)) * var(--trk-bound)); }
+.x-formula { letter-spacing: var(--trk-formula) !important; }
+.x-sheet { letter-spacing: min(0px, calc((var(--c) - 72px) / 10)) !important; }      /* frame labels in the contact sheet: advice for css/films.css */
+.x-tab { letter-spacing: 0 !important; }
+.ink { color: var(--ink); }
+.frame { width: 100%; height: 30px; background: var(--raise); margin-bottom: 4px; }
+canvas.tape { display: block; background: var(--field); }
+</style>
+</head>
+<body>
+<h1>«Проявка» — проба шрифтов</h1>
+<p>Rail, cells, readout, tape numerals, edge line and frame labels with the longest real strings, at 360 and 412 px, text scale 1, 1.15 and 1.3 (spec 2.3, 14, 15 step 1). A slot outlined in red does not hold its text.</p>
+<h2>Candidates for the slots that the real fonts overfill</h2>
+<div id="cand"></div>
+<h2>Fonts</h2><pre id="fonts">measuring…</pre>
+<h2>Glyphs (spec 14)</h2><pre id="glyphs">measuring…</pre>
+<h2>Advances</h2><pre id="adv">measuring…</pre>
+<h2>Fits</h2><pre id="sum">measuring…</pre>
+<div id="fails"></div>
+<h2>Specimens</h2>
+<div class="specs" id="specs"></div>
+<h2>Readout: a word that does not fit drops out whole</h2>
+<div class="specs" id="ro"></div>
+<h2>Tape numerals on a canvas</h2>
+<div id="tape"></div>
+<h2>Every measurement</h2>
+<table id="all"></table>
+
+<script>
+(function () {
+  'use strict';
+  var NB = '\u00A0', TH = '\u202F', MI = '\u2212';
+
+  // ---- the strings: the longest real ones of the copy deck and of the catalogue ---------------
+  var FILM_SHORT = ['Portra 160', 'Portra 400', 'Portra 800', 'Ektar 100', 'Gold 200', 'UltraMax', 'Pro 400H', 'Superia', 'CS 800T',
+    'V3 250D', 'V3 500T', 'Velvia 50', 'Provia 100', 'E100', 'Kodachrome', 'Tri-X 400', 'HP5 Plus', 'T-Max 100', 'Acros II', 'Double-X'];
+  var SENT = [
+    'Подержи кадр' + NB + '— увидишь, как было.', 'Тяни за число' + NB + '— в' + NB + 'десять раз тоньше.',
+    'Коснись линейки дважды' + NB + '— число вернётся.', 'Коснись ещё раз' + NB + '— там формат плёнки.',
+    'Коснись ещё раз' + NB + '— там радиус ореола.', 'Подержи плёнку' + NB + '— примеришь, не меняя.',
+    'Коснись кадра' + NB + '— останется только он.', 'Подержи ручку' + NB + '— увидишь кадр без неё.',
+    'Зерно' + NB + '— при 100' + TH + '%: коснись кадра дважды.', 'Не вышло. Текст выделен' + NB + '— скопируй его.',
+    'Страница обновилась. Открой фото заново.', 'Не получилось разобрать рецепт.', 'Рецепт применён. Не разобрано строк: 12.',
+    'Сохранено: 4096 × 2731, JPEG', 'Предел шкалы: ' + MI + '100', 'Здесь на весь экран не раскрыть.', 'Печать остановлена.',
+    'Kodachrome' + NB + '— на ленте', 'Сохранена: Своя 12'];
+  var FAILS = ['Файл слишком большой. Уменьши в' + NB + '«Ещё».', 'Здесь не сохранить. Открой в' + NB + 'браузере.',
+    'Файл не открылся. Подойдут JPEG и' + NB + 'PNG.', 'Файл больше 40' + NB + 'МБ' + NB + '— для макета много.',
+    'Кадр больше 64' + NB + 'Мп' + NB + '— для макета много.', 'Фото потерялось. Открой его заново.', 'Картинка не вернулась. Открой заново.'];
+  var ACTS = [['Сохранение отменено. Файл готов', 'Сохранить', false], ['Слишком часто. Подожди немного', 'Ещё раз', true],
+    ['Не вышло сохранить', 'Ещё раз', true], ['Kodachrome убрана с' + NB + 'ленты', 'Вернуть', false],
+    ['Поправки сброшены', 'Вернуть', false], ['Проявка сброшена', 'Вернуть', false], ['Своя 12 удалена', 'Вернуть', false]];
+  var UNDO = ['Возвращено: Насыщенность ' + MI + '100 > +100', 'Отменено: Экспозиция +0,30 > ' + MI + '1,25', 'Отменено: Плёнка Kodachrome',
+    'Возвращено: Бумага Vision 2383', 'Отменено: Радиус ×1,40 > ×0,50'];
+  var READ = [['×1,40', 'как у' + NB + 'плёнки'], ['~2½', 'нормальная'], ['+100', 'пурпурнее'], [MI + '100', 'холоднее'], ['+0,30', 'плотнее'],
+    [MI + '0,30', 'тусклее'], ['+1,00', 'пуш'], ['+0,30' + TH + 'EV', ''], ['100' + TH + '%', ''], ['35' + NB + 'мм', ''], ['полукадр', ''],
+    ['31', 'как у' + NB + 'плёнки'], ['+20', 'жёлтый'], ['~3½', 'жёсткая'], [MI + '0,50', 'пулл'], ['0', 'норма']];
+  var PAPER_WORDS = ['мягкая, портретная', 'альбомная, лёгкая', 'чистая, прохладная', 'плотная, звонкая', 'кино, глубокая', 'кино, жёстче'];
+
+  var results = [];
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function natural(node) { var r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect().width; }
+
+  // one text in one box: `box` px wide, `pad` px kept free on each side
+  function slot(row, o) {
+    var s = el('div', 'slot' + (o.left ? ' left' : ''));
+    s.style.width = o.box + 'px';
+    var t = el('span', 'tx ' + o.cls, o.text);
+    if (o.style) t.style.cssText = o.style;
+    s.appendChild(t); row.appendChild(s);
+    if (o.left && o.pad && !o.style) s.style.paddingLeft = o.pad + 'px';
+    o.el = t; o.slotEl = s; o.limit = o.box - 2 * (o.pad || 0);
+    row._items.push(o);
+    return s;
+  }
+  function row(spec, h) { var r = el('div', 'prow'); if (h) r.style.height = h + 'px'; r._items = []; spec.appendChild(r); spec._rows.push(r); return r; }
+
+  function buildSpec(W, ts) {
+    var cap = Math.min(W, 520), spec = el('div', 'spec');
+    spec.style.width = W + 'px'; spec.style.setProperty('--ts', ts); spec._rows = []; spec._W = W; spec._ts = ts;
+    var h = el('h3', '', W + ' px · ' + Math.round(ts * 100) + ' %'); h.style.padding = '4px 8px';
+    spec.appendChild(h);
+    var r, i;
+
+    // #top
+    r = row(spec, 52);
+    slot(r, { name: 'top «Кадр»', box: 64, pad: 8, cls: 't-word t-bound x-top', text: 'Кадр' }).style.marginLeft = '4px';
+    slot(r, { name: 'top spacer', box: W - 4 - 64 - 48 - 116 - 8, cls: 't-label', text: '' });
+    slot(r, { name: 'top ⋯', box: 48, cls: 't-label', text: '' });
+    slot(r, { name: 'plate «Подтверди…»', box: 116, pad: 8, cls: 't-word t-bound x-top', text: 'Подтверди…' });
+    ['Сохранить', 'Печатаю…', 'Сжимаю…', 'Готово'].forEach(function (t) {
+      r = row(spec, 36); slot(r, { name: 'plate «' + t + '»', box: 116, pad: 8, cls: 't-word t-bound x-top', text: t }).style.marginLeft = (W - 124) + 'px';
+    });
+
+    // #edge
+    r = row(spec, 28);
+    slot(r, { name: 'edge formula, opening', box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35' });
+    r = row(spec, 28);
+    slot(r, { name: 'edge formula, 61 characters (fades by design)', info: 1, box: W, pad: 12, left: 1, cls: 't-code t-fixed x-formula', text: '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35 · СВЕЧЕНИЕ 22' });
+    SENT.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge sentence', box: W, pad: 12, left: 1, cls: 't-msg t-fixed', text: t }); });
+    FAILS.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge failure (dot 6 + 8)', box: W, pad: 19, left: 1, cls: 't-msg t-fixed ink', text: t }).style.paddingLeft = '26px'; });
+    UNDO.forEach(function (t) { r = row(spec, 28); slot(r, { name: 'edge message (arrow drawn as «>»: 12 px + 10 px)', box: W, pad: 12 + 7, left: 1, cls: 't-msg t-fixed ink', text: t }).style.paddingLeft = '12px'; });
+    ACTS.forEach(function (a) {
+      r = row(spec, 28);
+      var lead = a[2] ? 14 : 0;
+      slot(r, { name: 'edge text beside «' + a[1] + '»', box: W - 88, pad: 0, left: 1, cls: 't-msg t-fixed ink', text: a[0], style: 'margin-left:' + (12 + lead) + 'px', extra: 12 + lead });
+      slot(r, { name: 'edge action word (box: at least 88 px, 8 + word + 12)', info: 1, box: 88, pad: 10, cls: 't-msg t-fixed ink', text: a[1], style: 'text-decoration: underline; text-underline-offset: 3px' });
+    });
+
+    // #window
+    var rw = W > 520 ? 520 : W, ro = rw - 64 - 144;
+    READ.forEach(function (p, k) {
+      r = row(spec, 48);
+      slot(r, { name: '«Было»', box: 64, pad: 8, cls: 't-word t-bound', text: 'Было', quiet: k > 0 });
+      var s = el('div', 'slot col'); s.style.width = ro + 'px';
+      var lab = el('span', 'ro-label', k === 0 ? 'Насыщенность' : (k === 1 ? 'Градация' : 'Экспозиция'));
+      var line = el('span', 'ro-line'), num = el('span', 'ro-num', p[0]);
+      line.appendChild(num); var word = null;
+      if (p[1]) { word = el('span', 'ro-word', p[1]); line.appendChild(word); }
+      s.appendChild(lab); s.appendChild(line); r.appendChild(s);
+      r._items.push({ name: 'readout label', el: lab, slotEl: s, limit: ro, text: lab.textContent, quiet: k > 1 });
+      r._items.push({ name: 'readout number', el: num, slotEl: s, limit: ro, text: p[0] });
+      if (word) r._items.push({ name: 'readout number + 5 + word', pair: [num, word], word: word, slotEl: s, limit: ro, text: p[0] + ' ' + p[1], drop: 1 });
+      slot(r, { name: '↺ ↶ ↷', box: 144, cls: 't-label', text: '', quiet: 1 });
+    });
+    r = row(spec, 48);
+    slot(r, { name: '«Было»', box: 64, pad: 8, cls: 't-word t-bound', text: 'Было', quiet: 1 });
+    slot(r, { name: 'window in «Плёнка»: «О плёнке»', box: (rw - 160) / 2, pad: 8, cls: 't-name t-bound', text: 'О' + NB + 'плёнке' });
+    var st = slot(r, { name: 'window in «Плёнка»: «Сила 100 %»', box: (rw - 160) / 2, pad: 8, cls: 't-name t-bound', text: 'Сила' });
+    var b = el('b', 't-val t-bound', '100' + TH + '%'); b.style.marginLeft = '4px'; st.firstChild.appendChild(b);
+    slot(r, { name: '↶ ↷', box: 96, cls: 't-label', text: '', quiet: 1 });
+    r = row(spec, 48);
+    slot(r, { name: 'keypad range in the readout', box: 64 + ro, pad: 0, cls: 't-msg', text: 'от ' + MI + '100 до +100', style: 'color: var(--ink-3)', limitOverride: ro - 3 });
+
+    // #cells
+    function cells(place, list, n, note) {
+      var cw = (rw - 56) / n, rr = row(spec, 56);
+      list.forEach(function (c) {
+        var cell = el('div', 'slot cell'); cell.style.width = (c.w || cw) + 'px'; cell.style.flex = 'none';
+        var l = el('span', 'cell-l', c[0]), v = el('span', 'cell-v', c[1]);
+        cell.appendChild(l); cell.appendChild(v); rr.appendChild(cell);
+        var lim = (c.w || cw) - 8;
+        rr._items.push({ name: 'cell label, ' + place, el: l, slotEl: cell, limit: lim, text: c[0] });
+        rr._items.push({ name: 'cell value, ' + place, el: v, slotEl: cell, limit: lim, text: c[1] });
+      });
+      if (note) {
+        var nb = el('div', 'slot cell-note'); nb.style.width = (rw - 96 - 56) + 'px'; nb.style.whiteSpace = 'normal'; nb.style.justifyContent = 'flex-start';
+        nb.textContent = note; rr.appendChild(nb);
+        rr._items.push({ name: 'slide note, two lines', el: nb, slotEl: nb, limit: 0, lines: 2, text: note });
+      }
+      slot(rr, { name: '«Проба»', box: 56, pad: 2, cls: 't-label t-bound', text: 'Проба', quiet: place !== 'Фактура' });
+    }
+    cells('Фактура', [['Зерно', '100'], ['Ореол', '×1,40'], ['Свечение', '100'], ['Виньетка', '100']], 4);
+    cells('Фактура, вторые стороны', [['Формат', 'полукадр'], ['Радиус', '×2,00'], ['Свечение', '18'], ['Виньетка', '20']], 4);
+    cells('Фактура, вторые стороны', [['Формат', '6×4,5'], ['Радиус', '×0,50'], ['Свечение', '18'], ['Виньетка', '20']], 4);
+    cells('Печать', [['Бумага', 'Vision 2383'], ['Плотность', MI + '0,30'], ['Контраст', MI + '100']], 3);
+    cells('Печать, ч/б с бумагой', [['Бумага', 'Multigrade'], ['Плотность', '+2,00'], ['Градация', '~3½']], 3);
+    cells('Свет', [['Экспозиция', '+0,30'], ['Тепло', MI + '100'], ['Оттенок', '+100']], 3);
+    cells('Свет, ч/б', [['Экспозиция', MI + '3,00'], ['Фильтр', '+20']], 2);
+    cells('Проявка', [['Пуш', '+1,00'], ['Насыщенность', MI + '100']], 2);
+    cells('Плёнка', [['Плёнка', 'Kodachrome'], ['Сила', '100' + TH + '%']], 2);
+    var lamp = ['Лампа', MI + '0,30']; lamp.w = 96;
+    cells('Проектор', [lamp], 1, 'Слайд не печатают' + NB + '— его смотрят на' + NB + 'просвет.');
+
+    // #rail, plain and selected (w600)
+    [['Плёнка', 'Свет', 'Проявка', 'Печать', 'Фактура'], ['Плёнка', 'Свет', 'Проявка', 'Проектор', 'Фактура']].forEach(function (names, k) {
+      [0, 1].forEach(function (sel) {
+        r = row(spec, 52);
+        names.forEach(function (n) { slot(r, { name: 'rail' + (sel ? ', selected (w600)' : ''), box: rw / 5, pad: 1, cls: 't-name t-bound x-bound' + (sel ? ' is-on ink' : ''), text: n }); });
+      });
+    });
+
+    // keypad: digits and the last row
+    r = row(spec, 60);
+    ['1', '2', '3', '4', '5', ''].forEach(function (d) { slot(r, { name: 'keypad digit', box: rw / 6, pad: 8, cls: 't-read t-bound ink', text: d, quiet: d !== '1' }); });
+    r = row(spec, 60);
+    slot(r, { name: 'keypad «±»', box: rw * 2 / 12, pad: 8, cls: 't-read t-bound ink', text: '', quiet: 1 });
+    slot(r, { name: 'keypad «Сброс»', box: rw * 3 / 12, pad: 8, cls: 't-word t-bound', text: 'Сброс' });
+    slot(r, { name: 'keypad «Отмена»', box: rw * 3 / 12, pad: 8, cls: 't-word t-bound', text: 'Отмена' });
+    slot(r, { name: 'keypad «Готово»', box: rw * 4 / 12, pad: 8, cls: 't-word t-bound ink', text: 'Готово' });
+
+    // strip: 84 px frames (short), every film
+    for (i = 0; i < FILM_SHORT.length; i += 4) {
+      r = row(spec, 56); r.style.paddingLeft = '24px'; r.style.gap = '6px';
+      FILM_SHORT.slice(i, i + 4).forEach(function (n) {
+        var s = slot(r, { name: 'strip frame label, 84 px', box: 84, pad: 0, cls: 't-code t-tight t-fixed', text: n });
+        s.classList.add('col'); s.insertBefore(el('div', 'frame'), s.firstChild);
+      });
+    }
+    // contact sheet: five across
+    var c = Math.floor((cap - 32) / 5);
+    for (i = 0; i < FILM_SHORT.length; i += 5) {
+      r = row(spec, 56); r.style.paddingLeft = '8px'; r.style.gap = '4px';
+      FILM_SHORT.slice(i, i + 5).forEach(function (n) {
+        var s = slot(r, { name: 'sheet frame label, ' + c + ' px', box: c, pad: 0, cls: 't-code t-tight t-fixed x-sheet', text: n, style: '--c:' + c + 'px' });
+        s.classList.add('col'); s.insertBefore(el('div', 'frame'), s.firstChild);
+      });
+    }
+    r = row(spec, 24); r.style.paddingLeft = '8px'; r.style.gap = '4px';
+    ['НЕГ', 'КИНО', 'СЛАЙД', 'Ч/Б'].forEach(function (t) { slot(r, { name: 'group tab on a 45 px frame', box: 45, pad: 4, cls: 't-code t-fixed ink x-tab', text: t }); });
+    // contact-sheet footer
+    r = row(spec, 56); r.style.paddingLeft = '8px';
+    var f = el('div', 'slot col left'); f.style.width = (cap - 16 - 84 - 84 - 48) + 'px'; f.style.alignItems = 'flex-start';
+    var f1 = el('span', 't-name ink', '~ Kodachrome'), f2 = el('span', 't-label', 'по мотивам'); f2.style.color = 'var(--ink-3)';
+    f.appendChild(f1); f.appendChild(f2); r.appendChild(f);
+    r._items.push({ name: 'sheet footer, film', el: f1, slotEl: f, limit: cap - 16 - 84 - 84 - 48, text: '~ Kodachrome' });
+    r._items.push({ name: 'sheet footer, «по мотивам»', el: f2, slotEl: f, limit: cap - 16 - 84 - 84 - 48, text: 'по мотивам' });
+    slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'На' + NB + 'ленту' });
+    slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'О' + NB + 'плёнке' });
+    slot(r, { name: 'close', box: 48, cls: 't-label', text: '', quiet: 1 });
+    r = row(spec, 56); r.style.paddingLeft = '8px';
+    slot(r, { name: 'sheet footer, own recipe name', box: cap - 16 - 84 - 84 - 48, pad: 0, left: 1, cls: 't-name ink', text: 'Своя 12' });
+    slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'На' + NB + 'ленте' });
+    slot(r, { name: 'sheet footer button', box: 84, pad: 4, cls: 't-name', text: 'Удалить' });
+    // «Все», paper tiles
+    r = row(spec, 64); r.style.gap = '6px'; r.style.paddingLeft = '8px';
+    PAPER_WORDS.slice(0, 2).forEach(function (wds, k) {
+      var s = el('div', 'slot col left'); s.style.width = '148px'; s.style.alignItems = 'flex-start'; s.style.padding = '0 8px';
+      var n = el('span', 't-name ink', k ? 'Multigrade' : 'Vision 2383'), w2 = el('span', 't-label', wds); w2.style.color = 'var(--ink-3)';
+      s.appendChild(n); s.appendChild(w2); r.appendChild(s);
+      r._items.push({ name: 'paper tile name (beside a 20 px glyph)', el: n, slotEl: s, limit: 132 - 24, text: n.textContent });
+      r._items.push({ name: 'paper tile words', el: w2, slotEl: s, limit: 132, text: wds });
+    });
+    PAPER_WORDS.slice(2).forEach(function (wds) {
+      r = row(spec, 24); r.style.paddingLeft = '8px';
+      slot(r, { name: 'paper tile words', box: 148, pad: 8, left: 1, cls: 't-label', text: wds, style: 'margin-left: 8px' });
+    });
+    // tags
+    r = row(spec, 28);
+    slot(r, { name: 'stage tag', info: 1, box: W, pad: 16, left: 1, cls: 't-code t-fixed ink', text: 'ПРОБА: KODACHROME 64 · БЕЗ: НАСЫЩЕННОСТЬ · БЫЛО · 263' + TH + '%', style: 'margin-left: 16px' });
+    return spec;
+  }
+
+  function buildKeys(ts) {
+    var spec = el('div', 'spec'); spec.style.width = '392px'; spec.style.setProperty('--ts', ts); spec._rows = []; spec._W = 392; spec._ts = ts;
+    var h = el('h3', '', 'column 392 px · ' + Math.round(ts * 100) + ' %'); h.style.padding = '4px 8px'; spec.appendChild(h);
+    var r = row(spec, 20);
+    slot(r, { name: 'keys line: 12 + 2 × 34 + text + 12', box: 392, pad: 12 + 34, left: 1, cls: 't-label', text: 'значение · ручка · пробел' + NB + '— было', style: 'margin-left: 12px; color: var(--ink-3)' });
+    return spec;
+  }
+
+  function measure(spec) {
+    spec._rows.forEach(function (r) {
+      r._items.forEach(function (o) {
+        if (!o.text && !o.pair) return;
+        var w, lim = o.limitOverride || o.limit, ok, note = '';
+        if (o.pair) {
+          w = natural(o.pair[0]) + 5 + natural(o.pair[1]);
+          var dropped = o.word.offsetTop > o.pair[0].offsetTop + 2;
+          ok = true; note = (w <= lim ? 'fits' : 'does not fit') + (dropped ? '; the word dropped out' : '; the word shows');
+          if ((w <= lim) === dropped) { ok = false; note += ' (WRONG)'; }
+        } else if (o.lines) {
+          var lh = parseFloat(getComputedStyle(o.el).lineHeight), hh = natural(o.el);
+          var rects = (function () { var rg = document.createRange(); rg.selectNodeContents(o.el); return rg.getClientRects(); })();
+          var tops = {}; for (var i = 0; i < rects.length; i++) tops[Math.round(rects[i].top)] = 1;
+          w = Object.keys(tops).length; lim = o.lines; ok = w <= lim; note = 'lines';
+        } else {
+          w = natural(o.el) + (o.extra || 0); ok = w <= lim + 0.01;
+        }
+        if (!ok && !o.info) o.slotEl.classList.add('over');
+        results.push({ W: spec._W, ts: spec._ts, name: o.name, text: o.text, width: Math.round(w * 100) / 100, limit: Math.round(lim * 100) / 100,
+                       ok: ok || !!o.info, info: !!o.info, quiet: !!o.quiet, note: note });
+      });
+    });
+  }
+
+  // ---- glyphs: against two fallback fonts; a glyph the web font lacks measures as the fallback in both
+  var cx = document.createElement('canvas').getContext('2d');
+  function cw(font, s) { cx.font = font; return cx.measureText(s).width; }
+  // Test 1 (spec 14): against two fallback fonts. Sound for glyphs the fallbacks themselves hold.
+  // Test 2, independent of the system's fonts: Martian Mono is a variable font, so a glyph that is its own
+  // changes width with font-stretch; a Golos Text glyph differs in width from the Martian Mono one that
+  // would stand in for it.
+  function hasGlyph(fam, weight, ch) {
+    var a = cw(weight + ' 40px "' + fam + '", serif', ch), b = cw(weight + ' 40px serif', ch);
+    var c = cw(weight + ' 40px "' + fam + '", monospace', ch), d = cw(weight + ' 40px monospace', ch);
+    var t1 = !(a === b && c === d), t2;
+    if (fam === 'Martian Mono') t2 = cw(weight + ' extra-condensed 40px "Martian Mono", serif', ch) !== cw(weight + ' 40px "Martian Mono", serif', ch);
+    else t2 = cw(weight + ' 40px "' + fam + '", "Martian Mono", serif', ch) !== cw(weight + ' 40px "Martian Mono", serif', ch);
+    return { has: t1 && t2 && served(fam, ch), t1: t1, t2: t2, served: served(fam, ch), w: a / 40 };
+  }
+  // is the character inside a unicode-range the stylesheet serves for this family?
+  function served(fam, ch) {
+    var cp = ch.codePointAt(0), yes = false;
+    document.fonts.forEach(function (f) {
+      if (f.family.replace(/["']/g, '') !== fam || yes) return;
+      String(f.unicodeRange || 'U+0-10FFFF').split(',').forEach(function (r) {
+        var m = /U\+([0-9A-F?]+)(?:-([0-9A-F]+))?/i.exec(r); if (!m) return;
+        var lo = parseInt(m[1].replace(/\?/g, '0'), 16), hi = m[2] ? parseInt(m[2], 16) : parseInt(m[1].replace(/\?/g, 'F'), 16);
+        if (cp >= lo && cp <= hi) yes = true;
+      });
+    });
+    return yes;
+  }
+  var GLYPHS = [['~', '~'], ['·', '\u00B7'], ['×', '\u00D7'], ['½', '\u00BD'], ['›', '\u203A'], ['«', '\u00AB'], ['»', '\u00BB'], ['„', '\u201E'], ['“', '\u201C'],
+    ['—', '\u2014'], ['− U+2212', '\u2212'], ['…', '\u2026'], ['U+202F', '\u202F'], ['U+00A0', '\u00A0'], ['ё', 'ё'], ['Ё', 'Ё'], ['№', '\u2116'],
+    ['→ U+2192', '\u2192'], ['↺ U+21BA', '\u21BA'], ['⋯ U+22EF', '\u22EF']];
+
+  function report() {
+    var out = [], fams = [['Golos Text', '500'], ['Martian Mono', '500']], loaded = {};
+    fams.forEach(function (f) {
+      var probe = 'Проявка Hamburg 0123456789';
+      var a = cw(f[1] + ' 40px "' + f[0] + '", serif', probe), b = cw(f[1] + ' 40px serif', probe);
+      loaded[f[0]] = a !== b;
+      out.push(f[0] + ': ' + (loaded[f[0]] ? 'loaded' : 'NOT LOADED (fallback metrics below)'));
+    });
+    out.push('faces in document.fonts: ' + document.fonts.size + ', loaded: ' + Array.prototype.filter.call(Array.from(document.fonts), function (x) { return x.status === 'loaded'; }).length);
+    out.push('fonts ready after ' + Math.round(performance.now()) + ' ms');
+    document.getElementById('fonts').textContent = out.join('\n');
+
+    var g = [], missing = { 'Golos Text': [], 'Martian Mono': [] };
+    GLYPHS.forEach(function (p) {
+      var line = (p[0] + '            ').slice(0, 12);
+      fams.forEach(function (f) {
+        var r = hasGlyph(f[0], f[1], p[1]);
+        line += '  ' + f[0] + ': ' + (r.has ? 'yes ' + r.w.toFixed(3) + ' em' : 'MISSING     ') + (r.has ? '' : ' (two fallbacks: ' + r.t1 + ', own width: ' + r.t2 + ', served range: ' + r.served + ')');
+        if (!r.has) missing[f[0]].push(p[0]);
+      });
+      g.push(line);
+    });
+    g.push(''); g.push('missing in Golos Text: ' + (missing['Golos Text'].join(' ') || 'none'));
+    g.push('missing in Martian Mono: ' + (missing['Martian Mono'].join(' ') || 'none'));
+    document.getElementById('glyphs').textContent = g.join('\n');
+
+    // advances
+    var a = [];
+    var all = SENT.concat(FAILS).join(' ');
+    ['400', '500', '600'].forEach(function (wt) {
+      a.push('Golos Text w' + wt + ': ' + (cw(wt + ' 100px "Golos Text", serif', all) / all.length / 100).toFixed(4) + ' em per character over ' + all.length + ' characters of sentences'
+        + '; labels: ' + (cw(wt + ' 100px "Golos Text", serif', 'НасыщенностьЭкспозицияПлотностьВиньеткаПроектор') / 46 / 100).toFixed(4));
+    });
+    [['75%', 'extra-condensed'], ['87.5%', 'semi-condensed'], ['100%', 'normal']].forEach(function (s) {
+      var d = el('span', ''); d.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:500 100px "Martian Mono", serif;font-stretch:' + s[0];
+      d.textContent = '0123456789'; document.body.appendChild(d);
+      var dom = d.getBoundingClientRect().width / 1000; document.body.removeChild(d);
+      var can = cw('500 ' + s[1] + ' 100px "Martian Mono", serif', '0123456789') / 1000;
+      a.push('Martian Mono at ' + s[0] + ': ' + dom.toFixed(4) + ' em per character (DOM); canvas with "' + s[1] + '" in the font shorthand: ' + can.toFixed(4));
+    });
+    cx.font = '400 extra-condensed 100px "Martian Mono", serif';
+    var m = cx.measureText('0'), m2 = cx.measureText('Щ');
+    a.push('Martian Mono vertical, em: fontBoundingBox ascent ' + (m.fontBoundingBoxAscent / 100).toFixed(3) + ', descent ' + (m.fontBoundingBoxDescent / 100).toFixed(3)
+      + '; digit height ' + (m.actualBoundingBoxAscent / 100).toFixed(3) + '; «Щ» descends ' + (m2.actualBoundingBoxDescent / 100).toFixed(3));
+    cx.font = '500 100px "Golos Text", serif';
+    var m3 = cx.measureText('Нуд'), m4 = cx.measureText('у');
+    a.push('Golos Text vertical, em: fontBoundingBox ascent ' + (m3.fontBoundingBoxAscent / 100).toFixed(3) + ', descent ' + (m3.fontBoundingBoxDescent / 100).toFixed(3)
+      + '; cap height ' + (cx.measureText('Н').actualBoundingBoxAscent / 100).toFixed(3) + '; «у» descends ' + (m4.actualBoundingBoxDescent / 100).toFixed(3));
+    document.getElementById('adv').textContent = a.join('\n');
+
+    // fits
+    var bad = results.filter(function (r) { return !r.ok; });
+    var sum = [results.length + ' measurements, ' + bad.length + ' do not fit'];
+    document.getElementById('sum').textContent = sum.join('\n');
+    if (bad.length) {
+      var t = el('table', ''); t.innerHTML = '<tr><th>W</th><th>scale</th><th>slot</th><th>text</th><th>width</th><th>limit</th></tr>';
+      bad.forEach(function (r) { var tr = el('tr', 'bad'); [r.W, r.ts, r.name, r.text, r.width, r.limit].forEach(function (v, i) { var td = el('td', i > 3 ? 'n bad' : 'bad', String(v)); tr.appendChild(td); }); t.appendChild(tr); });
+      document.getElementById('fails').appendChild(t);
+    }
+    var tb = document.getElementById('all');
+    tb.innerHTML = '<tr><th>W</th><th>scale</th><th>slot</th><th>text</th><th>width</th><th>limit</th><th>spare</th><th></th></tr>';
+    results.forEach(function (r) {
+      if (r.quiet) return;
+      var tr = el('tr', r.ok ? '' : 'bad');
+      [r.W, r.ts, r.name, r.text, r.width.toFixed(1), r.limit.toFixed(1), (r.limit - r.width).toFixed(1), r.info ? 'for information' : r.note].forEach(function (v, i) {
+        tr.appendChild(el('td', (i >= 4 && i <= 6) ? 'n' : '', String(v)));
+      });
+      tb.appendChild(tr);
+    });
+    window.__proof = { loaded: loaded, missing: missing, results: results, bad: bad, fonts: out, glyphs: g, advances: a };
+    document.title = 'type proof done';
+    console.info('[type proof] ' + sum[0] + '; missing glyphs: Golos [' + missing['Golos Text'].join(' ') + '] Martian [' + missing['Martian Mono'].join(' ') + ']');
+  }
+
+  // ---- the readout specimen ---------------------------------------------------------------------
+  function buildReadouts() {
+    var host = document.getElementById('ro');
+    [1, 1.15, 1.3].forEach(function (ts) {
+      [152, 204].forEach(function (w) {
+        var box = el('div', 'spec'); box.style.cssText = 'width:' + w + 'px;--ts:' + ts;
+        var h = el('h3', '', w + ' px · ' + Math.round(ts * 100) + ' %'); h.style.padding = '4px'; box.appendChild(h);
+        READ.slice(0, 6).forEach(function (p) {
+          var s = el('div', ''); s.style.cssText = 'height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-top:1px solid var(--line)';
+          s.appendChild(el('span', 'ro-label', 'Насыщенность'));
+          var line = el('span', 'ro-line'); line.appendChild(el('span', 'ro-num', p[0])); line.appendChild(el('span', 'ro-word', p[1]));
+          s.appendChild(line); box.appendChild(s);
+        });
+        host.appendChild(box);
+      });
+    });
+  }
+
+  // ---- tape numerals as the ruler will draw them --------------------------------------------------
+  function buildTape() {
+    var host = document.getElementById('tape'), dpr = window.devicePixelRatio || 1;
+    var c = document.createElement('canvas'); c.className = 'tape'; c.width = Math.round(640 * dpr); c.height = Math.round(80 * dpr);
+    c.style.width = '640px'; c.style.height = '80px'; host.appendChild(c);
+    var g = c.getContext('2d'); g.scale(dpr, dpr);
+    g.font = '400 extra-condensed 12px "Martian Mono", ui-monospace, monospace';
+    try { g.letterSpacing = '0.48px'; } catch (e) {}
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    var labels = [MI + '100', MI + '50', '0', '+50', '+100', '×0,5', '×1', '×2', '6×7', '6×4,5', '35' + NB + 'ММ', 'ПОЛУКАДР', '110', '½', '1', '1½', '2', '2½', '3'];
+    var x = 28, line = [];
+    labels.forEach(function (t) {
+      var w = g.measureText(t).width;
+      g.fillStyle = '#7A7A7A'; g.fillText(t, x + w / 2, 80 - 34);
+      g.fillStyle = '#5A5A5A'; g.fillRect(Math.round(x + w / 2), 80 - 28, 1, 12);
+      line.push(t + ' ' + w.toFixed(1));
+      x += w + 14;
+    });
+    g.fillStyle = '#E8472B'; g.fillRect(320 - 0.75, 8, 1.5, 64);
+    var p = el('pre', '', 'canvas font: ' + g.font + ' · widths, px: ' + line.join(' · '));
+    host.appendChild(p);
+  }
+
+  // ---- candidates: each failing slot with the tightenings that were considered ------------------
+  function buildCandidates() {
+    var host = document.getElementById('cand');
+    function line(title, box, items) {
+      var wrap = el('div', ''); wrap.style.cssText = 'display:flex;align-items:center;gap:12px;margin:6px 0';
+      var t = el('p', '', title); t.style.width = '250px'; wrap.appendChild(t);
+      items.forEach(function (it) {
+        var b = el('div', 'slot'); b.style.cssText = 'width:' + box + 'px;height:' + (it.h || 36) + 'px;' + (it.box || '');
+        var x = el('span', 'tx ' + it.cls, it.text); x.style.cssText = it.style || ''; b.appendChild(x); wrap.appendChild(b);
+        var n = el('p', '', ''); n._of = x; n._lim = box - 2 * (it.pad || 0); n._note = it.note; wrap.appendChild(n);
+        cands.push(n);
+      });
+      host.appendChild(wrap);
+    }
+    var F = '~ CINESTILL 800T (ЭКСП +0,30) › 2383 · ЗЕРНО 35';
+    [['.04em', 'letter-spacing:.04em'], ['0', 'letter-spacing:0'], ['-0.01em', 'letter-spacing:-.01em'], ['-0.02em', 'letter-spacing:-.02em']].forEach(function (c) {
+      line('edge formula, 360 px, tracking ' + c[0], 360, [{ cls: 't-code t-fixed', text: F, style: c[1], pad: 12, h: 28 }]);
+    });
+    [['0', '0'], ['-0.03em', '-.03em'], ['-0.06em', '-.06em']].forEach(function (c) {
+      line('frame labels in 65 px, tracking ' + c[0], 65, ['Portra 160', 'Kodachrome', 'Provia 100', 'Tri-X 400'].map(function (n) {
+        return { cls: 't-code t-tight t-fixed', text: n, style: 'letter-spacing:' + c[1], h: 20 }; }));
+    });
+    line('group tab «СЛАЙД» on a 45 px frame: .04em, 0', 45, [{ cls: 't-code t-fixed ink', text: 'СЛАЙД', pad: 4, h: 16 }, { cls: 't-code t-fixed ink', text: 'СЛАЙД', pad: 4, h: 16, style: 'letter-spacing:0' }]);
+    var P = 'border:1px solid var(--ink-3);border-radius:2px;box-shadow:none;';
+    [['115 %, tracking 0', 'font-size:17.25px'], ['115 %, tracking -0.036em', 'font-size:17.25px;letter-spacing:-.036em'],
+     ['115 %, tracking -0.06em', 'font-size:17.25px;letter-spacing:-.06em'], ['108 %, tracking -0.02em', 'font-size:16.2px;letter-spacing:-.02em'],
+     ['104 %, tracking 0', 'font-size:15.6px'], ['100 %', 'font-size:15px']].forEach(function (c) {
+      line('plate, ' + c[0], 116, ['Подтверди…', 'Сохранить', 'Печатаю…'].map(function (n) { return { cls: 't-word', text: n, style: c[1], box: P, pad: 8 }; }));
+    });
+    [['tracking 0', ''], ['tracking -0.036em', 'letter-spacing:-.036em']].forEach(function (c) {
+      line('rail at 360 px, 115 %, ' + c[0], 72, ['Проявка', 'Проектор', 'Фактура'].map(function (n, i) {
+        return { cls: 't-name' + (i === 1 ? ' is-on ink' : ''), text: n, style: 'font-size:14.95px;' + c[1], pad: 2, h: 48 }; }));
+    });
+    [['tracking 0', ''], ['tracking -0.036em', 'letter-spacing:-.036em']].forEach(function (c) {
+      line('cell values, 115 %, ' + c[0], 68, ['полукадр', '×1,40', '6×4,5'].map(function (n) { return { cls: 't-val', text: n, style: 'font-size:14.95px;' + c[1], h: 24 }; }));
+      line('cell value in 93 px, 115 %, ' + c[0], 93.33, [{ cls: 't-val', text: 'Vision 2383', style: 'font-size:14.95px;' + c[1], h: 24 }]);
+    });
+  }
+  var cands = [];
+  function measureCandidates() {
+    cands.forEach(function (n) {
+      var w = natural(n._of);
+      n.textContent = w.toFixed(1) + ' / ' + n._lim.toFixed(1); if (w > n._lim + 0.01) n.className = 'bad';
+    });
+  }
+
+  function run() {
+    buildCandidates(); measureCandidates();
+    var host = document.getElementById('specs'), specs = [];
+    [360, 412].forEach(function (W) { [1, 1.15, 1.3].forEach(function (ts) { var s = buildSpec(W, ts); host.appendChild(s); specs.push(s); }); });
+    [1, 1.15, 1.3].forEach(function (ts) { var s = buildKeys(ts); host.appendChild(s); specs.push(s); });
+    buildReadouts();
+    specs.forEach(measure);
+    buildTape();
+    report();
+  }
+
+  // every face the page uses, asked for with the characters it will set
+  var chars = 'Проявка Hamburg 0123456789 ~·×½›«»„“—−…\u202F\u00A0ёЁ';
+  var faces = ['400 16px "Golos Text"', '500 16px "Golos Text"', '600 16px "Golos Text"', '400 16px "Martian Mono"', '500 16px "Martian Mono"'];
+  var loads = faces.map(function (f) { return document.fonts.load(f, chars).catch(function () { return []; }); });
+  var started = false;
+  function go() { if (started) return; started = true; run(); }
+  Promise.all(loads).then(function () { return document.fonts.ready; }).then(go);
+  setTimeout(go, 8000);            // without the fonts the proof still runs and says so
+})();
+</script>
+</body>
+</html>

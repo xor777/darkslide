@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Darkslide</title>
+<meta name="claude:search" content="Darkslide — макет плёночного фоторедактора для телефона: фотография почти во весь экран, под ней панель с линейкой. В нём выбирают плёнку и бумагу, правят экспозицию, зерно, ореол и другие величины, сравнивают с исходным кадром и сохраняют JPEG. Тёмный нейтральный интерфейс с одной красной чертой. Жанр: эмуляция плёнки, плёночные пресеты, проявка и печать фотографии.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The only outside request of the page. media="print" keeps it from holding back the first frame:
+     js/app.js turns it to "all" when it has arrived; without it the page stays in the fallback fonts. -->
+<link rel="stylesheet" id="fonts" media="print" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&amp;family=Martian+Mono:wdth,wght@75..112.5,100..800&amp;display=swap">
+<style>
+:root {
+  /* a dark neutral field: the photo above, fixed instrument rows below, one red hairline */
+  color-scheme: dark;
+  --field: #111111; --raise: #1B1B1B; --line: #2C2C2C; --tick: #5A5A5A;
+  --ink-3: #7A7A7A; --ink-2: #A3A3A3; --ink: #EDEDED; --safe: #E8472B;
+  --veil: rgba(0, 0, 0, .62); --sel: #3A3A3A;
+  --data-r: #D9534A; --data-g: #5DAA5F; --data-b: #5B84D6;   /* histogram only */
+  --f-text: "Golos Text", system-ui, sans-serif;
+  --f-mono: "Martian Mono", ui-monospace, monospace;
+  --ts: 1;                                                    /* text scale, spec 14 */
+  --h-top: 52px; --h-edge: 28px; --h-win: 48px; --h-band: 80px; --h-cells: 56px; --h-rail: 52px;
+  --gap-edge: 20px; --col: 392px; --cap: 520px; --h-keys: 20px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+#app.is-short { --h-top: 44px; --h-edge: 24px; --h-win: 44px; --h-band: 64px; --h-cells: 48px; --h-rail: 48px; --gap-edge: 24px; }
+
+/* first paint: the field, the page that never scrolls, the canvas under everything */
+html { background: var(--field); text-size-adjust: 100%; -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+html, body, #app {
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; -webkit-tap-highlight-color: transparent;
+}
+body { background: var(--field); caret-color: var(--safe); }
+#app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: var(--field); }
+#gl { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; }
+
+/* Text and marks of the chrome start invisible and fade in when the fonts are ready (js/app.js moves this
+   animation forward) or after 400 ms, whichever is first; the delay guarantees it without script.
+   js/app.js sets .inked when the fade is over, so that nothing shown later waits again. */
+@keyframes ink-in { from { opacity: 0; } to { opacity: 1; } }
+#app:not(.inked) .ink { animation: ink-in 160ms linear 400ms both; }
+@media (prefers-reduced-motion: reduce) { #app:not(.inked) .ink { animation-duration: 1ms; } }
+</style>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/ruler.css">
+<link rel="stylesheet" href="css/stage.css">
+<link rel="stylesheet" href="css/films.css">
+<link rel="stylesheet" href="css/views.css">
+<link rel="stylesheet" href="css/io.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+
+  <!-- the photo's side: everything here belongs to js/stage.js, except #proba (js/proba.js) and #drop (js/io.js) -->
+  <div id="stage">
+    <div id="hair"></div>
+    <div id="tag-hold"></div>
+    <button id="tag-zoom" type="button"></button>
+    <canvas id="hist" width="112" height="48"></canvas>
+    <canvas id="proba"></canvas>
+    <div id="plate"></div>
+    <div id="dot"></div>
+    <div id="drop"></div>
+  </div>
+
+  <!-- rare actions (js/app.js; the plate #btn-save belongs to js/io.js) -->
+  <header id="top">
+    <button id="btn-frame" class="ink" type="button"></button>
+    <button id="btn-more" class="ink" type="button"></button>
+    <button id="btn-save" class="ink" type="button"><span class="plate"><span class="plate-t"></span></span></button>
+  </header>
+
+  <!-- a sheet on the phone, the middle of the column when wide (js/sheets.js; the views fill their roots) -->
+  <div id="catch"></div>
+  <section id="mid" class="ink">
+    <div id="v-frames" class="view"></div>
+    <div id="v-films" class="view"></div>
+    <div id="v-label" class="view"></div>
+    <div id="v-recipe" class="view"></div>
+    <div id="v-history" class="view"></div>
+    <div id="v-more" class="view"></div>
+  </section>
+
+  <!-- everything frequent (js/panel.js; #band and #keypad: js/ruler.js; #strip and #tiles: js/lenta.js) -->
+  <footer id="panel" data-mode="tape">
+    <div id="edge" class="ink">
+      <button id="edge-text" type="button"><span class="edge-l"></span><span class="edge-l"></span></button>
+      <button id="edge-act" type="button" hidden><span></span></button>
+    </div>
+    <div id="window" class="ink">
+      <button id="btn-was" type="button"></button>
+      <button id="readout" type="button"><span class="ro-label"></span><span class="ro-line"><span class="ro-num"></span><span class="ro-word"></span></span></button>
+      <div id="win-film">
+        <button id="btn-about" type="button"></button>
+        <button id="btn-strength" type="button"></button>
+      </div>
+      <button id="btn-reset" type="button"></button>
+      <button id="btn-undo" type="button"></button>
+      <button id="btn-redo" type="button"></button>
+    </div>
+    <div id="band" class="ink">
+      <button id="key-minus" type="button"></button>
+      <canvas id="tape"></canvas>
+      <div id="tiles"></div>
+      <button id="key-plus" type="button"></button>
+    </div>
+    <div id="strip" class="ink"></div>
+    <div id="keypad" class="ink"></div>
+    <div id="cells" class="ink"></div>
+    <nav id="rail" class="ink"></nav>
+  </footer>
+
+  <!-- the keys line of the wide column (js/app.js) -->
+  <div id="keys" class="ink"></div>
+
+  <!-- opening an own photo (js/io.js); the row «Открыть фото» of the view «Кадр» is a label for it -->
+  <input type="file" id="file-open" accept="image/jpeg,image/png" hidden>
+</div>
+
+<script src="js/engine.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/films.js"></script>
+<script src="js/copy.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/recipe.js"></script>
+<script src="js/state.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/ruler.js"></script>
+<script src="js/panel.js"></script>
+<script src="js/lenta.js"></script>
+<script src="js/thumbs.js"></script>
+<script src="js/sheets.js"></script>
+<script src="js/filmviews.js"></script>
+<script src="js/views.js"></script>
+<script src="js/proba.js"></script>
+<script src="js/io.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

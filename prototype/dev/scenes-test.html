@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>FilmLab scenes — self-check</title>
+<!--
+  Developer page for js/scenes.js. Not part of the app.
+
+  Open with the scene id in the hash:
+    scenes-test.html#night            base, emissive layer and preview composite
+    scenes-test.html#golden,preview   one layer only (base | emissive | preview), fitted to the window
+    scenes-test.html#night,preview,0.35,0.55,3
+                                      one layer, centred on (0.35, 0.55) of the picture, 3x the fitted size
+
+  The preview composite is NOT the film engine. It is the formula from the brief,
+      linear  = srgb_to_linear(base) + srgb_to_linear(emissive) * emissiveGain
+      display = srgb_encode(1 - exp(-1.6 * linear))          per channel
+  plus a cheap stand-in glow (blurred copies of the emissive layer added with
+  'lighter' compositing), just enough to imagine halation and bloom.
+
+  The report at the top also says how long a render took and whether two
+  renders of the same scene gave identical pixels.
+
+  The engine reads the layers differently from that preview: it first undoes
+  the display contrast of the base layer (js/scenes.js, "How the film engine
+  reads a scene"). The report measures the layers that way too: how bright the
+  brightest pixel is against paper white and, for the test target, whether its
+  grey scale, its dots and its neutrals are what their labels say.
+-->
+<style>
+  html, body { margin: 0; background: #1a1a1c; color: #d6d6d6; }
+  #report { margin: 0; padding: 8px 12px; height: 114px; box-sizing: border-box; overflow: hidden;
+            font: 11px/1.3 Menlo, Consolas, monospace; white-space: pre; }
+  #stage { display: flex; gap: 12px; padding: 0 12px; }
+  #stage.landscape { flex-direction: column; }
+  .side { display: flex; gap: 12px; flex-direction: column; }
+  #stage.landscape .side { flex-direction: row; }
+  figure { margin: 0; position: relative; }
+  figcaption { position: absolute; left: 6px; top: 4px; font: 11px/1 Menlo, Consolas, monospace; color: #fff;
+               text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  canvas { display: block; background: #000; }
+</style>
+</head>
+<body>
+<pre id="report">running…</pre>
+<div id="stage"></div>
+<script src="../js/scenes.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var args = decodeURIComponent(location.hash.replace(/^#/, '')).split(',');
+  var id = args[0] || 'night', view = args[1] || 'all';
+  var cropX = parseFloat(args[2]), cropY = parseFloat(args[3]), zoom = parseFloat(args[4]) || 1;
+  var lines = [], scene = null, i;
+
+  function say(s) { lines.push(s); }
+  function done() { document.getElementById('report').textContent = lines.join('\n'); }
+
+  if (!window.FilmLab || !FilmLab.scenes) { say('FAIL: FilmLab.scenes is missing'); done(); return; }
+  for (i = 0; i < FilmLab.scenes.length; i++) if (FilmLab.scenes[i].id === id) scene = FilmLab.scenes[i];
+  if (!scene) { say('FAIL: no scene "' + id + '". Known: ' + FilmLab.scenes.map(function (s) { return s.id; }).join(', ')); done(); return; }
+
+  function pixels(canvas) {
+    return canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  }
+  // Canvas drawing is queued; reading one pixel back makes the browser finish
+  // rasterising, so the timer covers the real work and not just the JS calls.
+  function flush(layers) {
+    layers.base.getContext('2d').getImageData(0, 0, 1, 1);
+    layers.emissive.getContext('2d').getImageData(0, 0, 1, 1);
+  }
+  function countDifferences(a, b) {
+    if (a.length !== b.length) return -1;
+    var n = 0;
+    for (var j = 0; j < a.length; j++) if (a[j] !== b[j]) n++;
+    return n;
+  }
+  function fnv(data) {
+    var h = 0x811c9dc5;
+    for (var j = 0; j < data.length; j++) { h ^= data[j]; h = Math.imul(h, 0x01000193); }
+    return ('0000000' + (h >>> 0).toString(16)).slice(-8);
+  }
+
+  // ---- Render twice: cold (builds the shared texture tiles), then again after release() ----
+  var t0 = performance.now();
+  var first = scene.render();
+  var t1 = performance.now();
+  flush(first);
+  var t2 = performance.now();
+  var cachedOk = scene.render() === first;
+  var baseA = pixels(first.base), emisA = pixels(first.emissive);
+
+  scene.release();
+  var t3 = performance.now();
+  var second = scene.render();
+  var t4 = performance.now();
+  flush(second);
+  var t5 = performance.now();
+  var baseB = pixels(second.base), emisB = pixels(second.emissive);
+  var diffBase = countDifferences(baseA, baseB), diffEmis = countDifferences(emisA, emisB);
+
+  // ---- Contract checks ----
+  var problems = [];
+  if (second.width !== scene.width || second.height !== scene.height) problems.push('size mismatch');
+  if (second.base.width !== scene.width || second.base.height !== scene.height) problems.push('base canvas size');
+  if (second.emissive.width !== scene.width || second.emissive.height !== scene.height) problems.push('emissive canvas size');
+  if (!(second.emissiveGain >= 16 && second.emissiveGain <= 32)) problems.push('emissiveGain outside 16..32');
+  if (second.expand !== 0) problems.push('expand is not 0');
+  if (second.undoContrast !== 1.25) problems.push('undoContrast is not 1.25');
+  if (!cachedOk) problems.push('render() did not return the cached object');
+  if (second === first) problems.push('release() did not drop the cache');
+
+  // ---- Scene light, the way the film engine reads the layers (expand = 0) ----
+  //   scene light = 0.18 * (linear(base) / 0.18) ^ (1 / undoContrast) + linear(emissive) * emissiveGain
+  var MID_GREY = 0.18, undo = second.undoContrast, gain = second.emissiveGain;
+  var sceneWhite = MID_GREY * Math.pow(1 / MID_GREY, 1 / undo);
+  var fromBase = new Float32Array(256), fromEmissive = new Float32Array(256), code, lin;
+  for (code = 0; code < 256; code++) {
+    lin = code / 255 <= 0.04045 ? code / 255 / 12.92 : Math.pow((code / 255 + 0.055) / 1.055, 2.4);
+    fromBase[code] = MID_GREY * Math.pow(lin / MID_GREY, 1 / undo);
+    fromEmissive[code] = lin * gain;
+  }
+  function luminance(q) {          // q: index of a pixel's first byte
+    return 0.2126 * (fromBase[baseB[q]] + fromEmissive[emisB[q]]) + 0.7152 * (fromBase[baseB[q + 1]] + fromEmissive[emisB[q + 1]]) +
+      0.0722 * (fromBase[baseB[q + 2]] + fromEmissive[emisB[q + 2]]);
+  }
+  // A place in the picture, given as shares of its width and height.
+  function at(fx, fy) { return (Math.round(fy * scene.height) * scene.width + Math.round(fx * scene.width)) * 4; }
+  function isNeutral(q) { return baseB[q] === baseB[q + 1] && baseB[q + 1] === baseB[q + 2] && emisB[q] === emisB[q + 1] && emisB[q + 1] === emisB[q + 2]; }
+
+  // ---- Layer statistics ----
+  var litPixels = 0, peak = 0, clipped = 0, total = scene.width * scene.height, sum = 0, brightest = 0, p, m;
+  for (p = 0; p < emisB.length; p += 4) {
+    m = Math.max(emisB[p], emisB[p + 1], emisB[p + 2]);
+    if (m > 8) litPixels++;
+    if (m > peak) peak = m;
+    if (baseB[p] === 255 && baseB[p + 1] === 255 && baseB[p + 2] === 255) clipped++;
+    sum += 0.2126 * baseB[p] + 0.7152 * baseB[p + 1] + 0.0722 * baseB[p + 2];
+    brightest = Math.max(brightest, luminance(p));
+  }
+
+  // ---- The test target against its own labels ----
+  // The sample points follow the layout in paintTarget (js/scenes.js). If the
+  // layout moves, the check fails and says so; move the points with it.
+  var targetLine = null;
+  if (scene.id === 'target') {
+    var steps = [], worst = 0, neutral = true, rising = true, n, ev, q;
+    for (n = 0; n < 12; n++) {                          // the grey scale: 12 steps, labelled -8 .. +3 EV from white
+      q = at((70 + 1060 * (n + 0.5) / 12) / 1200, 1124 / 1500);
+      ev = Math.log(luminance(q) / sceneWhite) / Math.LN2;
+      worst = Math.max(worst, Math.abs(ev - (n - 8)));
+      if (n > 0 && ev <= steps[n - 1]) rising = false;
+      neutral = neutral && isNeutral(q);
+      steps.push(ev);
+    }
+    var dots = [0.235, 0.5, 0.765].map(function (fx) { return luminance(at(fx, 1325 / 1500)) / sceneWhite; });
+    var greys = [[0.5, 295 / 1500], [0.008, 0.5]];      // the card between two rows of patches, the backdrop
+    for (n = 0; n < 6; n++) greys.push([(150 + 180 * n) / 1200, 680 / 1500]);       // the grey row of the chart
+    greys.forEach(function (g) { neutral = neutral && isNeutral(at(g[0], g[1])); });
+    q = at(0.5, 295 / 1500);
+    targetLine = 'target as the engine reads it: grey scale ' + steps.map(function (v) { return (v > 0 ? '+' : '') + v.toFixed(2); }).join(' ') +
+      ' EV from white (labels -8..+3, worst error ' + worst.toFixed(2) + ') · dots ' + dots.map(function (v) { return v.toFixed(1); }).join(' ') +
+      ' x white (label 16) · card ' + baseB[q] + ' ' + baseB[q + 1] + ' ' + baseB[q + 2] + ' · greys neutral: ' + (neutral ? 'yes' : 'NO');
+    if (!rising) problems.push('grey scale not found where the test page samples it (layout changed?)');
+    else if (worst > 0.1) problems.push('grey scale steps are off their labels');
+    if (Math.abs(dots[1] - 16) > 0.5) problems.push('dots are not 16 x white');
+    if (!neutral) problems.push('a grey is not neutral');
+  }
+
+  say('scene: ' + scene.id + ' · ' + scene.name + ' · ' + scene.width + ' x ' + scene.height + ' · emissiveGain ' + second.emissiveGain +
+      ' · expand ' + second.expand + ' · undoContrast ' + second.undoContrast);
+  say('hint: ' + scene.hint);
+  say('render ms: cold ' + (t1 - t0).toFixed(1) + ' (+flush ' + (t2 - t1).toFixed(1) + ') · warm ' + (t4 - t3).toFixed(1) +
+      ' (+flush ' + (t5 - t4).toFixed(1) + ') · warm total ' + (t5 - t3).toFixed(1));
+  say('determinism: base differing bytes ' + diffBase + ', emissive differing bytes ' + diffEmis + ' -> ' +
+      (diffBase === 0 && diffEmis === 0 ? 'IDENTICAL' : 'DIFFERENT') + ' · hashes base ' + fnv(baseB) + ' emissive ' + fnv(emisB));
+  say('emissive: ' + (100 * litPixels / total).toFixed(2) + '% of pixels lit, peak ' + peak + ' · base: mean luma ' + (sum / total).toFixed(1) +
+      ', pure white ' + (100 * clipped / total).toFixed(2) + '% · contract: ' + (problems.length ? 'FAIL ' + problems.join('; ') : 'OK'));
+  say('scene light as the engine reads it: paper white = ' + sceneWhite.toFixed(3) + ' · brightest pixel ' + (brightest / sceneWhite).toFixed(1) +
+      ' x white (+' + (Math.log(brightest / sceneWhite) / Math.LN2).toFixed(2) + ' EV)');
+  if (targetLine) say(targetLine);
+
+  // ---- Preview composite ----
+  function composite(layers) {
+    var w = layers.width, h = layers.height, gain = layers.emissiveGain, n, v, ch;
+    var c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    var g = c.getContext('2d');
+    var img = g.createImageData(w, h), od = img.data;
+    var toLinear = new Float32Array(256), encode = new Uint8ClampedArray(4096);
+    for (n = 0; n < 256; n++) { v = n / 255; toLinear[n] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    for (n = 0; n < 4096; n++) { v = n / 4095; encode[n] = Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); }
+    for (n = 0; n < od.length; n += 4) {
+      for (ch = 0; ch < 3; ch++) {
+        v = toLinear[baseB[n + ch]] + toLinear[emisB[n + ch]] * gain;
+        od[n + ch] = encode[Math.round((1 - Math.exp(-1.6 * v)) * 4095)];
+      }
+      od[n + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+
+    // Stand-in glow: blurred copies of the emissive layer, brightened after the
+    // blur (so small bright sources still throw light) and added on top. The
+    // widest pass is tinted red-orange, the way halation is.
+    var k = w / 1200;
+    var glow = document.createElement('canvas');
+    glow.width = w;
+    glow.height = h;
+    var gg = glow.getContext('2d');
+    var canFilter = typeof gg.filter === 'string';      // ctx.filter is missing in older Safari
+    var small = document.createElement('canvas');
+    function pass(radius, boost, tint, alpha) {
+      gg.globalCompositeOperation = 'source-over';
+      if (canFilter) gg.filter = 'none';
+      gg.fillStyle = '#000';
+      gg.fillRect(0, 0, w, h);
+      if (canFilter) {
+        gg.filter = 'blur(' + (radius * k).toFixed(1) + 'px) brightness(' + boost + ')';
+        gg.drawImage(layers.emissive, 0, 0);
+        gg.filter = 'none';
+      } else {
+        // Fallback blur: shrink the layer, stretch it back, and add it `boost` times.
+        var f = Math.max(1, radius * k / 1.5);
+        small.width = Math.max(1, Math.round(w / f));
+        small.height = Math.max(1, Math.round(h / f));
+        small.getContext('2d').drawImage(layers.emissive, 0, 0, small.width, small.height);
+        gg.globalCompositeOperation = 'lighter';
+        for (var rep = 0; rep < Math.round(boost); rep++) gg.drawImage(small, 0, 0, w, h);
+      }
+      if (tint) {
+        gg.globalCompositeOperation = 'multiply';
+        gg.fillStyle = tint;
+        gg.fillRect(0, 0, w, h);
+      }
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = alpha;
+      g.drawImage(glow, 0, 0);
+    }
+    pass(3, 1.5, null, 0.9);
+    pass(12, 3, null, 0.7);
+    pass(40, 5, '#ff6a3c', 0.8);
+    pass(110, 7, '#ff5a30', 0.55);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    return c;
+  }
+
+  // ---- Layout ----
+  var stage = document.getElementById('stage');
+  var availW = window.innerWidth - 24, availH = window.innerHeight - 114 - 12;
+  var aspect = scene.width / scene.height;
+
+  function panel(title, source, cssW, cssH, parent) {
+    var fig = document.createElement('figure'), cap = document.createElement('figcaption');
+    var c = document.createElement('canvas');
+    // Draw at device resolution of the panel; crop when zoomed.
+    c.width = Math.round(cssW);
+    c.height = Math.round(cssH);
+    c.style.width = Math.round(cssW) + 'px';
+    c.style.height = Math.round(cssH) + 'px';
+    var g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    var sw = source.width / zoom, sh = source.height / zoom;
+    var sx = isNaN(cropX) ? (source.width - sw) / 2 : cropX * source.width - sw / 2;
+    var sy = isNaN(cropY) ? (source.height - sh) / 2 : cropY * source.height - sh / 2;
+    sx = Math.max(0, Math.min(source.width - sw, sx));
+    sy = Math.max(0, Math.min(source.height - sh, sy));
+    g.drawImage(source, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    cap.textContent = title;
+    fig.appendChild(c);
+    fig.appendChild(cap);
+    (parent || stage).appendChild(fig);
+  }
+
+  var preview = (view === 'all' || view === 'preview') ? composite(second) : null;
+  var bigW, bigH, smallW, smallH, side;
+  if (view === 'all') {
+    side = document.createElement('div');
+    side.className = 'side';
+    if (aspect < 1) {              // portrait: preview on the left, layers stacked on the right
+      bigH = availH; bigW = bigH * aspect;
+      smallH = (availH - 12) / 2; smallW = smallH * aspect;
+    } else {                       // landscape: preview on top, layers side by side below
+      stage.className = 'landscape';
+      smallW = Math.min((availW - 12) / 2, 760); smallH = smallW / aspect;
+      bigH = availH - smallH - 12; bigW = bigH * aspect;
+      if (bigW > availW) { bigW = availW; bigH = bigW / aspect; }
+    }
+    panel('preview composite (stand-in glow)', preview, bigW, bigH);
+    stage.appendChild(side);
+    panel('base', second.base, smallW, smallH, side);
+    panel('emissive', second.emissive, smallW, smallH, side);
+  } else {
+    bigH = availH; bigW = bigH * aspect;
+    if (bigW > availW) { bigW = availW; bigH = bigW / aspect; }
+    panel(view + (zoom !== 1 ? ' x' + zoom : ''), view === 'preview' ? preview : second[view] || second.base, bigW, bigH);
+  }
+  done();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>FilmLab engine test</title>
+<link rel="icon" href="data:,"><!-- no favicon request when the page is hosted -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0e0e0e; overflow: hidden; overscroll-behavior: none; }
+  #view { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #report {
+    display: none; position: fixed; left: 8px; top: 8px; max-width: calc(100% - 36px); max-height: calc(100% - 36px);
+    margin: 0; padding: 8px 10px; overflow: auto; white-space: pre; border-radius: 6px;
+    font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #d8e6d8; background: rgba(0, 0, 0, 0.8);
+  }
+  #extra { position: fixed; right: 8px; bottom: 8px; display: flex; gap: 6px; align-items: flex-end; pointer-events: none; }
+  #extra canvas { display: block; border: 1px solid rgba(255, 255, 255, 0.25); }
+  #exported { position: fixed; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; background: #0e0e0e; }
+</style>
+</head>
+<body>
+<!--
+  Test harness of the FilmLab engine. Settings come from location.hash, for example
+
+    engine-test.html#film=neg&exposure=0.5&halation=0.8&zoom=3&cx=0.3&cy=0.7&compare=0
+
+  film      neg | slide | bw (FilmLab.TEST_LOOKS); paper=colour | bwPaper overrides the pairing
+  any key of FilmLab.DEFAULT_PARAMS (exposure, temp, tint, push, print, grade, chroma,
+            grain, grainSize, halation, halationRadius, bloom, vignette); the rest start
+            from the film's defaults
+  zoom, cx, cy, compare      the view and the compare cross-fade
+  strength  0..1, how much of the look the picture carries (engine.setStrength; default 1)
+  scene     a scene from ../js/scenes.js (when that file exists) instead of the test picture
+  pic=backlit  the second test picture: a backlit landscape without an emissive layer
+  pic=dark, pic=checker  the pictures behind two parts of the self-test: the darkest tones
+            as flat patches, and a checkerboard of single pixels (see test-source.js)
+  size      width of the test picture in px (default 1536)
+  expand, undo, gain         override the source's expand, undoContrast and emissiveGain
+  pad, bg   padding in CSS px; background as "r,g,b" in 0..1
+  rt=8      force the 8-bit glow targets (the fallback for GPUs without float targets)
+  mips=render  build the reduced copies of the source by rendering them (the fallback for
+            GPUs whose generateMipmap averages code values instead of light)
+  dpr=1     cap the backing store at that many device pixels per CSS px (default 2)
+  fast=1    draw at pixel ratio 1 while a gesture is under way and at the full ratio again
+            150 ms after it ends (engine.setPixelRatio), the way an interface would
+  export=N  show engine.exportCanvas(N) instead of the live canvas; with async=1 the same
+            through engine.exportAsync, with its progress in the report
+  thumbs=1  thumbnails of the three test looks (one engine.renderThumbs call); thumbs=N
+            their size in px; hist=1 the histogram; info=1 engine.info()
+  selftest=1  compare the GPU with FilmLab.model, try every call of the API and write the
+            verdict into #report: its first line is SELFTEST PASS or SELFTEST FAIL, and
+            SELFTEST RUNNING for the second or so that exportAsync and context loss take
+
+  After a context loss the page reports what engine.onChange said (window.engineEvents).
+
+  Drag to pan, wheel or pinch to zoom, double click to fit, hold "c" to see the original.
+  Drop an image file onto the page to develop a photo of your own (an ordinary photo: no
+  emissive layer, clipped highlights are stretched back out unless #expand=0 says otherwise).
+-->
+<canvas id="view"></canvas>
+<pre id="report"></pre>
+<div id="extra"></div>
+<script src="../js/engine.js"></script>
+<script src="../js/scenes.js"></script><!-- drawn by someone else; may not exist yet -->
+<script src="test-source.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var FilmLab = window.FilmLab;
+  var canvas = document.getElementById('view');
+  var report = document.getElementById('report');
+  var extra = document.getElementById('extra');
+  var engine = null;
+  var sourceKey = '';      // what the current source was built from
+  var current = null;      // the current source
+  var photo = null;        // an image dropped onto the page: replaces the test picture until reload
+  var photoSerial = 0;
+
+  function say(text) {
+    report.style.display = 'block';
+    report.textContent += text + '\n';
+  }
+
+  function readHash() {
+    var out = {};
+    location.hash.replace(/^#/, '').split('&').forEach(function (pair) {
+      if (!pair) return;
+      var i = pair.indexOf('=');
+      out[decodeURIComponent(i < 0 ? pair : pair.slice(0, i))] = i < 0 ? '1' : decodeURIComponent(pair.slice(i + 1));
+    });
+    return out;
+  }
+
+  function number(text, fallback) {
+    var v = parseFloat(text);
+    return isFinite(v) ? v : fallback;
+  }
+
+  function byId(list, id) {
+    for (var i = 0; list && i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+    return null;
+  }
+
+  // ---- sources ---------------------------------------------------------------------------
+
+  // FilmLab.scenes is written by someone else; accept the likely shapes: an array of scenes
+  // with an id, a map from id to scene, or an object with get(id). A scene is either a
+  // source already ({ base, ... }) or has a method that makes one.
+  function findScene(id) {
+    var s = FilmLab.scenes, item = null;
+    if (!s) return null;
+    if (typeof s.get === 'function') item = s.get(id);
+    if (!item && Array.isArray(s)) item = byId(s, id);
+    if (!item && Array.isArray(s.list)) item = byId(s.list, id);
+    if (!item && s[id]) item = s[id];
+    return item;
+  }
+
+  function sceneSource(id, size) {
+    var item = findScene(id);
+    if (!item) return null;
+    if (typeof item === 'function') item = item(size);
+    if (item && item.base) return item;
+    var makers = ['source', 'build', 'render', 'create', 'make', 'paint', 'draw'];
+    for (var i = 0; item && i < makers.length; i++) {
+      if (typeof item[makers[i]] === 'function') {
+        var made = item[makers[i]](size);
+        if (made && made.base) return made;
+      }
+    }
+    return null;
+  }
+
+  function buildSource(s) {
+    var key = [photo ? 'photo ' + photoSerial : '', s.scene || '', s.pic || '', s.size || '', s.expand || '', s.undo || '', s.gain || ''].join('|');
+    if (key === sourceKey && current) return current;
+    var size = number(s.size, 1536), made = null;
+    if (photo) {
+      made = { base: photo };
+    } else if (s.scene) {
+      made = sceneSource(s.scene, size);
+      if (!made) say('Scene "' + s.scene + '" was not found (is ../js/scenes.js there?). Showing the test picture.');
+    }
+    if (!made) made = FilmLab.testSource(size, s.pic);
+    // overrides go into a copy: the source object itself is never changed
+    var src = {};
+    for (var k in made) src[k] = made[k];
+    if (s.expand !== undefined) src.expand = number(s.expand, src.expand);
+    if (s.undo !== undefined) src.undoContrast = number(s.undo, src.undoContrast);
+    if (s.gain !== undefined) src.emissiveGain = number(s.gain, src.emissiveGain);
+    sourceKey = key;
+    current = src;
+    engine.setSource(src);
+    return src;
+  }
+
+  // ---- settings -> engine ----------------------------------------------------------------
+
+  function lookFor(s) {
+    var looks = FilmLab.TEST_LOOKS;
+    var film = byId(looks.films, s.film || 'neg') || looks.films[0];
+    var paper = byId(looks.papers, s.paper) || (film.type === 'bw' ? looks.papers[1] : looks.papers[0]);
+    return { film: film, paper: paper };
+  }
+
+  function paramsFor(s, film) {
+    var p = {}, k;
+    for (k in FilmLab.DEFAULT_PARAMS) p[k] = FilmLab.DEFAULT_PARAMS[k];
+    for (k in film.defaults) if (k in p) p[k] = film.defaults[k];
+    for (k in p) if (s[k] !== undefined) p[k] = number(s[k], p[k]);
+    return p;
+  }
+
+  function apply(s) {
+    buildSource(s);
+    var look = lookFor(s);
+    engine.setLook(look);
+    engine.setParams(paramsFor(s, look.film));
+    engine.setView({ zoom: number(s.zoom, 1), cx: number(s.cx, 0.5), cy: number(s.cy, 0.5) });
+    engine.setCompare(number(s.compare, 0));
+    engine.setStrength(number(s.strength, 1));
+  }
+
+  // ---- extras: thumbnails, histogram, export ---------------------------------------------
+
+  function showExtras(s) {
+    extra.textContent = '';
+    var old = document.getElementById('exported');
+    if (old) old.remove();
+    if (s.thumbs) {
+      var looks = FilmLab.TEST_LOOKS;
+      var size = Math.round(number(s.thumbs, 1) > 1 ? number(s.thumbs, 96) : 96);
+      // one call, one read-back for all of them
+      engine.renderThumbs([{ film: looks.films[0], paper: looks.papers[0] }, { film: looks.films[1] }, { film: looks.films[2], paper: looks.papers[1] }], { size: size }).forEach(function (image) {
+        var c = document.createElement('canvas');
+        c.width = c.height = image.width;
+        c.getContext('2d').putImageData(image, 0, 0);
+        extra.appendChild(c);
+      });
+    }
+    if (s.hist) {
+      var h = engine.readHistogram(), c2 = document.createElement('canvas'), g = c2.getContext('2d'), top = 1, i;
+      c2.width = 256; c2.height = 96;
+      for (i = 0; i < 64; i++) top = Math.max(top, h.r[i], h.g[i], h.b[i], h.l[i]);
+      g.fillStyle = '#111'; g.fillRect(0, 0, 256, 96);
+      g.globalCompositeOperation = 'lighter';
+      [['r', '#b03030'], ['g', '#2f9a3a'], ['b', '#3050c0'], ['l', '#606060']].forEach(function (ch) {
+        g.fillStyle = ch[1];
+        for (i = 0; i < 64; i++) {
+          var bar = Math.round(92 * Math.sqrt(h[ch[0]][i] / top));
+          g.fillRect(i * 4, 96 - bar, 4, bar);
+        }
+      });
+      extra.appendChild(c2);
+    }
+    if (s['export'] && s.async) {
+      var started = performance.now(), steps = 0;
+      engine.exportAsync({
+        maxEdge: number(s['export'], 2048),
+        onProgress: function (done) { steps++; say('export ' + Math.round(100 * done) + ' %'); }
+      }).then(function (canvasOut) {
+        say('exportAsync: ' + canvasOut.width + ' x ' + canvasOut.height + ' in ' + steps + ' tiles, ' + (performance.now() - started).toFixed(0) + ' ms');
+        canvasOut.id = 'exported';
+        document.body.insertBefore(canvasOut, report);       // under the report
+      }, function (err) {
+        say('exportAsync failed: ' + (err && err.name) + ': ' + (err && err.message));
+      });
+    } else if (s['export']) {
+      var out = engine.exportCanvas(number(s['export'], 2048));
+      out.id = 'exported';
+      document.body.appendChild(out);
+    }
+    if (s.info) say(JSON.stringify(engine.info(), null, 1) + '\nview ' + JSON.stringify(engine.getView()) + '\nrect ' + JSON.stringify(engine.imageRect()));
+  }
+
+  // ---- self-test -------------------------------------------------------------------------
+
+  function selftest(finish) {
+    var model = FilmLab.model, looks = FilmLab.TEST_LOOKS, gl = canvas.getContext('webgl2');
+    var failures = [], lines = [];
+    function fail(text) { failures.push(text); }
+    function f1(v) { return (v < 0 ? '' : ' ') + v.toFixed(1); }
+    function triple(a) { return a.map(function (v) { return ('     ' + v.toFixed(1)).slice(-6); }).join(''); }
+
+    // what engine.onChange reports, in order (the page's own listener would write into the report)
+    var kinds = [];
+    engine.onChange = function (kind) { kinds.push(kind); };
+
+    // Animation frames come when the browser likes, and under the virtual time of headless
+    // Chrome hardly ever. So for the length of the test the frames the engine asks for are
+    // collected here and run when the test says so: runFrames() is "the next frame".
+    var pendingFrames = [], frameSerial = 0;
+    var browserFrame = window.requestAnimationFrame, browserCancel = window.cancelAnimationFrame;
+    window.requestAnimationFrame = function (fn) { pendingFrames.push({ id: ++frameSerial, fn: fn }); return frameSerial; };
+    window.cancelAnimationFrame = function (id) { pendingFrames = pendingFrames.filter(function (f) { return f.id !== id; }); };
+    function runFrames() {
+      var due = pendingFrames;
+      pendingFrames = [];
+      due.forEach(function (f) { f.fn(performance.now()); });
+      return due.length;
+    }
+
+    // always the test picture, shown whole
+    var src = FilmLab.testSource(1536);
+    sourceKey = '';
+    current = src;
+    engine.setSource(src);
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    engine.setCompare(0);
+
+    // Grain, halation, bloom and vignette depend on the neighbourhood or on the position:
+    // with them at 0 a flat patch is the same per-pixel maths as FilmLab.model.
+    var flat = { exposure: 0, temp: 0, tint: 0, push: 0, print: 0, grade: 0, chroma: 0, grain: 0, grainSize: 1, halation: 0, halationRadius: 1, bloom: 0, vignette: 0 };
+
+    function patchNamed(name) {
+      for (var i = 0; i < src.patches.length; i++) if (src.patches[i].name === name) return src.patches[i];
+      throw new Error('test picture has no patch "' + name + '"');
+    }
+    var nine = ['step 0', 'step 3', '18% grey', 'step 11', 'step 15', 'red', 'green', 'blue', 'skin 2'].map(patchNamed);
+    // where the highlight expansion of an ordinary photo is at work
+    var lights = ['18% grey', 'step 11', 'step 12', 'step 13', 'step 14', 'step 15', 'skin 1', 'pure yellow', 'pure red'].map(patchNamed);
+    var rampSteps = src.patches.filter(function (p) { return p.group === 'ramp'; });
+    var grey = patchNamed('18% grey');
+
+    // the same picture, taken as an ordinary photo: clipped highlights are stretched back out
+    var photo = {}, key;
+    for (key in src) photo[key] = src[key];
+    photo.expand = 1;
+
+    var negLook = { film: looks.films[0], paper: looks.papers[0] };
+    var cases = [
+      { name: 'neg + colour paper', look: negLook, source: src, patches: nine },
+      { name: 'slide', look: { film: looks.films[1] }, source: src, patches: nine },
+      { name: 'bw + bwPaper', look: { film: looks.films[2], paper: looks.papers[1] }, source: src, patches: nine },
+      { name: 'neg + colour paper, the picture taken as an ordinary photo (expand 1)', look: negLook, source: photo, patches: lights }
+    ];
+
+    // mean display value (0..255) over the middle of a patch, in a 2D context
+    function meanOf(ctx, p, scale) {
+      var w = Math.max(2, Math.floor(p.w * scale / 2)), h = Math.max(2, Math.floor(p.h * scale / 2));
+      var x = Math.round((p.x + p.w / 2) * scale - w / 2), y = Math.round((p.y + p.h / 2) * scale - h / 2);
+      var d = ctx.getImageData(x, y, w, h).data, sum = [0, 0, 0], i;
+      for (i = 0; i < d.length; i += 4) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; }
+      return sum.map(function (v) { return v / (d.length / 4); });
+    }
+
+    // the same patch through the JavaScript model
+    function modelOf(rgb, source, look, p) {
+      var lin = rgb.map(function (v) { return model.srgbToLinear(v / 255); });
+      var E = model.camera(model.sceneLight(lin, source), p);
+      return model.develop(E, look, p).map(function (v) { return 255 * model.linearToSrgb(v); });
+    }
+
+    // mean of an 8 x 8 block of the live canvas around an image point (image px)
+    function canvasAt(ix, iy) {
+      var rect = engine.imageRect(), k = canvas.width / canvas.clientWidth;
+      var x = Math.round((rect.x + rect.width * ix / src.width) * k) - 4;
+      var y = canvas.height - Math.round((rect.y + rect.height * iy / src.height) * k) - 4;
+      var d = new Uint8Array(8 * 8 * 4), sum = [0, 0, 0], i;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(x, y, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      for (i = 0; i < d.length; i += 4) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; }
+      return sum.map(function (v) { return v / 64; });
+    }
+
+    function spread(a) { return Math.max(a[0], a[1], a[2]) - Math.min(a[0], a[1], a[2]); }
+    function maxAbsDiff(a, b) { return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])); }
+    function pad(text, width) { return (text + '                                                                      ').slice(0, width); }
+    function sameBytes(a, b) {
+      if (a.length !== b.length) return false;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+      return true;
+    }
+    function bytesOf(c) { return c.getContext('2d').getImageData(0, 0, c.width, c.height).data; }
+    function copyOf(obj, over) {
+      var out = {}, k;
+      for (k in obj) out[k] = obj[k];
+      for (k in over) out[k] = over[k];
+      return out;
+    }
+
+    // the model from linear light on (for light that did not come from an exact sRGB decode)
+    function modelFromLinear(lin, source, look, p) {
+      var E = model.camera(model.sceneLight(lin, source), p);
+      return model.develop(E, look, p).map(function (v) { return 255 * model.linearToSrgb(v); });
+    }
+
+    /*
+     * What this GPU makes of an sRGB texel: the light it returns for each code value 0..255,
+     * read in a small context of its own. The shader writes light * 32 with 16 bits, which
+     * covers code values up to 48 with a resolution of 0.0000005. Returns null when the
+     * measurement is not possible.
+     */
+    function measureDecode() {
+      try {
+        var c = document.createElement('canvas');
+        c.width = 256;
+        c.height = 1;
+        var g = c.getContext('webgl2', { antialias: false });
+        if (!g) return null;
+        var shader = function (type, text) {
+          var sh = g.createShader(type);
+          g.shaderSource(sh, text);
+          g.compileShader(sh);
+          return sh;
+        };
+        var program = g.createProgram();
+        g.attachShader(program, shader(g.VERTEX_SHADER, '#version 300 es\nlayout(location = 0) in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'));
+        g.attachShader(program, shader(g.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; uniform sampler2D uTex; out vec4 o;\n' +
+          'void main() { float v = texelFetch(uTex, ivec2(gl_FragCoord.xy), 0).r; float x = floor(clamp(v * 32.0, 0.0, 1.0) * 65535.0 + 0.5);\n' +
+          'float hi = floor(x / 256.0); o = vec4(hi / 255.0, (x - hi * 256.0) / 255.0, 0.0, 1.0); }'));
+        g.linkProgram(program);
+        if (!g.getProgramParameter(program, g.LINK_STATUS)) return null;
+        g.useProgram(program);
+        g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
+        g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
+        g.enableVertexAttribArray(0);
+        g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+        var bytes = new Uint8Array(256 * 4), v;
+        for (v = 0; v < 256; v++) { bytes[4 * v] = bytes[4 * v + 1] = bytes[4 * v + 2] = v; bytes[4 * v + 3] = 255; }
+        var target = g.createTexture();
+        g.bindTexture(g.TEXTURE_2D, target);
+        g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 256, 1);
+        g.bindFramebuffer(g.FRAMEBUFFER, g.createFramebuffer());
+        g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, target, 0);
+        g.bindTexture(g.TEXTURE_2D, g.createTexture());
+        g.texImage2D(g.TEXTURE_2D, 0, g.SRGB8_ALPHA8, 256, 1, 0, g.RGBA, g.UNSIGNED_BYTE, bytes);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST);
+        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
+        g.viewport(0, 0, 256, 1);
+        g.drawArrays(g.TRIANGLES, 0, 3);
+        var px = new Uint8Array(256 * 4), light = [];
+        g.readPixels(0, 0, 256, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+        var failed = g.getError() !== g.NO_ERROR || px[3] !== 255;
+        for (v = 0; v < 256; v++) light.push((px[4 * v] * 256 + px[4 * v + 1]) / 65535 / 32);
+        var gone = g.getExtension('WEBGL_lose_context');
+        if (gone) gone.loseContext();          // give the context back at once
+        return failed ? null : light;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    // In words: how exact that decode is for the code values 1 to 48.
+    function describeDecode(light) {
+      var bits, v, worst, n, off = function (code) {
+        var exact = model.srgbToLinear(code / 255), d = 100 * (light[code] / exact - 1);
+        return 'code ' + code + ' reads ' + Math.abs(d).toFixed(1) + ' % ' + (d < 0 ? 'low' : 'high');
+      };
+      for (bits = 8; bits <= 16; bits++) {
+        n = Math.pow(2, bits) - 1;
+        for (worst = 0, v = 0; v <= 48; v++) worst = Math.max(worst, Math.abs(light[v] - Math.round(model.srgbToLinear(v / 255) * n) / n));
+        if (worst < 1e-6) return 'this GPU turns sRGB texels into light rounded to ' + bits + ' bits: ' + off(1) + ', ' + off(2) + ', ' + off(3);
+      }
+      for (worst = 0, v = 1; v <= 48; v++) worst = Math.max(worst, Math.abs(light[v] / model.srgbToLinear(v / 255) - 1));
+      return 'this GPU turns sRGB texels into light to within ' + (100 * worst).toFixed(1) + ' % of the exact value (' + off(1) + ', ' + off(2) + ')';
+    }
+
+    var info = engine.info();
+    lines.push('renderer      ' + info.renderer);
+    lines.push('glow targets  ' + info.glowTargets + ', ' + info.glowSize.join(' x ') + '   backing store ' + info.backingStore.join(' x ') + '   test picture ' + src.width + ' x ' + src.height);
+    lines.push('');
+
+    cases.forEach(function (c) {
+      if (current !== c.source) { current = c.source; engine.setSource(c.source); }
+      engine.setLook(c.look);
+      engine.setParams(flat);
+      var out = engine.exportCanvas(src.width), ctx = out.getContext('2d');
+      var slide = c.look.film.type === 'slide', worst = 0;
+
+      lines.push('== ' + c.name + ' ==');
+      lines.push('patch        source           GPU (export)        FilmLab.model       max |diff|');
+      c.patches.forEach(function (p) {
+        var gpu = meanOf(ctx, p, 1), js = modelOf(p.rgb, c.source, c.look, flat), diff = maxAbsDiff(gpu, js);
+        worst = Math.max(worst, diff);
+        lines.push((p.name + '            ').slice(0, 12) + (' ' + p.rgb.join(',') + '              ').slice(0, 14) + triple(gpu) + '  ' + triple(js) + '   ' + diff.toFixed(2));
+      });
+      if (worst > 2) fail(c.name + ': GPU and model differ by ' + worst.toFixed(2) + '/255');
+
+      // the grey ramp must not go down anywhere
+      var ramp = rampSteps.map(function (p) { return meanOf(ctx, p, 1); }), mono = true, i, ch;
+      for (i = 1; i < ramp.length; i++) for (ch = 0; ch < 3; ch++) if (ramp[i][ch] < ramp[i - 1][ch] - 0.25) mono = false;
+      if (ramp[15][1] - ramp[0][1] < 100) mono = false;
+      lines.push('ramp (green) ' + ramp.map(function (v) { return v[1].toFixed(0); }).join(' ') + (mono ? '   monotonic' : '   NOT MONOTONIC'));
+      if (!mono) fail(c.name + ': the grey ramp is not monotonic');
+
+      // mid grey
+      var g = meanOf(ctx, grey, 1);
+      if (slide) {
+        var linear = model.srgbToLinear(g[1] / 255);
+        lines.push('mid grey     ' + triple(g) + '   display-linear ' + linear.toFixed(4) + ' (wanted 0.15 .. 0.19), cast ' + spread(g).toFixed(2));
+        if (linear < 0.15 || linear > 0.19) fail('slide: mid grey lands at ' + linear.toFixed(3));
+        if (spread(g) > 1) fail('slide: mid grey is not neutral (' + spread(g).toFixed(2) + '/255)');
+      } else {
+        // Negative looks: mid grey prints within 2/255 of sRGB(0.18) and neutral. That is
+        // a statement about film and print light, so it is checked on the neutral paper.
+        var neutral = looks.papers[0], paper = c.look.paper, gn = g;
+        if (paper !== neutral) {
+          engine.setLook({ film: c.look.film, paper: neutral });
+          gn = meanOf(engine.exportCanvas(src.width / 2).getContext('2d'), grey, 0.5);
+          engine.setLook(c.look);
+        }
+        var w18 = 255 * model.linearToSrgb(0.18), want18 = [w18, w18, w18];
+        lines.push('mid grey     ' + triple(gn) + '   wanted ' + triple(want18) + '   off by ' + maxAbsDiff(gn, want18).toFixed(2) + ', cast ' + spread(gn).toFixed(2) +
+          (paper !== neutral ? '   (this film on the neutral test paper)' : ''));
+        if (maxAbsDiff(gn, want18) > 2) fail(c.name + ': mid grey is off by ' + maxAbsDiff(gn, want18).toFixed(2) + '/255');
+        if (spread(gn) > 1) fail(c.name + ': mid grey is not neutral (' + spread(gn).toFixed(2) + '/255)');
+        if (paper !== neutral) {
+          // A toned paper colours the print by design: there mid grey must land on the
+          // paper's own tone at that density (0.7447 / 1.5 of the way from white to the tone).
+          var share = Math.min(1, 0.7447 / 1.5);
+          var want = [0, 1, 2].map(function (k) { return 255 * model.linearToSrgb(0.18 * (1 + (paper.tone[k] - 1) * share) * paper.base[k]); });
+          var off = [g[0] - want[0], g[1] - want[1], g[2] - want[2]];
+          lines.push('  on its own ' + triple(g) + '   wanted ' + triple(want) + '   off by ' + maxAbsDiff(g, want).toFixed(2) + ', away from the paper tone by ' + spread(off).toFixed(2) + '   (' + paper.name + ')');
+          if (maxAbsDiff(g, want) > 2) fail(c.name + ': mid grey is off by ' + maxAbsDiff(g, want).toFixed(2) + '/255');
+          if (spread(off) > 1) fail(c.name + ': mid grey does not carry the paper tone (' + spread(off).toFixed(2) + '/255)');
+        }
+      }
+
+      // the live canvas must show what the export holds
+      engine.render();
+      var live = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2);
+      lines.push('live canvas  ' + triple(live) + '   (mid grey, read from the canvas itself)');
+      if (maxAbsDiff(live, g) > 1) fail(c.name + ': the canvas and the export disagree');
+
+      // a NaN or a broken pass shows up as pure black
+      var all = ctx.getImageData(0, 0, out.width, out.height).data, black = 0;
+      for (i = 0; i < all.length; i += 4) if (all[i] + all[i + 1] + all[i + 2] === 0) black++;
+      lines.push('black pixels ' + black);
+      if (black > 0) fail(c.name + ': ' + black + ' pure black pixels');
+      lines.push('');
+    });
+    // ---- the darkest tones ----
+    // Linear light comes from the GPU's own decode of sRGB texels, which is not equally
+    // exact on every GPU, and the chart holds nothing darker than code 51. So: the darkest
+    // code values as flat patches, at four settings. Each is compared twice. With the model
+    // as it is (an exact decode): what is left over is the price of the GPU's precision, it
+    // grows with exposure and has stated limits. And with the model fed the light this GPU
+    // really returns, measured in a context of its own: that must agree like any other
+    // patch, because what is left then is the engine's own arithmetic.
+    var decoded = measureDecode();
+    var darkSrc = FilmLab.testSource(640, 'dark');
+    var darkPatches = darkSrc.patches.filter(function (p) { return p.group === 'dark'; });
+    var darkSets = [
+      { name: 'exposure 0', over: {}, allowed: 2 },
+      { name: 'exposure +2', over: { exposure: 2 }, allowed: 2 },
+      { name: 'exposure +3', over: { exposure: 3 }, allowed: 4 },
+      { name: 'exposure +3, print +2', over: { exposure: 3, print: 2 }, allowed: 0 }      // reported, not judged
+    ];
+    var darkRows = darkPatches.map(function (p) { return ('    ' + p.rgb[0]).slice(-4) + '  '; });
+    var darkSummary = [], darkNotes = [];
+    current = darkSrc;
+    engine.setSource(darkSrc);
+    engine.setLook(negLook);
+    darkSets.forEach(function (set) {
+      var p = copyOf(flat, set.over);
+      engine.setParams(p);
+      var ctx = engine.exportCanvas(darkSrc.width).getContext('2d'), worst = 0, at = 0, own = 0;
+      darkPatches.forEach(function (patch, i) {
+        var gpu = meanOf(ctx, patch, 1), code = patch.rgb[0];
+        var exact = modelOf(patch.rgb, darkSrc, negLook, p), diff = maxAbsDiff(gpu, exact);
+        if (diff > worst) { worst = diff; at = code; }
+        if (decoded) own = Math.max(own, maxAbsDiff(gpu, modelFromLinear([decoded[code], decoded[code], decoded[code]], darkSrc, negLook, p)));
+        darkRows[i] += ('            ' + (gpu[1] - exact[1]).toFixed(2)).slice(-12) + '  ';
+      });
+      darkSummary.push(pad(set.name, 24) + pad(worst.toFixed(2) + ' (code ' + at + ')', 18) + pad(set.allowed ? 'at most ' + set.allowed : 'reported', 12) +
+        (decoded ? pad(own.toFixed(2), 10) + 'at most 2' : 'not measured'));
+      if (set.allowed && worst > set.allowed) {
+        fail('the darkest tones at ' + set.name + ': GPU and model differ by ' + worst.toFixed(2) + '/255 (allowed ' + set.allowed + ')');
+      } else if (worst > 2) {
+        darkNotes.push('NOTE: at ' + set.name + ' the darkest tones are off by up to ' + worst.toFixed(2) + '/255. ' +
+          (decoded && own <= 2 ? 'That is the precision of this GPU\'s sRGB decode, not the engine\'s arithmetic (last column).' : ''));
+      }
+      if (decoded && own > 2) fail('the darkest tones at ' + set.name + ': GPU and model differ by ' + own.toFixed(2) + '/255 even with this GPU\'s own sRGB decode');
+    });
+    lines.push('== the darkest tones: source codes 0 to 48, neg + colour paper ==');
+    lines.push(decoded ? describeDecode(decoded) : 'what this GPU makes of an sRGB texel could not be measured');
+    lines.push('GPU minus FilmLab.model (exact decode), green, in 1/255:');
+    lines.push('code  ' + darkSets.map(function (set) { return ('              ' + set.name.replace('exposure +3, print +2', '+3, print +2')).slice(-12) + '  '; }).join(''));
+    lines = lines.concat(darkRows);
+    lines.push(pad('', 24) + pad('worst, exact', 18) + pad('allowed', 12) + (decoded ? 'worst and allowed with the model fed this GPU\'s decode' : ''));
+    lines = lines.concat(darkSummary, darkNotes);
+    lines.push('');
+
+    // ---- the reduced copies of the picture (mipmaps) ----
+    // A checkerboard of single black and white pixels, seen at an eighth of its size, must
+    // print like a flat tone with half the light of white. A GPU that averages the stored
+    // code values instead would hand over 21 % of the light: a stop and more too dark, and
+    // the same would happen to every small lamp in the glow.
+    var chk = FilmLab.testSource(512, 'checker');
+    current = chk;
+    engine.setSource(chk);
+    engine.setParams(flat);
+    var chkOut = engine.exportCanvas(chk.width / 8), chkData = bytesOf(chkOut), chkMean = [0, 0, 0], ci;
+    for (ci = 0; ci < chkData.length; ci += 4) { chkMean[0] += chkData[ci]; chkMean[1] += chkData[ci + 1]; chkMean[2] += chkData[ci + 2]; }
+    chkMean = chkMean.map(function (v) { return v / (chkData.length / 4); });
+    var chkWant = modelFromLinear([0.5, 0.5, 0.5], chk, negLook, flat);
+    var codeAverage = model.srgbToLinear(127.5 / 255);
+    var chkWrong = modelFromLinear([codeAverage, codeAverage, codeAverage], chk, negLook, flat);
+    lines.push('== the reduced copies of the picture (mipmaps) ==');
+    lines.push('made by     ' + (info.mipmaps === 'rendered' ? 'the engine, level by level (generateMipmap is not trusted on this GPU, or #mips=render)' : 'generateMipmap (the engine checked at start-up that this GPU averages light, not code values)'));
+    lines.push('checkerboard of single pixels at 1/8 size   GPU ' + triple(chkMean) + '   model for half the light ' + triple(chkWant) + '   diff ' + maxAbsDiff(chkMean, chkWant).toFixed(2) +
+      '   (averaged as code values: ' + triple(chkWrong) + ')');
+    if (maxAbsDiff(chkMean, chkWant) > 2) fail('mipmaps: a checkerboard at 1/8 size is off by ' + maxAbsDiff(chkMean, chkWant).toFixed(2) + '/255: the reduced copies of the picture do not hold the average light');
+    lines.push('');
+
+    current = src;
+    engine.setSource(src);
+
+    // ---- the API contract, briefly ----
+    var api = [];
+    function check(name, ok) { api.push((ok ? 'ok    ' : 'FAIL  ') + name); if (!ok) fail('API: ' + name); }
+    engine.setLook(negLook);
+    engine.setParams(FilmLab.DEFAULT_PARAMS);
+    engine.render();
+    var before = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2), paramsBefore = JSON.stringify(engine.getParams());
+    var thumb = engine.renderThumb({ film: looks.films[1], size: 64 });
+    var tv = 0, ti;
+    for (ti = 0; ti < thumb.data.length; ti += 4) tv = Math.max(tv, thumb.data[ti]);
+    check('renderThumb returns 64 x 64 ImageData with a picture in it', thumb instanceof ImageData && thumb.width === 64 && thumb.height === 64 && tv > 60);
+    engine.render();
+    check('renderThumb leaves look, parameters and canvas alone', JSON.stringify(engine.getParams()) === paramsBefore && maxAbsDiff(before, canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2)) < 0.01);
+    var hist = engine.readHistogram(), hs = { l: 0, r: 0, g: 0, b: 0 };
+    ['l', 'r', 'g', 'b'].forEach(function (k) { for (var j = 0; j < 64; j++) hs[k] += hist[k][j]; });
+    check('readHistogram: four Uint32Array(64) with equal totals', hist.l instanceof Uint32Array && hist.l.length === 64 && hs.l > 1000 && hs.l === hs.r && hs.r === hs.g && hs.g === hs.b);
+    var small = engine.exportCanvas(300);
+    check('exportCanvas(300) is 300 px on the long edge', small.width === 300 && small.height === 200);
+    var css = { w: canvas.clientWidth, h: canvas.clientHeight }, r1 = engine.imageRect();
+    check('zoom 1 fits the image inside the canvas', r1.x >= -0.51 && r1.y >= -0.51 && r1.x + r1.width <= css.w + 0.51 && r1.y + r1.height <= css.h + 0.51 &&
+      (Math.abs(r1.width - css.w) < 1.01 || Math.abs(r1.height - css.h) < 1.01));
+    engine.setView({ zoom: 4, cx: 0, cy: 0 });
+    var v = engine.getView(), r4 = engine.imageRect();
+    check('setView clamps: the image cannot leave the canvas', v.zoom === 4 && v.cx > 0 && v.cy > 0 && r4.x <= 0.51 && r4.y <= 0.51 && r4.x + r4.width >= css.w - 0.51 && r4.y + r4.height >= css.h - 0.51);
+    engine.setView({ zoom: 0.2, cx: 0.5, cy: 0.5 });
+    check('zoom never goes below 1', engine.getView().zoom === 1);
+    check('isLost() is false', engine.isLost() === false);
+    lines.push('== API ==');
+    lines = lines.concat(api);
+    lines.push('');
+
+    // ---- the additions: strength, thumbnails in one call, pixel ratio, hasSource ----
+    var more = [];
+    function also(name, ok) { more.push((ok ? 'ok    ' : 'FAIL  ') + name); if (!ok) fail('API: ' + name); }
+    function patchesOf(ctx, scale) { return nine.map(function (p) { return meanOf(ctx, p, scale); }); }
+    function patchesOnCanvas() {
+      engine.render();
+      return nine.map(function (p) { return canvasAt(p.x + p.w / 2, p.y + p.h / 2); });
+    }
+    function mixOf(original, developed, share) { return original.map(function (o, k) { return o + (developed[k] - o) * share; }); }
+    // how far two histograms are apart, as a share of the pixels
+    function histDistance(a, b) {
+      var d = 0, n = 0, j;
+      for (j = 0; j < 64; j++) { d += Math.abs(a.l[j] - b.l[j]); n += a.l[j]; }
+      return n ? d / (2 * n) : 1;
+    }
+
+    // Strength: the canvas, the exported file and the definition must agree.
+    engine.setLook(negLook);
+    engine.setParams(flat);
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    engine.setCompare(0);
+    also('getStrength() is 1 to begin with', engine.getStrength() === 1);
+    var full = patchesOf(engine.exportCanvas(src.width / 2).getContext('2d'), 0.5);
+    var worstShown = 0, worstMixed = 0, strengthsKept = true;
+    [0, 0.25, 0.5, 1].forEach(function (st) {
+      engine.setStrength(st);
+      if (engine.getStrength() !== st) strengthsKept = false;
+      var exported = patchesOf(engine.exportCanvas(src.width / 2).getContext('2d'), 0.5), shown = patchesOnCanvas();
+      nine.forEach(function (p, i) {
+        worstShown = Math.max(worstShown, maxAbsDiff(shown[i], exported[i]));
+        worstMixed = Math.max(worstMixed, maxAbsDiff(exported[i], mixOf(p.rgb, full[i], st)));
+      });
+    });
+    also('setStrength 0, 0.25, 0.5, 1: the canvas shows what the export holds (worst ' + worstShown.toFixed(2) + '/255, allowed 1)', strengthsKept && worstShown <= 1);
+    also('  and the export is mix(original, developed, strength) (worst ' + worstMixed.toFixed(2) + '/255, allowed 1)', worstMixed <= 1);
+    engine.setStrength(0.5);
+    engine.setCompare(0.5);
+    var faded = patchesOnCanvas(), worstFaded = 0;
+    nine.forEach(function (p, i) { worstFaded = Math.max(worstFaded, maxAbsDiff(faded[i], mixOf(p.rgb, full[i], 0.25))); });
+    also('strength 0.5 with compare 0.5 shows a quarter of the look on the canvas (worst ' + worstFaded.toFixed(2) + '/255, allowed 1)', worstFaded <= 1);
+    var exportPlain, exportCompared, histPlain, histCompared, thumbPlain, thumbTouched;
+    engine.setCompare(0);
+    exportPlain = bytesOf(engine.exportCanvas(400));
+    histPlain = engine.readHistogram();
+    engine.setCompare(1);
+    exportCompared = bytesOf(engine.exportCanvas(400));
+    histCompared = engine.readHistogram();
+    thumbTouched = engine.renderThumb({ film: looks.films[0], paper: looks.papers[0], size: 96 });
+    var original = patchesOnCanvas(), worstOriginal = 0;
+    nine.forEach(function (p, i) { worstOriginal = Math.max(worstOriginal, maxAbsDiff(original[i], p.rgb)); });
+    also('compare 1 shows the untouched original on the canvas (worst ' + worstOriginal.toFixed(2) + '/255)', worstOriginal <= 1);
+    also('exportCanvas and readHistogram ignore compare', sameBytes(exportPlain, exportCompared) && histDistance(histPlain, histCompared) === 0);
+    engine.setCompare(0);
+    engine.setStrength(1);
+    thumbPlain = engine.renderThumb({ film: looks.films[0], paper: looks.papers[0], size: 96 });
+    also('thumbnails ignore strength and compare', sameBytes(thumbPlain.data, thumbTouched.data));
+    var histFull = engine.readHistogram(), histNone, histNoneSlide;
+    engine.setStrength(0);
+    histNone = engine.readHistogram();
+    engine.setLook({ film: looks.films[1] });
+    histNoneSlide = engine.readHistogram();
+    engine.setLook(negLook);
+    also('readHistogram follows strength: 0 and 1 differ, and at 0 the film does not matter',
+      histDistance(histFull, histNone) > 0.02 && histDistance(histNone, histNoneSlide) < 0.002);
+    engine.setStrength(7);
+    var topStrength = engine.getStrength();
+    engine.setStrength(-3);
+    var lowStrength = engine.getStrength();
+    engine.setStrength(0.4);
+    engine.setStrength('half');
+    engine.setStrength(NaN);
+    also('setStrength clamps to 0 .. 1 and ignores what is not a number', topStrength === 1 && lowStrength === 0 && engine.getStrength() === 0.4);
+    engine.setStrength(1);
+
+    // Thumbnails in one call: the same pictures as one by one, with one read-back.
+    var thumbItems = [
+      { film: looks.films[0], paper: looks.papers[0] },
+      { film: looks.films[1] },
+      { film: looks.films[2], paper: looks.papers[1] },
+      { film: looks.films[0], paper: looks.papers[0], params: { halation: 1, bloom: 1, halationRadius: 2 } },
+      { film: looks.films[0], paper: looks.papers[0], params: { vignette: 0.8, exposure: 1 } },
+      { film: looks.films[1], params: { halation: 0, bloom: 0, push: 1 } },
+      { film: looks.films[2], paper: looks.papers[1], params: { grade: 1, halationRadius: 0.5 } }
+    ];
+    var reads = 0, plainRead = gl.readPixels;
+    function countReads(fn) {
+      reads = 0;
+      gl.readPixels = function () { reads++; return plainRead.apply(gl, arguments); };
+      try { return fn(); } finally { delete gl.readPixels; }
+    }
+    // how many of the thumbnails made together differ from the same thumbnail made alone
+    function thumbsThatDiffer(list, size) {
+      var together = engine.renderThumbs(list, { size: size }), bad = 0;
+      if (!Array.isArray(together) || together.length !== list.length) return list.length;
+      list.forEach(function (item, i) {
+        var alone = engine.renderThumb({ film: item.film, paper: item.paper, params: item.params, size: size });
+        if (!(together[i] instanceof ImageData) || together[i].width !== size || together[i].height !== size || !sameBytes(together[i].data, alone.data)) bad++;
+      });
+      return bad;
+    }
+    engine.setParams(paramsFor({}, negLook.film));       // the canvas has a glow of its own
+    engine.render();
+    var shownBefore = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2), settingsBefore = JSON.stringify(engine.getParams());
+    var sheet = countReads(function () { return engine.renderThumbs(thumbItems, { size: 96 }); }), readsTogether = reads;
+    countReads(function () { thumbItems.forEach(function (item) { engine.renderThumb({ film: item.film, paper: item.paper, params: item.params }); }); });
+    var readsAlone = reads;
+    also('renderThumbs: ' + thumbItems.length + ' thumbnails with ' + readsTogether + ' read-back (one by one: ' + readsAlone + ')',
+      sheet.length === thumbItems.length && readsTogether === 1 && readsAlone === thumbItems.length);
+    also('  the thumbnails are pictures and differ from each other', sheet[0].data[1] + sheet[0].data[5] > 0 && !sameBytes(sheet[0].data, sheet[1].data) && !sameBytes(sheet[0].data, sheet[3].data));
+    var differ96 = thumbsThatDiffer(thumbItems, 96), differ65 = thumbsThatDiffer(thumbItems, 65);
+    also('  each equals renderThumb for the same item, byte for byte: 96 px (' + differ96 + ' differ), 65 px (' + differ65 + ' differ)', differ96 === 0 && differ65 === 0);
+    var eleven = thumbItems.concat(thumbItems.slice(0, 4));
+    countReads(function () { return engine.renderThumbs(eleven, { size: 301 }); });
+    var differ301 = thumbsThatDiffer(eleven, 301);
+    also('  11 thumbnails of 301 px need a sheet larger than the scratch target (1208 x 906 px): ' + reads + ' read-back, ' + differ301 + ' differ', reads === 1 && differ301 === 0);
+    // beyond 2048 px along an edge the list is split: five thumbnails of 700 px make two sheets
+    var five = thumbItems.slice(0, 5), big = countReads(function () { return engine.renderThumbs(five, { size: 700 }); }), readsBig = reads;
+    var bigAlone = [0, 4].map(function (i) { return engine.renderThumb({ film: five[i].film, paper: five[i].paper, params: five[i].params, size: 700 }); });
+    also('  5 thumbnails of 700 px are more than one sheet of 2048 px holds: ' + readsBig + ' read-backs, the first and the last equal renderThumb',
+      big.length === 5 && readsBig === 2 && sameBytes(big[0].data, bigAlone[0].data) && sameBytes(big[4].data, bigAlone[1].data));
+    engine.render();
+    also('  renderThumbs leaves parameters and canvas alone; an empty list gives an empty list',
+      JSON.stringify(engine.getParams()) === settingsBefore && maxAbsDiff(shownBefore, canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2)) < 0.01 && engine.renderThumbs([]).length === 0);
+    // The canvas and the thumbnails keep their glow apart: a thumbnail takes halation, bloom
+    // and vignette from its film (and its own params), whatever the canvas is showing.
+    engine.setParams({ halation: 1, bloom: 1, halationRadius: 2, vignette: 0.8 });
+    engine.render();
+    var sheetAgain = engine.renderThumbs(thumbItems, { size: 96 }), moved = 0;
+    sheetAgain.forEach(function (image, i) { if (!sameBytes(image.data, sheet[i].data)) moved++; });
+    engine.setParams({ exposure: 1 });
+    var sheetBrighter = engine.renderThumbs(thumbItems, { size: 96 });
+    also('  thumbnails do not follow the canvas in halation, bloom and vignette (' + moved + ' of ' + sheet.length + ' changed), but do in exposure',
+      moved === 0 && !sameBytes(sheetBrighter[0].data, sheet[0].data));
+
+    // Pixel ratio: fewer pixels, the same view, the same picture.
+    engine.setParams(flat);
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    engine.render();
+    var greyAtFull = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2);
+    engine.setView({ zoom: 3, cx: 0.3, cy: 0.4 });
+    var infoFull = engine.info(), viewFull = engine.getView(), rectFull = engine.imageRect();
+    engine.setPixelRatio(0.5);
+    var infoHalf = engine.info(), viewHalf = engine.getView(), rectHalf = engine.imageRect();
+    function sameView(a, b) { return a.zoom === b.zoom && a.cx === b.cx && a.cy === b.cy && a.maxZoom === b.maxZoom; }
+    also('setPixelRatio(0.5): info() reports 0.5 and a backing store of ' + infoHalf.backingStore.join(' x ') + ' (was ' + infoFull.backingStore.join(' x ') + ' at ' + infoFull.pixelRatio + ')',
+      infoHalf.pixelRatio === 0.5 && infoHalf.pixelRatioCap === 0.5 &&
+      infoHalf.backingStore[0] === Math.round(canvas.clientWidth * 0.5) && infoHalf.backingStore[1] === Math.round(canvas.clientHeight * 0.5) &&
+      canvas.width === infoHalf.backingStore[0] && canvas.height === infoHalf.backingStore[1]);
+    also('  the view is kept: zoom, centre and zoom limit unchanged, the image rectangle within 2 CSS px',
+      sameView(viewFull, viewHalf) && Math.abs(rectHalf.x - rectFull.x) <= 2 && Math.abs(rectHalf.y - rectFull.y) <= 2 &&
+      Math.abs(rectHalf.width - rectFull.width) < 0.01 && Math.abs(rectHalf.height - rectFull.height) < 0.01);
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    engine.render();
+    var greyAtHalf = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2);
+    also('  the picture is the same: mid grey ' + triple(greyAtHalf) + ' against ' + triple(greyAtFull), maxAbsDiff(greyAtHalf, greyAtFull) <= 1);
+    engine.setView({ zoom: 3, cx: 0.3, cy: 0.4 });
+    engine.setPixelRatio(9);
+    var capHigh = engine.info().pixelRatioCap, ratioHigh = engine.info().pixelRatio;
+    engine.setPixelRatio(0.1);
+    var capLow = engine.info().pixelRatioCap;
+    engine.setPixelRatio('2');
+    engine.setPixelRatio(NaN);
+    also('setPixelRatio clamps to 0.5 .. 2, never exceeds the screen (' + Math.min(window.devicePixelRatio || 1, 2) + ' here) and ignores what is not a number',
+      capHigh === 2 && ratioHigh === Math.min(window.devicePixelRatio || 1, 2) && capLow === 0.5 && engine.info().pixelRatioCap === 0.5);
+    engine.setPixelRatio(infoFull.pixelRatioCap);
+    var infoBack = engine.info();
+    also('  back at ' + infoBack.pixelRatio + ': backing store ' + infoBack.backingStore.join(' x ') + ', the view still the same',
+      infoBack.backingStore[0] === infoFull.backingStore[0] && infoBack.backingStore[1] === infoFull.backingStore[1] && sameView(viewFull, engine.getView()));
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+
+    // hasSource, on an engine of its own (it is used again further down, for a picture that gets lost)
+    var canvas2 = document.createElement('canvas'), engine2 = null, gl2 = null, kinds2 = [];
+    canvas2.width = 320;
+    canvas2.height = 240;
+    function centreOf2() {
+      var px = new Uint8Array(4);
+      engine2.render();
+      gl2.bindFramebuffer(gl2.FRAMEBUFFER, null);
+      gl2.readPixels(160, 120, 1, 1, gl2.RGBA, gl2.UNSIGNED_BYTE, px);
+      return [px[0], px[1], px[2]];
+    }
+    // A copy of the chart that can be released, as an app does to save memory: an ImageBitmap
+    // that is closed, or (where there is no OffscreenCanvas) a canvas that is emptied.
+    function releasable(from) {
+      var made = { expand: 0, undoContrast: 1.25 }, bitmap = null, copy;
+      if (typeof OffscreenCanvas === 'function') {
+        try {
+          var off = new OffscreenCanvas(from.width, from.height);
+          off.getContext('2d').drawImage(from.base, 0, 0);
+          bitmap = off.transferToImageBitmap();
+        } catch (err) {
+          bitmap = null;
+        }
+      }
+      if (bitmap) {
+        made.base = bitmap;
+        return { source: made, what: 'an ImageBitmap, closed after setSource', release: function () { bitmap.close(); } };
+      }
+      copy = document.createElement('canvas');
+      copy.width = from.width;
+      copy.height = from.height;
+      copy.getContext('2d').drawImage(from.base, 0, 0);
+      made.base = copy;
+      return { source: made, what: 'a canvas, set to 0 x 0 after setSource', release: function () { copy.width = copy.height = 0; } };
+    }
+    var spare = releasable(src);
+    try {
+      engine2 = FilmLab.createEngine(canvas2, {});
+      gl2 = canvas2.getContext('webgl2');
+      engine2.onChange = function (kind) { kinds2.push(kind); };
+      var fresh = engine2.hasSource(), empty = centreOf2();
+      also('hasSource() is false on a new engine, which draws its background (' + empty.join(',') + ')', fresh === false && maxAbsDiff(empty, [14, 14, 14]) === 0);
+      // an upload that fails must leave nothing behind: neither a source nor a texture
+      var refused = '', made = 0, freed = 0, plainMake = gl2.createTexture, plainFree = gl2.deleteTexture;
+      gl2.createTexture = function () { made++; return plainMake.call(gl2); };
+      gl2.deleteTexture = function (t) { if (t) freed++; return plainFree.call(gl2, t); };
+      try { engine2.setSource({ base: { width: 8, height: 8 } }); } catch (err) { refused = String(err && err.message); } finally { delete gl2.createTexture; delete gl2.deleteTexture; }
+      also('setSource with something that is not a picture throws a readable error and leaves no source', /could not be uploaded/.test(refused) && engine2.hasSource() === false);
+      also('  and no texture: ' + made + ' made for the attempt, ' + freed + ' deleted again', made > 0 && freed === made);
+      engine2.setSource(spare.source);
+      engine2.setLook(negLook);
+      engine2.setParams(flat);
+      also('hasSource() is true after setSource, and the picture is drawn', engine2.hasSource() === true && maxAbsDiff(centreOf2(), [14, 14, 14]) > 20);
+    } catch (err) {
+      engine2 = null;
+      also('a second engine can be created (' + (err && err.message) + ')', false);
+    }
+    // a call that is refused before anything is uploaded leaves the picture that was there
+    var refusedEarly = '';
+    try { engine.setSource({}); } catch (err) { refusedEarly = String(err && err.message); }
+    also('setSource without a base throws a readable error and keeps the picture that was there', /source\.base is missing/.test(refusedEarly) && engine.hasSource() === true);
+    lines.push('== API additions ==');
+    lines = lines.concat(more);
+    lines.push('');
+
+    // ---- frame time ----
+    function timed(name, zoom, moving) {
+      engine.setLook(negLook);
+      engine.setParams(FilmLab.DEFAULT_PARAMS);
+      engine.setView({ zoom: zoom, cx: 0.5, cy: 0.5 });
+      var px = new Uint8Array(4), i, t0;
+      for (i = 0; i < 5; i++) engine.render();                      // warm up
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      t0 = performance.now();
+      for (i = 0; i < 60; i++) {
+        if (moving) engine.setParams({ exposure: 0.002 * (i % 2) });   // a camera change rebuilds the glow pyramid
+        engine.render();
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);      // wait for the GPU, as a frame would
+      }
+      var ms = (performance.now() - t0) / 60;
+      lines.push((name + '                                              ').slice(0, 58) + ms.toFixed(2) + ' ms');
+      return ms;
+    }
+    lines.push('== frame time, average of 60 renders, backing store ' + canvas.width + ' x ' + canvas.height + ' ==');
+    var times = [
+      timed('zoom 1, glow reused (print, grade, grain ... sliders)', 1, false),
+      timed('zoom 1, exposure moving (glow pyramid rebuilt)', 1, true),
+      timed('zoom 3, image fills the canvas, glow reused', 3, false),
+      timed('zoom 3, exposure moving (glow pyramid rebuilt)', 3, true)
+    ];
+    // Speed depends on the machine, so it is reported, not judged: the verdict above is about
+    // correctness. The budget is 8 ms on a laptop GPU with a 1200 x 900 backing store.
+    lines.push(Math.max.apply(null, times) > 8 ? 'NOTE: slower than the 8 ms budget on this machine' : 'inside the 8 ms budget');
+    lines.push('');
+    engine.setParams({ exposure: 0 });
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    engine.render();
+
+    // ---- the calls that read pixels back: each one makes the page wait for the GPU ----
+    function cost(name, runs, fn) {
+      var t0 = performance.now(), i;
+      for (i = 0; i < runs; i++) fn();
+      lines.push(pad(name, 58) + ((performance.now() - t0) / runs).toFixed(2) + ' ms');
+    }
+    var twelve = [];
+    for (ti = 0; ti < 12; ti++) twelve.push(thumbItems[ti % 3]);
+    lines.push('== read-backs, test picture ' + src.width + ' x ' + src.height + ' (reported, not judged) ==');
+    engine.renderThumbs(twelve);                                    // warm up
+    cost('12 thumbnails of 96 px, renderThumb one by one', 5, function () { twelve.forEach(function (item) { engine.renderThumb(item); }); });
+    cost('12 thumbnails of 96 px, one renderThumbs call', 5, function () { engine.renderThumbs(twelve); });
+    cost('readHistogram', 10, function () { engine.readHistogram(); });
+    cost('exportCanvas, full size (' + Math.ceil(src.width / 1024) * Math.ceil(src.height / 1024) + ' tiles)', 3, function () { engine.exportCanvas(); });
+    lines.push('');
+
+    // ---- the asynchronous part: exportAsync, context loss and restore ----
+    // The report is written twice. First for everything above, at once: whoever reads
+    // the page too early (a plain --dump-dom reads it as soon as it has loaded) finds
+    // what has been checked so far and the word RUNNING. PASS is only said when the
+    // parts below are through as well.
+    var finished = false;
+    function verdict(pending) {
+      if (finished) return;
+      report.textContent = '';
+      if (failures.length) say('SELFTEST FAIL: ' + failures.join('; '));
+      else say(pending ? 'SELFTEST RUNNING: no failure so far; exportAsync and context loss are still being tested' : 'SELFTEST PASS');
+      say('');
+      say(lines.join('\n'));
+      if (pending) { say(pending); return; }
+      finished = true;
+      clearTimeout(watchdog);
+      // hand the animation frames back to the browser; what was asked for meanwhile is drawn now
+      runFrames();
+      window.requestAnimationFrame = browserFrame;
+      window.cancelAnimationFrame = browserCancel;
+      engine.render = plainRender;
+      engine.requestRender();
+      if (finish) finish();
+    }
+    // A step that never comes back must end the test with a fail, not leave it running
+    // for ever. Slow is not stuck: the ten seconds start again with every step taken.
+    var watchdog = 0, stepsTaken = 0;
+    function alive() {
+      stepsTaken++;
+      clearTimeout(watchdog);
+      if (finished) return;
+      watchdog = setTimeout(function () {
+        if (finished) return;
+        fail('the asynchronous part of the self-test stopped: nothing happened for 10 seconds after its step ' + stepsTaken);
+        lines = lines.concat(later);
+        verdict();
+      }, 10000);
+    }
+    // runs a step of the test; an error in it ends the test with a fail, not with silence
+    function guard(fn) {
+      return function () {
+        alive();
+        try {
+          return fn.apply(null, arguments);
+        } catch (err) {
+          fail('the self-test itself failed: ' + (err && err.message || err));
+          lines.push('ERROR ' + (err && err.stack || err));
+          verdict();
+        }
+      };
+    }
+    // After an export the engine must have asked for one frame, and that frame must show
+    // the picture as it was before: returns whether that is so.
+    function drawsAgain(framesBefore, wanted) {
+      var asked = pendingFrames.length;
+      runFrames();
+      return asked === 1 && frames === framesBefore + 1 && maxAbsDiff(frameGrey, wanted) < 0.01;
+    }
+
+    // Every frame the engine draws from here on is counted, and its mid grey is read while
+    // the canvas still holds it (in the same task: the canvas keeps no copy).
+    var frames = 0, frameGrey = [0, 0, 0], plainRender = engine.render;
+    engine.render = function () {
+      plainRender.call(engine);
+      frames++;
+      if (!engine.isLost() && engine.hasSource()) frameGrey = canvasAt(grey.x + grey.w / 2, grey.y + grey.h / 2);
+    };
+
+    var lose = gl.getExtension('WEBGL_lose_context');
+    var later = [];
+    function then(name, ok) { later.push((ok ? 'ok    ' : 'FAIL  ') + name); if (!ok) fail(name); }
+    var wholeLook = paramsFor({}, negLook.film);           // grain, halation and bloom as the film has them
+    var big = null, greyShown = [0, 0, 0];
+
+    // 1. exportAsync gives the picture exportCanvas gives, reports its progress and lets the page breathe
+    function exportTheSame() {
+      big = FilmLab.testSource(2400);                      // 2400 x 1600: six tiles
+      current = big;
+      sourceKey = '';
+      engine.setSource(big);
+      engine.setLook(negLook);
+      engine.setParams(wholeLook);
+      engine.setStrength(0.7);
+      engine.setCompare(0);
+      engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+      // The zoom limit: eight pixels of the backing store, as it is at the screen's own ratio
+      // (the whole pixels it really has), for one pixel of the picture, whatever the cap is.
+      // With this picture the limit lies above its floor of 8x on a screen of a ratio below 2,
+      // so the count itself is tested there; at ratio 2 and above only that the cap leaves it alone.
+      var capNow = engine.info().pixelRatioCap;
+      engine.setPixelRatio(2);
+      var storePerCss = engine.info().backingStore[0] / canvas.clientWidth;
+      var storePerPixel = engine.imageRect().width / big.width * storePerCss, limitFull = engine.getView().maxZoom;
+      engine.setPixelRatio(0.5);
+      var limitLow = engine.getView().maxZoom;
+      engine.setPixelRatio(capNow);
+      then('the zoom limit is ' + limitFull.toFixed(3) + ': ' + (limitFull * storePerPixel).toFixed(3) + ' pixels of the full backing store (' + storePerCss.toFixed(4) +
+        ' for a CSS px) for one pixel of the picture, and the same at pixel ratio 0.5',
+        Math.abs(limitFull / Math.max(8, 8 / storePerPixel) - 1) < 1e-9 && limitLow === limitFull && engine.getView().maxZoom === limitFull);
+      runFrames();                                         // whatever was asked for earlier
+      engine.render();
+      greyShown = frameGrey;
+      var wanted = engine.exportCanvas(2400), wantedBytes = bytesOf(wanted);
+      var turns = 0, counting = true, progress = [], turnsAt = [], framesBefore = frames;
+      (function turn() { if (counting) { turns++; setTimeout(turn, 0); } })();
+      var job = engine.exportAsync({
+        maxEdge: 2400,
+        onProgress: function (done) {
+          progress.push(done);
+          turnsAt.push(turns);
+          if (progress.length === 1) {
+            // the export must keep the settings it started with
+            engine.setLook({ film: looks.films[1] });
+            engine.setParams({ exposure: 1.5, print: -1 });
+            engine.setStrength(0.2);
+          }
+        }
+      });
+      then('exportAsync returns a promise and nothing is rendered before the call returns', !!job && typeof job.then === 'function' && progress.length === 0);
+      job.then(guard(function (out) {
+        counting = false;
+        engine.setLook(negLook);
+        engine.setParams(wholeLook);
+        engine.setStrength(0.7);
+        var steady = progress.length === 6, breathed = progress.length > 0, i;
+        for (i = 0; i < progress.length; i++) {
+          if (Math.abs(progress[i] - (i + 1) / 6) > 1e-9) steady = false;
+          if (i > 0 && turnsAt[i] <= turnsAt[i - 1]) breathed = false;
+        }
+        then('exportAsync 2400 x 1600: onProgress after each of 6 tiles (' + progress.map(function (v) { return v.toFixed(2); }).join(' ') + ')', steady);
+        then('  the page gets a turn between the tiles (its own timer ran ' + turnsAt.join(', ') + ' times by then)', breathed);
+        then('  the result is the canvas exportCanvas(2400) gives, byte for byte, though look, parameters and strength were changed on the way',
+          out instanceof HTMLCanvasElement && out.width === wanted.width && out.height === wanted.height && sameBytes(bytesOf(out), wantedBytes));
+        var drawn = drawsAgain(framesBefore, greyShown);
+        then('  afterwards the engine asks for one frame, which shows the picture: mid grey ' + triple(frameGrey) + ' against ' + triple(greyShown) + ' before', drawn);
+        exportAborted();
+      }), guard(function (err) {
+        counting = false;
+        then('exportAsync resolves (' + (err && err.message) + ')', false);
+        exportAborted();
+      }));
+    }
+
+    // 2. abort
+    function exportAborted() {
+      var stop = new AbortController(), seen = 0, framesBefore = frames;
+      engine.exportAsync({ maxEdge: 2400, signal: stop.signal, onProgress: function () { seen++; if (seen === 2) stop.abort(); } }).then(guard(function () {
+        then('exportAsync rejects when its signal aborts', false);
+        contextGoes();
+      }), guard(function (err) {
+        then('exportAsync, signal aborted after 2 tiles: rejects with a DOMException named AbortError (' + (err && err.name) + '), no third tile',
+          err instanceof DOMException && err.name === 'AbortError' && seen === 2);
+        var stopped = new AbortController(), seenAfter = 0;
+        stopped.abort();
+        engine.exportAsync({ maxEdge: 600, signal: stopped.signal, onProgress: function () { seenAfter++; } }).then(guard(function () {
+          then('exportAsync rejects when its signal has aborted already', false);
+          contextGoes();
+        }), guard(function (err2) {
+          then('  a signal that has aborted already: AbortError, nothing rendered', !!err2 && err2.name === 'AbortError' && seenAfter === 0);
+          var drawn = drawsAgain(framesBefore, greyShown);
+          then('  afterwards the engine asks for one frame, which shows the picture: mid grey ' + triple(frameGrey), drawn);
+          contextGoes();
+        }));
+      }));
+    }
+
+    // 3. the context goes: in the middle of an asynchronous export on the main engine, and
+    //    in the middle of exportCanvas on the second engine, whose picture is then released
+    var asyncError = null, syncError = null, tilesBeforeLoss = 0, greyBefore = [0, 0, 0];
+    var lose2 = null;      // asked for before the loss: a lost context hands out no extensions
+    function contextGoes() {
+      lines.push('== exportAsync ==');
+      lines = lines.concat(later);
+      lines.push('');
+      later = [];
+      if (!lose) {
+        lines.push('== context loss ==');
+        lines.push('WEBGL_lose_context is not available here: not tested');
+        if (engine2) engine2.dispose();
+        verdict();
+        return;
+      }
+      kinds.length = 0;
+      kinds2.length = 0;
+      runFrames();
+      engine.render();
+      greyBefore = frameGrey;
+      engine.exportAsync({ maxEdge: 2400, onProgress: function () { tilesBeforeLoss++; if (tilesBeforeLoss === 2) lose.loseContext(); } }).then(
+        function () { asyncError = 'resolved'; }, function (err) { asyncError = err; });
+      if (engine2) {
+        var reads2 = 0, plainRead2 = gl2.readPixels;
+        lose2 = gl2.getExtension('WEBGL_lose_context');
+        gl2.readPixels = function () { reads2++; if (reads2 === 2) lose2.loseContext(); return plainRead2.apply(gl2, arguments); };
+        try { engine2.exportCanvas(1536); syncError = 'returned a canvas'; } catch (err) { syncError = err; } finally { delete gl2.readPixels; }
+        spare.release();
+      }
+      setTimeout(guard(contextIsGone), 150);
+    }
+
+    function contextIsGone() {
+      var wasLost = engine.isLost(), threw = '', emptyHistogram = engine.readHistogram(), total = 0, j;
+      engine.render();                       // must be harmless while lost
+      for (j = 0; j < 64; j++) total += emptyHistogram.l[j];
+      try { engine.exportCanvas(300); } catch (err) { threw = String(err && err.message); }
+      then('context lost after 2 tiles of exportAsync: rejects with an Error that says so ("' + (asyncError && asyncError.message) + '")',
+        asyncError instanceof Error && asyncError.name !== 'AbortError' && /context was lost/.test(asyncError.message) && tilesBeforeLoss === 2);
+      then('while lost: isLost() true, onChange said ' + JSON.stringify(kinds) + ', render() harmless, exportCanvas throws, readHistogram is empty',
+        wasLost && kinds.join() === 'lost' && /context is lost/.test(threw) && total === 0);
+      if (engine2) {
+        then('context lost while exportCanvas reads its second tile: throws an Error that says so, no canvas with a hole ("' + (syncError && syncError.message) + '")',
+          syncError instanceof Error && /context was lost/.test(syncError.message));
+        then('  second engine: onChange said ' + JSON.stringify(kinds2), engine2.isLost() && kinds2.join() === 'lost');
+        lose2.restoreContext();
+      }
+      lose.restoreContext();
+      setTimeout(guard(contextIsBack), 250);
+    }
+
+    function contextIsBack() {
+      // the engine asks for the frame itself when the context is back
+      // (the second engine has asked for one too: the queue is the window's)
+      var back = !engine.isLost(), framesBefore = frames, greyAfter = [0, 0, 0];
+      if (back) { frameGrey = [0, 0, 0]; runFrames(); greyAfter = frameGrey; }
+      var ok = back && maxAbsDiff(greyBefore, greyAfter) < 0.01;
+      then('restored: isLost() ' + !back + ', onChange said ' + JSON.stringify(kinds) + ', hasSource() ' + engine.hasSource() + ', the engine drew ' + (frames - framesBefore) +
+        ' frame by itself; mid grey before ' + triple(greyBefore) + ', after ' + triple(greyAfter),
+        ok && frames === framesBefore + 1 && kinds.join() === 'lost,restored' && engine.hasSource() === true);
+      if (!ok) fail('the picture did not come back after a context loss');
+      if (!engine2) { finishLoss(); return; }
+      // the second engine had its picture released while the context was away
+      var shown = centreOf2(), threw = '';
+      try { engine2.exportCanvas(300); } catch (err) { threw = String(err && err.message); }
+      then('a source released meanwhile (' + spare.what + '): onChange said ' + JSON.stringify(kinds2) + ', isLost() ' + engine2.isLost() + ', hasSource() ' + engine2.hasSource(),
+        kinds2.join() === 'lost,sourcelost' && engine2.isLost() === false && engine2.hasSource() === false);
+      then('  the engine draws its background (' + shown.join(',') + ') and exportCanvas throws ("' + threw + '")', maxAbsDiff(shown, [14, 14, 14]) === 0 && /no source/.test(threw));
+      engine2.exportAsync({ maxEdge: 300 }).then(guard(function () {
+        then('  exportAsync without a source rejects', false);
+        finishLoss();
+      }), guard(function (err) {
+        then('  exportAsync rejects with a readable error ("' + (err && err.message) + '")', err instanceof Error && /no source/.test(err.message));
+        engine2.setSource(src);
+        var again = centreOf2();
+        then('  setSource brings the picture back: hasSource() ' + engine2.hasSource() + ', centre ' + again.join(','), engine2.hasSource() === true && maxAbsDiff(again, [14, 14, 14]) > 20);
+        engine2.dispose();
+        then('  hasSource() is false after dispose()', engine2.hasSource() === false);
+        finishLoss();
+      }));
+    }
+
+    function finishLoss() {
+      lines.push('== context loss ==');
+      lines = lines.concat(later);
+      verdict();
+    }
+
+    verdict('== exportAsync, context loss ==\nnot finished yet: these parts take about a second after the page has loaded\n(headless Chrome: add --virtual-time-budget=5000 to see them)');
+    guard(exportTheSame)();
+  }
+
+  // ---- interaction: pan, zoom, compare ---------------------------------------------------
+
+  function interact() {
+    var pointers = {}, last = null;
+
+    // #fast=1: fewer pixels while something moves, all of them once it rests. The view
+    // and every setting stay as they are; the engine asks for the frame itself.
+    var fast = !!readHash().fast, restTimer = 0;
+    function moving() {
+      if (!fast) return;
+      engine.setPixelRatio(1);
+      clearTimeout(restTimer);
+      restTimer = setTimeout(function () { engine.setPixelRatio(number(readHash().dpr, 2)); }, 150);
+    }
+
+    // Zooms by 'factor' so that the image point that was under (x0, y0) ends up under
+    // (x1, y1): a pan, a zoom, or both at once (two fingers).
+    function moveAndZoom(factor, x0, y0, x1, y1) {
+      var before = engine.imageRect(), v = engine.getView();
+      var u = (x0 - before.x) / before.width, w = (y0 - before.y) / before.height;
+      engine.setView({ zoom: v.zoom * factor });
+      var after = engine.imageRect(), now = engine.getView();
+      engine.setView({
+        cx: now.cx + ((after.x + u * after.width) - x1) / after.width,
+        cy: now.cy + ((after.y + w * after.height) - y1) / after.height
+      });
+      moving();
+      engine.requestRender();
+    }
+
+    // Where the fingers are: their midpoint, and how far apart the first two are.
+    function gesture() {
+      var ids = Object.keys(pointers), a = pointers[ids[0]], b = pointers[ids[1]];
+      if (!a) return null;
+      if (!b) return { x: a.x, y: a.y, d: 0 };
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+
+    canvas.addEventListener('pointerdown', function (ev) {
+      try { canvas.setPointerCapture(ev.pointerId); } catch (err) { /* a synthetic event: no capture */ }
+      pointers[ev.pointerId] = { x: ev.offsetX, y: ev.offsetY };
+      last = gesture();
+    });
+    canvas.addEventListener('pointermove', function (ev) {
+      if (!pointers[ev.pointerId]) return;
+      pointers[ev.pointerId] = { x: ev.offsetX, y: ev.offsetY };
+      var now = gesture();
+      if (last && now) moveAndZoom(last.d > 0 && now.d > 0 ? now.d / last.d : 1, last.x, last.y, now.x, now.y);
+      last = now;
+    });
+    function release(ev) {
+      if (!pointers[ev.pointerId]) return;
+      delete pointers[ev.pointerId];
+      last = gesture();
+    }
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('wheel', function (ev) {
+      ev.preventDefault();
+      moveAndZoom(Math.exp(-ev.deltaY * 0.0015), ev.offsetX, ev.offsetY, ev.offsetX, ev.offsetY);
+    }, { passive: false });
+    canvas.addEventListener('dblclick', function () {
+      engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+      engine.requestRender();
+    });
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key === 'c' && !ev.repeat) { engine.setCompare(1); engine.requestRender(); }
+    });
+    window.addEventListener('keyup', function (ev) {
+      if (ev.key === 'c') { engine.setCompare(number(readHash().compare, 0)); engine.requestRender(); }
+    });
+  }
+
+  // ---- a photo of your own -----------------------------------------------------------------
+
+  // 'image' is an HTMLImageElement, a canvas or an ImageBitmap.
+  function usePhoto(image) {
+    photo = image;
+    photoSerial++;
+    try {
+      report.textContent = '';
+      report.style.display = 'none';
+      var s = readHash();
+      apply(s);
+      engine.render();
+      showExtras(s);
+    } catch (err) {
+      say('ERROR: ' + (err && err.stack || err));
+    }
+  }
+  window.usePhoto = usePhoto;      // for scripted tests
+
+  window.addEventListener('dragover', function (ev) { ev.preventDefault(); });
+  window.addEventListener('drop', function (ev) {
+    ev.preventDefault();
+    var file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (!file) return;
+    createImageBitmap(file).then(usePhoto, function () { say('That file could not be read as an image.'); });
+  });
+
+  // ---- start -----------------------------------------------------------------------------
+
+  try {
+    var settings = readHash();
+    engine = FilmLab.createEngine(canvas, {
+      padding: number(settings.pad, 0),
+      background: settings.bg ? settings.bg.split(',').map(parseFloat) : undefined,
+      glowFormat: settings.rt === '8' ? 'rgba8' : undefined,
+      mipmaps: settings.mips === 'render' ? 'render' : undefined,
+      maxPixelRatio: settings.dpr ? number(settings.dpr, 2) : undefined
+    });
+    window.engine = engine;      // for poking at it from the console
+    // What the engine reports about its WebGL context. The self-test puts its own listener here.
+    window.engineEvents = [];
+    engine.onChange = function (kind) {
+      window.engineEvents.push(kind);
+      if (kind === 'lost') say('The WebGL context was lost. The picture comes back when the browser restores it.');
+      if (kind === 'restored') say('The WebGL context is back and the picture is drawn again.');
+      if (kind === 'sourcelost') {
+        say('The WebGL context is back, but the picture could not be uploaded again: reload the page or drop the photo once more.');
+        sourceKey = '';      // the next change of the settings builds the source anew
+        current = null;
+      }
+    };
+    if (settings.selftest) {
+      selftest(function () { document.title = 'selftest done'; });
+    } else {
+      apply(settings);
+      engine.render();
+      showExtras(settings);
+      interact();
+      window.addEventListener('hashchange', function () {
+        try {
+          var s = readHash();
+          report.textContent = '';
+          report.style.display = 'none';
+          apply(s);
+          engine.render();
+          showExtras(s);
+        } catch (err) {
+          say('ERROR: ' + (err && err.stack || err));
+        }
+      });
+    }
+    window.addEventListener('resize', function () {
+      engine.resize();
+      engine.requestRender();
+    });
+  } catch (err) {
+    say('ERROR: ' + (err && err.stack || err));
+  }
+})();
+</script>
+</body>
+</html>
