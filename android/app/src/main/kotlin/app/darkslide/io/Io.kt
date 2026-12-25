@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -174,7 +175,9 @@ object Io {
     fun pick() {
         if (now() - asked < 700) return
         asked = now()
-        launch?.invoke()
+        val go = launch
+        if (go == null) { Shell.fail("the photo picker has no page to start from", null); return }
+        try { go() } catch (e: RuntimeException) { Shell.fail("the photo picker did not start", e) }
     }
 
     fun open(uri: Uri) = load(uri, null)
@@ -397,10 +400,14 @@ object Io {
     /** Always composed, draws nothing: the place for activity results. */
     @Composable
     fun Host() {
-        val picker = rememberLauncherForActivityResult(PickVisualMedia()) { if (it != null) open(it) }
+        // one contract for the life of the page: a new one at every recomposition would register anew and could lose an answer on its way
+        val picker = rememberLauncherForActivityResult(remember { PickVisualMedia() }) { if (it != null) open(it) }
         DisposableEffect(picker) {
-            launch = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-            onDispose { launch = null }
+            val mine: () -> Unit = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+            launch = mine
+            // The page that is left by Back is taken apart after the next one is already up (Back, then straight back in):
+            // it must not take the picker of its successor with it.
+            onDispose { if (launch === mine) launch = null }
         }
     }
 }
