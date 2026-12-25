@@ -4,7 +4,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
-import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -13,7 +13,9 @@ import android.system.OsConstants
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -46,6 +48,9 @@ import app.darkslide.core.has
 import app.darkslide.core.t
 import app.darkslide.core.toEngine
 import app.darkslide.film.Source
+import app.darkslide.roll.Gallery
+import app.darkslide.roll.Roll
+import app.darkslide.roll.Shot
 import app.darkslide.shell.BusyEvent
 import app.darkslide.shell.Check
 import app.darkslide.shell.Debug
@@ -76,7 +81,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 
 /** Opening and saving (js/io.js, spec 9). */
@@ -96,9 +104,13 @@ object Io {
     private var plate by mutableStateOf(Plate.IDLE)
     private var progress by mutableFloatStateOf(0f)
 
-    /** The own photo: its address, whether the engine's copy is smaller than the file, what it says of itself. */
-    private class Own(val uri: Uri, val reduced: Boolean, val facts: PhotoFacts?)
+    /** The own photo: its frame, the engine's picture and whether that is smaller than the file, what the file says of itself. [thin]: so far only the thumbnail. */
+    private class Own(val shot: Shot, val source: FrameSource, val reduced: Boolean, val facts: PhotoFacts?, val thin: Boolean = false) {
+        val uri: Uri get() = Uri.parse(shot.uri)
+    }
     private var own: Own? = null
+    /** The own photo as the engine has it. */
+    internal val source: FrameSource? get() = own?.source
 
     /** One export. [gate]: 0 it may be stopped, 1 the file is being made visible, 2 stopped. */
     private class Run { val gate = AtomicInteger(0); var job: Job? = null; val off get() = gate.get() == 2 }
@@ -114,6 +126,11 @@ object Io {
     private var reviving = false
     private var badOpen = false                      // the failure in the edge line is a photo that did not open
     private var launch: (() -> Unit)? = null
+    /** The frame that was asked for and does not stand on the stage yet. */
+    internal var aim: Shot? = null
+        private set
+    private var loadedAt = -10_000L
+    internal var timing = false                      // tests: the log says when pictures stood on the screen
     private var asked = -10_000L
 
     private val prefs get() = Shell.app.getSharedPreferences("io", Context.MODE_PRIVATE)
@@ -147,7 +164,7 @@ object Io {
             when (a.firstOrNull()) {
                 "save" -> save()
                 "cancel" -> cancel()
-                "open" -> a.getOrNull(1)?.let { open(Uri.parse(it)) }
+                "open" -> a.getOrNull(1)?.let { Roll.take(listOf(Uri.parse(it))) }
                 "frame" -> a.getOrNull(1)?.let { State.openFrame(it) }
             }
         }
@@ -155,8 +172,15 @@ object Io {
         UI.on("ready") { e ->
             e as ReadyEvent
             if (!e.info.lostOwn) return@on
-            val last = prefs.getString("own", null)
-            if (last == null) openFailed(UI.t("src.lost")) else load(Uri.parse(last), e.own ?: State.storedOwn() ?: Unit)
+            val shot = Roll.last()
+            val old = prefs.getString("own", null)               // from a version without the roll
+            // what was written down may be the frame before: the one in hand is remembered at once, the model writes a little later
+            if (shot != null) load(shot, Lost(e.own.takeIf { e.ownKey == shot.key }, State.storedOwn().takeIf { e.storedKey == shot.key }))
+            else if (old == null) openFailed(UI.t("src.lost"))
+            else Shell.scope.launch {
+                val s = withContext(Dispatchers.IO) { runCatching { Gallery.shot(Shell.app.contentResolver, Uri.parse(old)) }.getOrNull() }
+                if (s != null) load(s, Lost(e.own, State.storedOwn())) else openFailed(UI.t("src.lost"))
+            }
         }
         UI.on("away") { if (it == 0f) say() }
         // the interface went away before the note could be read: once more on the return
@@ -164,7 +188,9 @@ object Io {
         UI.on<FrameEvent> {
             // another frame stops a running print; a picture that is already being packed is whole
             if (plate == Plate.PRINT && stop()) Edge.note(UI.t("save.stopped"))
-            if (reviving) { reviving = false; opening?.cancel() }          // the user has moved on
+            if (it.id != "own" && (reviving || aim != null)) { reviving = false; aim = null; opening?.cancel(); quick() }      // the user has moved on
+            if (it.id == "own" && it.source == null) Roll.back()
+            if (it.id == "own" && own?.thin == true && opening?.isActive != true) sharpen()
             if (badOpen) { badOpen = false; Edge.clear(true) }
         }
     }
@@ -180,7 +206,20 @@ object Io {
         try { go() } catch (e: RuntimeException) { Shell.fail("the photo picker did not start", e) }
     }
 
-    fun open(uri: Uri) = load(uri, null)
+    /** Opens a frame of the roll. [chosen]: the person has just picked this one photo by hand. */
+    internal fun open(shot: Shot, chosen: Boolean = false) {
+        // It is in hand, on the stage or behind a demo frame, also while another one is on its way: the model has its newest
+        // state, a file may not have it yet. So nothing is read; the other one stays away.
+        if (own != null && shot.key == Roll.hand?.key && State.ownPhoto() != null) {
+            if (aim != null) { aim = null; opening?.cancel(); quick() }
+            if (State.frameId != "own") State.openFrame("own")
+            else if (own?.thin == true && opening?.isActive != true) sharpen()
+            return
+        }
+        load(shot, null, chosen)
+    }
+
+    internal fun refused(e: Throwable) { Shell.fail("the photo could not be opened", e); openFailed(refusal(e)) }
 
     private fun openFailed(text: String) { Edge.fail(text); badOpen = true }
 
@@ -190,51 +229,156 @@ object Io {
         val name = (e as? Refused)?.name
         return when {
             e is FileNotFoundException -> UI.t("open.gone")
+            e is SecurityException -> UI.t("src.lost")
             why == "heavy" || why == "big" -> UI.t("open.$why")
             name != null && UI.has("open.$why.named") -> UI.t("open.$why.named", "type" to name)
             else -> UI.t("open.type")
         }
     }
 
-    /** [revive]: what the dead process left of the photo; null for a photo the user chose. */
-    private fun load(from: Uri, revive: Any?) {
+    /** What the process that died left of the photo in hand: all of it, or its frame alone. */
+    private class Lost(val hot: Any?, val stored: Any?)
+
+    /** Two at a time: one that is not wanted any more cannot be stopped inside, and must not hold up the next. */
+    private val decoder = Dispatchers.IO.limitedParallelism(2)
+
+    private suspend fun decoded(shot: Shot): Pair<Photo, PhotoFacts?> = withContext(decoder) {
         val resolver = Shell.app.contentResolver
+        val uri = Uri.parse(shot.uri)
+        val photo = openPhoto(resolver, uri)
+        if (!isActive) { photo.bitmap.recycle(); ensureActive() }
+        photo to readFacts(resolver, uri)
+    }
+
+    private var waiting = false
+    private val slow = Runnable { waiting = true; UI.emit("busy", BusyEvent(true, "open")) }
+    /** Something stands on the stage, or nothing will: the line «Открываю» goes, or never comes. */
+    private fun quick() {
+        main.removeCallbacks(slow)
+        if (waiting) { waiting = false; UI.emit("busy", BusyEvent(false, "open")) }
+    }
+
+    /**
+     * The frame opens with its thumbnail, developed by the engine like the photo itself, and the photo takes its place when
+     * it has been decoded. [lost]: the photo in hand comes back after the end of the process.
+     */
+    private fun load(shot: Shot, lost: Lost?, chosen: Boolean = false) {
+        val t0 = now()
+        val hasty = t0 - loadedAt < 400              // leafing: most of these photos will not be looked at
+        loadedAt = t0
         opening?.cancel()
         badOpen = false
         Edge.clear(true)                             // a new attempt: what the line said of the last one is over
-        reviving = revive != null
-        opening = Shell.scope.launch {
-            UI.emit("busy", BusyEvent(true, "open"))
+        reviving = lost != null
+        aim = shot
+        main.removeCallbacks(slow)
+        if (!waiting) main.postDelayed(slow, 150)
+        lateinit var job: Job
+        job = Shell.scope.launch(start = CoroutineStart.LAZY) {
+            var before = own                         // to go back to, should the photo not come
+            val demo = State.frameId != "own"
+            var begun = false
             try {
-                val (photo, facts) = withContext(Dispatchers.IO) {
-                    // keeps the right to read after the process has died
-                    runCatching { resolver.takePersistableUriPermission(from, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    openPhoto(resolver, from) to readFacts(resolver, from)
+                if (shot.bytes > MAX_BYTES) throw Refused("heavy", typeName(shot.mime, shot.name))
+                if (shot.w.toLong() * shot.h > MAX_PIXELS) throw Refused("big", typeName(shot.mime, shot.name))
+                val left = async { lost?.hot ?: Roll.development(shot) ?: lost?.stored }
+                val photo = async {
+                    if (hasty) delay(120)
+                    try { Result.success(decoded(shot)) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Result.failure(e) }       // OutOfMemoryError included
                 }
-                reviving = false
-                val before = own
-                own = Own(from, photo.reduced, facts)
-                val source = FrameSource(photo.bitmap, photo.w, photo.h)
-                if ((revive == null || !State.reviveOwn(revive, source)) && !State.openFrame("own", source)) {
-                    own = before
-                    throw Refused("broken")
+                val small = async { Roll.thumbnail(shot, true) }
+                val thumb = select<Bitmap?> { photo.onAwait { null }; small.onAwait { it } }?.takeIf { alike(it.width, it.height, shot.w, shot.h) }
+                if (thumb != null) {
+                    val state = left.await()
+                    begun = true
+                    begin(Own(shot, FrameSource(thumb, shot.w, shot.h), reduced = true, facts = null, thin = true), state)
+                    time("first picture of ${shot.name}", t0)
+                    Roll.prefetch()
                 }
-                val last = prefs.getString("own", null)
-                prefs.edit().putString("own", from.toString()).apply()
-                if (last != null && last != from.toString()) runCatching {
-                    resolver.releasePersistableUriPermission(Uri.parse(last), Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                if (photo.reduced && revive == null) Edge.note(UI.t("open.reduced", "w" to photo.bitmap.width, "h" to photo.bitmap.height))
+                val (picture, facts) = photo.await().getOrThrow()
+                small.cancel()
+                val fine = Own(shot, FrameSource(picture.bitmap, picture.w, picture.h), picture.reduced, facts)
+                if (!begun) {
+                    val state = left.await()
+                    begun = true
+                    begin(fine, state)
+                    Roll.prefetch()
+                } else refine(fine)
+                Roll.opened(shot)
+                before = null                        // a finished job is not collected with its bitmaps in it
+                time("the photo ${shot.name} ${picture.w}x${picture.h}", t0)
+                if (chosen && picture.reduced) Edge.note(UI.t("open.reduced", "w" to picture.bitmap.width, "h" to picture.bitmap.height))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {                 // OutOfMemoryError included: the picture that was there stays
-                reviving = false
+            } catch (e: Throwable) {
                 Shell.fail("the photo could not be opened", e)
-                openFailed(if (revive == null) refusal(e) else UI.t("src.lost"))
-            } finally {
-                UI.emit("busy", BusyEvent(false, "open"))
+                Roll.failed(shot, e)
+                aim = null
+                reviving = false
+                if (begun) back(before, demo)
+                openFailed(if (lost == null) refusal(e) else UI.t("src.lost"))
+            }
+            quick()
+            if (opening === job) opening = null
+        }
+        opening = job                                // before it runs: with everything at hand it goes far at once
+        job.start()
+    }
+
+    private fun alike(w: Int, h: Int, ofW: Int, ofH: Int) = ofW > 0 && ofH > 0 && kotlin.math.abs(w.toFloat() * ofH / (h.toFloat() * ofW) - 1) < .02f
+
+    private fun begin(next: Own, state: Any?) {
+        val lost = reviving
+        reviving = false
+        aim = null
+        Roll.leave()
+        own = next
+        Roll.arrive(next.shot, lost)
+        if (state == null || !State.reviveOwn(state, next.source)) State.openFrame("own", next.source)
+        quick()
+    }
+
+    /** The photo itself has come for the frame that opened with its thumbnail. */
+    private fun refine(fine: Own) {
+        if (own?.shot?.key != fine.shot.key || State.ownPhoto() == null) return          // closed meanwhile
+        own = fine
+        val said = State.ownPhoto()!!
+        // the gallery had other proportions than the file: the frame opens anew, as it stands
+        if (State.frameId == "own" && !alike(fine.source.width, fine.source.height, said.width, said.height)) {
+            State.commit()
+            State.reviveOwn(State.dumpOwn(), fine.source)
+        } else Stage.refine(Source(fine.source.base as Bitmap))
+    }
+
+    /** A frame that opened with its thumbnail and has no photo behind it: the one before stands there again. */
+    private suspend fun back(before: Own?, demo: Boolean) {
+        if (State.frameId != "own") return
+        // over a demo frame that one comes back, and no own photo is left open behind it
+        if (demo || before == null || before.shot.key == own?.shot?.key) { State.closeOwn(); return }
+        begin(before, Roll.development(before.shot))
+        if (before.thin) sharpen()
+    }
+
+    /** The photo for a frame that has only its thumbnail: its decoding was cancelled. */
+    private fun sharpen() {
+        val thin = own ?: return
+        opening = Shell.scope.launch {
+            try {
+                val (picture, facts) = decoded(thin.shot)
+                if (own === thin) refine(Own(thin.shot, FrameSource(picture.bitmap, picture.w, picture.h), picture.reduced, facts))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                refused(e)
+                Roll.failed(thin.shot, e)
             }
         }
+    }
+
+    private fun time(what: String, t0: Long) {
+        if (!timing) return
+        val said = now() - t0
+        Shell.scope.launch { Stage.drawn(); Log.i("darkslide", "roll: $what: given after $said ms, drawn after ${now() - t0} ms") }
     }
 
     // ---- Saving
@@ -290,6 +434,7 @@ object Io {
         val png = State.settings.exportType == "png"
         val photo = own.takeIf { State.frameId == "own" }
         val resolver = Shell.app.contentResolver
+        val print = Roll.printing()
         val r = Run()
         run = r
         progress = 0f
@@ -298,9 +443,14 @@ object Io {
         r.job = Shell.scope.launch {
             val file = File(Shell.app.cacheDir, "save${r.hashCode()}.tmp")
             var full: Photo? = null
+            var facts = photo?.facts
             try {
                 val t0 = now()
-                if (photo != null && !previewIsEnough(photo.reduced, edge)) full = withContext(Dispatchers.IO) { whole(photo.uri) }
+                if (photo != null && (photo.thin || !previewIsEnough(photo.reduced, edge))) {
+                    full = withContext(Dispatchers.IO) { whole(photo.uri) }
+                    if (full == null && photo.thin) throw FileNotFoundException("only the thumbnail of ${photo.shot.name} is there")
+                    if (photo.thin) facts = withContext(Dispatchers.IO) { readFacts(resolver, photo.uri) }
+                }
                 val picture = coroutineScope {
                     // the engine takes its values at the call: the tap's, then at once what the screen had
                     val was = engine.getLook()
@@ -324,16 +474,17 @@ object Io {
                 val w = picture.width
                 val h = picture.height
                 val number = withContext(Dispatchers.IO) {
-                    pack(file, picture, png, photo?.facts) { r.off }
+                    pack(file, picture, png, facts) { r.off }
                     picture.recycle()
                     nextNumber(State.settings.exportSeq, savedNames(resolver))
                 }
                 val name = fileName(film, paper, number, png)
                 delay(t2 + DWELL - now())
                 val bytes = file.length()
-                withContext(Dispatchers.IO) { publish(resolver, file, name, png, photo?.facts?.taken, photo?.facts?.zoned == true) { r.gate.compareAndSet(0, 1) } }
+                withContext(Dispatchers.IO) { publish(resolver, file, name, png, facts?.taken, facts?.zoned == true) { r.gate.compareAndSet(0, 1) } }
                 Log.i("darkslide", "saved $name: $w x $h, $bytes bytes; print ${t1 - t0} ms, all ${now() - t0} ms")
                 State.setting("exportSeq", number)
+                print?.let(Roll::printed)
                 run = null
                 plate = Plate.DONE
                 doneAt = now()
@@ -401,7 +552,13 @@ object Io {
     @Composable
     fun Host() {
         // one contract for the life of the page: a new one at every recomposition would register anew and could lose an answer on its way
-        val picker = rememberLauncherForActivityResult(remember { PickVisualMedia() }) { if (it != null) open(it) }
+        val picker = rememberLauncherForActivityResult(remember { PickMultipleVisualMedia() }) { Roll.take(it) }
+        val asker = rememberLauncherForActivityResult(remember { RequestMultiplePermissions() }) { Roll.answered() }
+        DisposableEffect(asker) {
+            val mine: () -> Unit = { asker.launch(Gallery.WANTED) }
+            Roll.asker = mine
+            onDispose { if (Roll.asker === mine) Roll.asker = null }
+        }
         DisposableEffect(picker) {
             val mine: () -> Unit = { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
             launch = mine

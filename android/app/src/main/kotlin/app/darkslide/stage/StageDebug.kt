@@ -9,7 +9,7 @@ import android.view.MotionEvent
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.geometry.Offset
 import app.darkslide.core.State
-import app.darkslide.io.Io
+import app.darkslide.roll.Roll
 import app.darkslide.shell.Debug
 import app.darkslide.shell.Page
 import app.darkslide.shell.Shell
@@ -57,7 +57,7 @@ internal object StageDebug {
         Debug.on("fit") { Stage.fit() }
         Debug.on("was") { Stage.was(700) }
         Debug.on("peek") { a -> if (Stage.hold(a[0], a.getOrElse(1) { "" })) main.postDelayed({ Stage.release() }, a.getOrElse(2) { "1500" }.toLong()) }
-        Debug.on("open") { a -> Io.open(Uri.fromFile(File(Shell.app.getExternalFilesDir(null), a[0]))) }
+        Debug.on("open") { a -> Roll.take(listOf(Uri.fromFile(File(Shell.app.getExternalFilesDir(null), a[0])))) }
         Debug.on("tier") { a -> Stage.ownTier = a[0].toFloat() }
         Debug.on("trace") { a -> Stage.trace = a.firstOrNull() != "off" }
         Debug.on("stage") { Log.i("darkslide", "stage ${Stage.report()}") }

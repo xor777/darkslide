@@ -36,6 +36,7 @@ import app.darkslide.core.t
 import app.darkslide.core.toEngine
 import app.darkslide.film.Thumb
 import app.darkslide.io.Io
+import app.darkslide.roll.Roll
 import app.darkslide.shell.Dot
 import app.darkslide.shell.Edge
 import app.darkslide.shell.Ico
@@ -68,7 +69,7 @@ internal object FramesView {
     /** Raised when Stage.shots or [previews] changed: they are not Compose state. */
     private var pictures by mutableIntStateOf(0)
     private var painting: Job? = null
-    /** The own photo as it was opened, for «Вернуть» after closing it. The stage holds the same bitmap. */
+    /** The own photo as it was opened. */
     private var source: FrameSource? = null
 
     // js/scenes.js; SceneRecord has no size
@@ -160,11 +161,10 @@ internal object FramesView {
     /** Closes the own photo; the file is untouched, and «Вернуть» brings the frame back with its history. */
     fun closeOwn() {
         val left = State.dumpOwn() ?: return
-        val photo = source
+        val shot = Roll.hand
         if (!State.closeOwn()) return
         val text = UI.t(if (UI.has("frames.closed")) "frames.closed" else "frames.own")
-        if (photo == null) Edge.message(text)
-        else Edge.message(text, UI.t("act.undo")) { if (source === photo) State.reviveOwn(left, photo) }
+        Edge.message(text, UI.t("act.undo")) { Io.source?.let { if (Roll.hand?.key == shot?.key) State.reviveOwn(left, it) } }
     }
 
     @Composable
@@ -173,9 +173,10 @@ internal object FramesView {
         val own = settled { State.ownPhoto() }
         // with the own photo in the list the sheet still fits 320 x 644 dp at 115 % without scrolling
         val tight = own != null && !Page.layout.wide && Page.layout.ts == 1.15f
-        Scroller(place, if (tight) 0f else 8f) {
+        RollView.Frame(this, { content -> Scroller(place, if (tight) 0f else 8f, content) }) {
             Line(UI.t("frames.open"), main = true) { Views.clearWay(); Io.pick() }
             Caption(UI.t("frames.cap"), 4f)
+            RollView.Door()
             if (own != null) FrameRow("own", UI.t("frames.own"), UI.t("frames.size", "w" to own.width, "h" to own.height), own, now == "own", tight)
             for (s in FilmLab.scenes.orEmpty()) FrameRow(s.id, s.name, s.hint, size(s.id), now == s.id, tight)
         }

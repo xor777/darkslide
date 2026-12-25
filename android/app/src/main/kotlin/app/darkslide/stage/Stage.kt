@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.RectF
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Choreographer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ import app.darkslide.shell.main
 import app.darkslide.shell.sceneSource
 import app.darkslide.shell.setAll
 import app.darkslide.shell.toParams
+import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -63,6 +65,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /** Bus event 'view': the zoom in force, 1 at fit. */
@@ -367,6 +370,48 @@ object Stage {
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Shell.fail("no tray picture", e) }
         }
+    }
+
+    /**
+     * The photo itself in place of the small picture its frame was opened with. Nothing else changes: the values, the view,
+     * a hold and «Проявление» go on. A demo frame in hand stays; the photo is there when its owner comes back to it.
+     */
+    internal fun refine(src: Source) {
+        own = src
+        if (currentId != "own" || State.frameId != "own") return
+        if (Proba.isOpen) Proba.shut()
+        val v = engine.getView()
+        setSource("own", src)
+        engine.setView(v.zoom, v.cx, v.cy)                        // relative to the fit, and the proportions are the same
+        keepView()
+        plates()
+        Loop.request()
+        histSoon()
+    }
+
+    /** The own photo as developed, its long side [edge] px; nothing comes when it is not in the engine. The values are those of the call, without a hold. */
+    internal fun copy(edge: Int, got: (Bitmap) -> Unit) {
+        val look = truth
+        if (look == null || currentId != "own" || !engine.hasSource() || engine.isLost()) return
+        val was = engine.getLook()
+        val params = engine.getParams()
+        val strength = engine.getStrength()
+        engine.setAll(look)
+        // undispatched: the source and the look are read before the next ones go in
+        Shell.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try { got(engine.export(edge)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Shell.fail("no copy of the frame", e) }
+        }
+        engine.setLook(was.filmId, was.paperId)
+        engine.setParams(params)
+        engine.setStrength(strength)
+    }
+
+    /** For the measurements: over when the frame asked for last has been drawn. */
+    internal suspend fun drawn() {
+        repeat(2) { suspendCancellableCoroutine { go -> Choreographer.getInstance().postFrameCallback { go.resume(Unit) } } }
+        runCatching { engine.renderThumb(Thumb(), 1).recycle() }
     }
 
     private fun open(id: String, given: Source?) {

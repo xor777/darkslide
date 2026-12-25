@@ -18,6 +18,8 @@ internal object NativeDeck {
         "open.gone" to "Файла уже нет",
         "frames.closed" to "Своё фото закрыто",
         "frames.cap" to "JPEG · PNG · HEIC",
+        "roll.ask" to "Все фото телефона",                        // only here: the roll
+        "roll.more" to "Выбрать ещё",
 
         "save.nohost" to "Нет места",
         "save.nohost.more" to "На устройстве нет места",

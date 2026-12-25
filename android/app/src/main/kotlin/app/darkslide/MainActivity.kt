@@ -11,6 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import app.darkslide.feel.Feel
+import app.darkslide.roll.Roll
 import app.darkslide.shell.Keys
 import app.darkslide.shell.Page
 import app.darkslide.shell.Screen
@@ -25,11 +26,17 @@ class MainActivity : ComponentActivity() {
         window.decorView.setOnApplyWindowInsetsListener { v, insets -> Page.measure(this); v.onApplyWindowInsets(insets) }
         Feel.attach(window.decorView)
         setContent { Screen() }
-        if (savedInstanceState == null) debugIntent(intent)
+        if (savedInstanceState == null) taken(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        taken(intent)
+    }
+
+    /** What the page was started with; not once more when it is opened again from the recent apps. */
+    private fun taken(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) Roll.receive(intent)
         debugIntent(intent)
     }
 

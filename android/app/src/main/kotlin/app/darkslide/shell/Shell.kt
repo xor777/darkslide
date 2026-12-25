@@ -22,6 +22,7 @@ import app.darkslide.films.FilmViews
 import app.darkslide.films.Lenta
 import app.darkslide.films.Thumbs
 import app.darkslide.io.Io
+import app.darkslide.roll.Roll
 import app.darkslide.ruler.Ruler
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
@@ -32,11 +33,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 private const val TAG = "darkslide"
+private const val HAND = "hand"
 
 /** Bus event 'busy': why is export, proba, develop, tween, hold, open or lost. */
 data class BusyEvent(val on: Boolean, val why: String)
-/** Bus event 'ready', once per process, after every init. [own]: what State.dumpOwn() left of an open own photo. */
-data class ReadyEvent(val info: LoadInfo, val own: Any?)
+/**
+ * Bus event 'ready', once per process, after every init. [own]: what State.dumpOwn() left of an open own photo. [ownKey] and
+ * [storedKey]: which frame of the roll that is, and which one State.storedOwn() is.
+ */
+data class ReadyEvent(val info: LoadInfo, val own: Any?, val ownKey: String?, val storedKey: String?)
 
 /**
  * Boot and life of the page (js/app.js). The model, the engine and the modules live as long as the process, like the
@@ -62,8 +67,11 @@ object Shell {
         private val prefs = ctx.getSharedPreferences("model", Context.MODE_PRIVATE)
         override val storage = object : ModelStorage {
             override fun getItem(key: String) = prefs.getString(key, null)
-            override fun setItem(key: String, value: String) = prefs.edit().putString(key, value).apply()
+            // with the key of the own photo in it: the two are written as one
+            override fun setItem(key: String, value: String) =
+                prefs.edit().putString(key, value).also { e -> Roll.hand?.let { e.putString(HAND, it.key) } }.apply()
         }
+        val hand: String? get() = prefs.getString(HAND, null)
         override fun now() = SystemClock.uptimeMillis()
         override fun setTimeout(ms: Long, fn: () -> Unit): Any = Runnable(fn).also { main.postDelayed(it, ms) }
         override fun clearTimeout(id: Any) = main.removeCallbacks(id as Runnable)
@@ -73,9 +81,10 @@ object Shell {
         if (ready) { Page.measure(activity); return }
         app = activity.application
         UI.log = { text, e -> Log.w(TAG, text, e) }
-        State.env(Env(app))
+        val env = Env(app)
+        State.env(env)
         val hot = readSnapshot(saved)
-        val info = State.load((hot as? Map<*, *>)?.get("model"))
+        val info = State.load(hot?.get("model"))
         // the first start ever: large system text asks for larger text here
         if (info.from == "fresh" && activity.resources.configuration.fontScale >= 1.15f) State.setting("textScale", 1.15)
         Page.measure(activity)
@@ -96,12 +105,13 @@ object Shell {
         // the mockup's order; a module that throws leaves the page running without it
         val modules = listOf<Pair<String, () -> Unit>>(
             "feel" to Feel::init, "stage" to Stage::init, "ruler" to Ruler::init, "panel" to Panel::init, "lenta" to Lenta::init, "thumbs" to Thumbs::init,
-            "filmviews" to FilmViews::init, "views" to Views::init, "proba" to Proba::init, "io" to Io::init,
+            "filmviews" to FilmViews::init, "views" to Views::init, "proba" to Proba::init,
+            "roll" to Roll::init, "io" to Io::init,
         )
         for ((name, init) in modules) try { init() } catch (e: Exception) { fail("$name init failed", e) }
         Sheets.ready()
         ready = true
-        UI.emit("ready", ReadyEvent(info, (hot as? Map<*, *>)?.get("own")))
+        UI.emit("ready", ReadyEvent(info, hot?.get("own"), hot?.get("hand") as? String, env.hand))
     }
 
     // ---- Process death: the whole model with its histories goes to a file, the saved instance state holds its stamp
@@ -111,11 +121,11 @@ object Shell {
     internal fun snapshot(out: Bundle) {
         try {
             val stamp = System.currentTimeMillis().toString()
-            file().writeText(Json.stringify(linkedMapOf("stamp" to stamp, "model" to State.dump(), "own" to State.dumpOwn())))
+            file().writeText(Json.stringify(linkedMapOf("stamp" to stamp, "model" to State.dump(), "own" to State.dumpOwn(), "hand" to Roll.hand?.key)))
             out.putString("hot", stamp)
         } catch (e: Exception) { fail("the snapshot could not be written", e) }
     }
-    private fun readSnapshot(saved: Bundle?): Any? {
+    private fun readSnapshot(saved: Bundle?): Map<*, *>? {
         val stamp = saved?.getString("hot") ?: return null
         return try {
             (Json.parse(file().readText()) as? Map<*, *>)?.takeIf { it["stamp"] == stamp }
