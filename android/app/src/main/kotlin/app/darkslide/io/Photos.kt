@@ -1,0 +1,143 @@
+package app.darkslide.io
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Log
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import kotlin.coroutines.cancellation.CancellationException
+
+val FOLDER = "${Environment.DIRECTORY_PICTURES}/Darkslide"
+
+/** A decoded photo; [reduced] when it is smaller than the file, which is [w] × [h] upright. */
+class Photo(val bitmap: Bitmap, val reduced: Boolean, val w: Int, val h: Int)
+
+/** A file that is not opened, and why: "type", "broken", "heavy" or "big". [name]: its type, "TIFF". */
+class Refused(val why: String, val name: String? = null, cause: Throwable? = null) : IOException("refused: $why $name", cause)
+
+/** The photo for the screen, checked against the limits of spec 9.2; throws [Refused]. Blocking. */
+fun openPhoto(resolver: ContentResolver, uri: Uri): Photo {
+    var file: String? = uri.lastPathSegment
+    var bytes = -1L
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+            if (it.moveToFirst()) { it.getString(0)?.let { n -> file = n }; if (!it.isNull(1)) bytes = it.getLong(1) }
+        }
+    }
+    if (bytes < 0) resolver.openAssetFileDescriptor(uri, "r")?.use { bytes = it.length }
+    val mime = resolver.getType(uri) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(file?.substringAfterLast('.', "")?.lowercase())
+    if (bytes > MAX_BYTES) throw Refused("heavy", typeName(mime, file))
+    return try {
+        decode(resolver, uri, maxEdge = PREVIEW_EDGE) { type, w, h ->
+            if (!isTaken(type)) throw Refused("type", typeName(type, file))
+            if (w.toLong() * h > MAX_PIXELS) throw Refused("big", typeName(type, file))
+        }
+    } catch (e: ImageDecoder.DecodeException) {
+        // a format the platform does not know fails in the same way as a damaged file of one it does
+        throw Refused(if (isTaken(mime)) "broken" else "type", typeName(mime, file), e)
+    }
+}
+
+/** Decodes upright (ImageDecoder applies the EXIF orientation) into sRGB, on white where the file is transparent. [check] may throw. Blocking. */
+fun decode(
+    resolver: ContentResolver,
+    uri: Uri,
+    maxEdge: Int = Int.MAX_VALUE,
+    maxPixels: Long = Long.MAX_VALUE,
+    check: (mime: String?, w: Int, h: Int) -> Unit = { _, _, _ -> },
+): Photo {
+    var reduced = false
+    var full = Dim(0, 0)
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        full = Dim(info.size.width, info.size.height)
+        check(info.mimeType, full.w, full.h)
+        val size = fit(full.w, full.h, maxEdge, maxPixels)
+        reduced = size != full
+        if (reduced) decoder.setTargetSize(size.w, size.h)
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        // the look is made for an opaque picture; a JPEG always is one
+        if (info.mimeType != "image/jpeg") decoder.setPostProcessor { it.drawColor(Color.WHITE, PorterDuff.Mode.DST_OVER); PixelFormat.OPAQUE }
+    }
+    if (bitmap.config == Bitmap.Config.ARGB_8888) return Photo(bitmap, reduced, full.w, full.h)
+    // 16-bit files decode to half floats; the engine takes eight bits
+    val plain = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: throw IOException("no memory for the photo")
+    bitmap.recycle()
+    return Photo(plain, reduced, full.w, full.h)
+}
+
+/** Lets a long write be left: throws as soon as [off] says so. */
+private class Leaving(private val out: OutputStream, private val off: () -> Boolean) : OutputStream() {
+    override fun write(b: Int) { check(); out.write(b) }
+    override fun write(b: ByteArray, from: Int, n: Int) { check(); out.write(b, from, n) }
+    override fun flush() = out.flush()
+    override fun close() = out.close()
+    private fun check() { if (off()) throw IOException("stopped") }
+}
+
+/** Packs the picture with its facts into [file]. JPEG at quality 95 (sRGB) or PNG. Blocking; [off] stops it with a CancellationException. */
+fun pack(file: File, bitmap: Bitmap, png: Boolean, facts: PhotoFacts?, off: () -> Boolean) {
+    val ok = try {
+        Leaving(file.outputStream().buffered(1 shl 16), off).use {
+            if (png) {
+                writePng(it, bitmap.width, bitmap.height) { px, y, n -> bitmap.getPixels(px, 0, bitmap.width, 0, y, bitmap.width, n) }
+                true
+            } else bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
+        }
+    } catch (e: IOException) {
+        if (off()) throw CancellationException("stopped")
+        throw e
+    }
+    if (off()) throw CancellationException("stopped")
+    if (!ok) throw IOException("the picture could not be packed")
+    writeFacts(file, facts, bitmap.width, bitmap.height)
+}
+
+/**
+ * Puts a packed file into Pictures/Darkslide. It is invisible to others until it is whole; [seal] is asked right before
+ * that: false gives it up. [taken]: when it was shot; [zoned]: the file names the time zone of that. Leaves nothing behind on failure. Blocking.
+ */
+fun publish(resolver: ContentResolver, file: File, name: String, png: Boolean, taken: Long?, zoned: Boolean, seal: () -> Boolean): Uri {
+    val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val uri = resolver.insert(collection, ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+        put(MediaStore.Images.Media.MIME_TYPE, if (png) "image/png" else "image/jpeg")
+        put(MediaStore.Images.Media.RELATIVE_PATH, FOLDER)
+        taken?.let { put(MediaStore.Images.Media.DATE_TAKEN, it) }
+        put(MediaStore.Images.Media.IS_PENDING, 1)
+    }) ?: throw IOException("MediaStore gave no place for $name")
+    try {
+        (resolver.openOutputStream(uri) ?: throw IOException("cannot write $name")).use { out -> file.inputStream().use { it.copyTo(out, 1 shl 16) } }
+        // The system takes DATE_TAKEN from the file alone, whatever is asked for above. A shooting date without a time zone it
+        // believes only within a day of the file's own time, and reads the zone off the difference: so that is the shooting time.
+        if (taken != null && !zoned) runCatching {
+            val path = resolver.query(uri, arrayOf(MediaStore.Images.Media.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            if (path == null || !File(path).setLastModified(taken)) Log.w("darkslide", "the time of $name was not set")
+        }.onFailure { Log.w("darkslide", "the time of $name was not set", it) }
+        if (!seal()) throw CancellationException("stopped")
+        val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+        if (resolver.update(uri, done, null, null) != 1) throw IOException("cannot publish $name")
+    } catch (e: Throwable) {
+        runCatching { resolver.delete(uri, null, null) }
+        throw e
+    }
+    return uri
+}
+
+/** Without a permission MediaStore lists only what this install has saved. */
+fun savedNames(resolver: ContentResolver): List<String> = resolver.query(
+    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
+    "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf("$FOLDER/"), null,
+)?.use { c -> buildList { while (c.moveToNext()) c.getString(0)?.let(::add) } } ?: emptyList()

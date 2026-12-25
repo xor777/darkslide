@@ -1,0 +1,19 @@
+package app.darkslide.views
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The licence texts are shown without their hard line breaks and ruled lines, and without losing a word. */
+class LicenceTest {
+    @Test fun nothingIsLost() {
+        fun words(s: String) = s.split(Regex("\\s+")).filter { w -> w.isNotEmpty() && !(w.length > 9 && w.all { it == '-' }) }
+        for (name in listOf("golos_text_OFL.txt", "martian_mono_OFL.txt")) {
+            val text = File("src/main/assets/licences/$name").readText()
+            val paras = MoreView.paragraphs(text)
+            assertEquals(words(text), words(paras.joinToString("\n")))
+            assertTrue(paras.any { it.startsWith("DISCLAIMER\nTHE FONT SOFTWARE IS") && it.count { c -> c == '\n' } == 1 })
+        }
+    }
+}

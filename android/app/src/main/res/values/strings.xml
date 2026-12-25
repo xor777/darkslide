@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- For the launcher. Every other word comes from :core (UI.t). -->
+    <string name="app_name">Darkslide</string>
+</resources>
