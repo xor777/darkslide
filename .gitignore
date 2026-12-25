@@ -1,0 +1,23 @@
+# build output
+build/
+.gradle/
+.kotlin/
+local.properties
+android/dist/
+*.apk
+*.aab
+
+# signing
+*.jks
+*.keystore
+keystore.properties
+
+# editors and the system
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# local tooling
+.claude/
+node_modules/
