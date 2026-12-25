@@ -40,6 +40,51 @@ class ModelTest {
         assertNull(State.undo())
     }
 
+    @Test fun aSweepTakenBackLeavesTheHistoryAsItWas() {
+        val s = StateModel()
+        s.load()
+        s.set("exposure", 1.0)
+        s.applyFilm("gold200")
+        s.undo()                                         // one step to redo
+        s.select("film", "film")
+        val list = s.history().steps.map { it.toJson() }
+        val frame = s.frame.toJson()
+        val m = s.mark()
+        for (id in listOf("velvia50", "trix400", "portra400")) s.applyFilm(id)
+        assertEquals(4, s.history().i)
+        assertTrue(s.restore(m))
+        assertEquals(1, s.history().i)
+        assertEquals(list, s.history().steps.map { it.toJson() })
+        assertEquals(frame, s.frame.toJson())
+        s.redo()
+        assertEquals("gold200", s.frame.film)
+
+        // papers in quick succession are one step that comes and goes: it too takes the redo branch along
+        s.undo()
+        val usual = UI.paperOf(s.frame)!!.id
+        val other = FilmLab.filmById(s.frame.film)!!.papers.first { it != usual }
+        val n = s.mark()
+        s.setPaper(other)
+        s.setPaper(usual)
+        assertEquals(false, s.canRedo())
+        assertTrue(s.restore(n))
+        assertEquals(list, s.history().steps.map { it.toJson() })
+
+        // a run that goes on after the mark does not reach into it
+        s.set("temp", 10)
+        val t = s.mark()
+        val step = s.history().steps.last().toJson()
+        s.set("temp", 20)
+        assertTrue(s.restore(t))
+        assertEquals(step, s.history().steps.last().toJson())
+        assertEquals(10.0, s.num("temp"), 0.0)
+
+        // another frame has a history of its own
+        val here = s.frameId
+        s.openFrame(FilmLab.scenes!!.first { it.id != here }.id)
+        assertEquals(false, s.restore(t))
+    }
+
     @Test fun everyIconHasShapes() {
         for ((name, icon) in DeckData.icons) assertTrue(name, icon.shapes.isNotEmpty())
         assertEquals(3, UI.iconOf("more")!!.shapes.size)

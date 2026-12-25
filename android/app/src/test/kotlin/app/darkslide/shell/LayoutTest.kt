@@ -19,6 +19,20 @@ class LayoutTest {
         near(24f, bottomInset(0f, 24f, 704f, 284f))
     }
 
+    @Test fun theFullViewIsTheWholeWindowHeldEitherWay() {
+        val inset = Edges(28f, 0f, 24f, 30f)
+        assertEquals(Edges(), Layout(320f, 652f, inset).padding(true))
+        val wide = Layout(674f, 268f, inset, wide = true, short = true)
+        assertEquals(Edges(), wide.padding(true))
+        assertEquals(Edges(52f, wide.col + 24f, 48f, 54f), wide.padding(false))
+    }
+
+    @Test fun theBackStripIsWhatTheSystemSays() {
+        near(30f, backStrip(30f, true))
+        near(24f, backStrip(0f, true))              // gestures whose bar is hidden, nothing reported
+        near(0f, backStrip(0f, false))              // buttons: the whole width is the photo's
+    }
+
     @Test fun thePhotoComesFirst() {
         // the strip takes no more than the rows can give: 652 - 426.67 - 214 = 11.33
         near(27.33f, bottomInset(16f, 32f, 320f, 652f))

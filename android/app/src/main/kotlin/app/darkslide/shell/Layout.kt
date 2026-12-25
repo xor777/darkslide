@@ -30,6 +30,8 @@ data class Layout(
     val density: Float = 1f,
     /** The strip along the bottom edge of the window where the system takes swipes; the rows may reach into it on a short screen. */
     val zone: Float = 0f,
+    /** The strips along the left and right edges of the window where a sideways drag is the system's Back. */
+    val back: Edges = Edges(),
 ) {
     /**
      * The phone's rows, photo first: 0 compact, 1 roomy. The rows take only the height that a 3:4 portrait photo at the
@@ -73,16 +75,12 @@ data class Layout(
 
     /**
      * Where the photo may stand: distances from the edges of the window, which is what the engine's SurfaceView covers.
-     * On the phone from the top row to the edge line at the full width, and the whole window when hidden (the system bars
-     * are away too). [sheet]: the height of an open sheet that wants the photo above it, else 0.
+     * On the phone from the top row to the edge line at the full width; the whole window when hidden, held either way (the
+     * system bars are away too). [sheet]: the height of an open sheet that wants the photo above it, else 0.
      */
     fun padding(hidden: Boolean, sheet: Float = 0f): Edges {
-        if (!wide && hidden) return Edges()
-        val p = when {
-            wide && hidden -> Edges(24f, 24f, 24f, 24f)
-            wide -> Edges(24f, col + 24f, 24f, 24f)
-            else -> Edges(top, 0f, maxOf(sheet, panel), 0f)
-        }
+        if (hidden) return Edges()
+        val p = if (wide) Edges(24f, col + 24f, 24f, 24f) else Edges(top, 0f, maxOf(sheet, panel), 0f)
         return Edges(p.top + inset.top, p.right + inset.right, p.bottom + inset.bottom, p.left + inset.left)
     }
 }
@@ -98,6 +96,12 @@ internal fun bottomInset(bar: Float, zone: Float, w: Float, h: Float): Float {
     val wide = w > h && (w >= 720f || h < 480f)
     return bar + if (wide) more else minOf(more, maxOf(0f, h - w * 4 / 3 - 214f))
 }
+
+/**
+ * The width in dp of the system's Back strip at one side. [told]: what the insets say. A phone that has the gestures but
+ * reports nothing for them gets the usual 24.
+ */
+internal fun backStrip(told: Float, gestures: Boolean): Float = if (told > 0f || !gestures) told else 24f
 
 /**
  * The page: its layout and whether the interface is hidden. Both are Compose state. Bus events: 'layout' with the
@@ -121,7 +125,11 @@ object Page {
         val wi = m.windowInsets
         val i = wi.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val w = m.bounds.width() / d - (i.left + i.right) / d
-        val zone = swipeZone(res, wi, d)
+        val sides = wi.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures())
+        val id = res.getIdentifier("config_navBarInteractionMode", "integer", "android")
+        val gestures = (id != 0 && res.getInteger(id) == 2) || sides.left > 0 || sides.right > 0
+        val zone = swipeZone(wi, gestures, d)
+        val back = Edges(right = backStrip(sides.right / d, gestures), left = backStrip(sides.left / d, gestures))
         val bottom = bottomInset(i.bottom / d, zone, w, m.bounds.height() / d - (i.top + i.bottom) / d)
         val inset = Edges(i.top / d, i.right / d, bottom, i.left / d)
         val h = m.bounds.height() / d - inset.top - inset.bottom
@@ -129,7 +137,7 @@ object Page {
         val wide = w > h && (w >= 720f || h < 480f)
         val c = res.configuration
         val keyboard = c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-        val next = Layout(w, h, inset, wide, h < 700f, State.settings.textScale.toFloat(), 0f, d, zone)
+        val next = Layout(w, h, inset, wide, h < 700f, State.settings.textScale.toFloat(), 0f, d, zone, back)
         apply(if (wide && keyboard && !next.low) next.copy(keys = 20f) else next)
     }
 
@@ -139,11 +147,8 @@ object Page {
      * The height in dp of the strip along the bottom edge where the system takes swipes (a swipe up from it leaves the
      * app); 0 with navigation buttons. Phones that hide the gesture bar report nothing for it, hence the 24 dp.
      */
-    private fun swipeZone(res: android.content.res.Resources, wi: WindowInsets, d: Float): Float {
+    private fun swipeZone(wi: WindowInsets, gestures: Boolean, d: Float): Float {
         val must = wi.getInsetsIgnoringVisibility(WindowInsets.Type.mandatorySystemGestures()).bottom / d
-        val back = wi.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures())
-        val id = res.getIdentifier("config_navBarInteractionMode", "integer", "android")
-        val gestures = (id != 0 && res.getInteger(id) == 2) || back.left > 0 || back.right > 0
         return maxOf(must, if (gestures) 24f else 0f)
     }
 

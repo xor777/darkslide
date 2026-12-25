@@ -48,6 +48,7 @@ import app.darkslide.film.Source
 import app.darkslide.shell.BusyEvent
 import app.darkslide.shell.Check
 import app.darkslide.shell.Debug
+import app.darkslide.shell.Drawer
 import app.darkslide.shell.Edge
 import app.darkslide.shell.Layout
 import app.darkslide.shell.Pointers
@@ -86,6 +87,8 @@ object Io {
     private const val QUIET_MS = 1500L
     /** The second tap of a double tap neither stops what the first one began nor begins what it stopped. */
     private const val TWICE_MS = 500L
+    /** A note that stood for less than this, the way of the drawer included, was not read. */
+    private const val UNREAD_MS = 1500L
 
     private enum class Plate(val word: String) { IDLE("top.save"), PRINT("plate.print"), PACK("plate.pack"), DONE("plate.done") }
 
@@ -104,6 +107,7 @@ object Io {
 
     private var seen = false                         // the activity is in front
     private var unsaid: String? = null               // the note of a save that ended out of sight
+    private var said: Pair<String, Long>? = null     // the last one that was shown, and when
 
     private var opening: Job? = null
     private var reviving = false
@@ -115,12 +119,18 @@ object Io {
     private val packed get() = File(Shell.app.cacheDir, "save.tmp")
     private fun now() = SystemClock.uptimeMillis()
 
-    /** Says that the file is there; out of sight it waits for the return. */
-    private fun saved(text: String) { if (seen) Edge.note(text) else unsaid = text }
+    /** Says that the file is there; out of sight, of the app or of the interface alone, it waits for the return. */
+    private fun saved(text: String) { unsaid = text; say() }
+    private fun say() {
+        val text = unsaid ?: return
+        if (!seen || Drawer.away > 0f) return
+        unsaid = null
+        if (Edge.note(text)) said = text to now()
+    }
 
     private val sight = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityStarted(a: Activity) = Unit
-        override fun onActivityResumed(a: Activity) { seen = true; unsaid?.let { unsaid = null; Edge.note(it) } }
+        override fun onActivityResumed(a: Activity) { seen = true; say() }
         override fun onActivityStopped(a: Activity) = Unit
         override fun onActivityCreated(a: Activity, saved: Bundle?) = Unit
         override fun onActivityPaused(a: Activity) { seen = false }        // not only when stopped: that comes up to a second after the person has left
@@ -147,6 +157,9 @@ object Io {
             val last = prefs.getString("own", null)
             if (last == null) openFailed(UI.t("src.lost")) else load(Uri.parse(last), e.own ?: State.storedOwn() ?: Unit)
         }
+        UI.on("away") { if (it == 0f) say() }
+        // the interface went away before the note could be read: once more on the return
+        UI.on("hidden") { if (it == true) said?.let { (text, t) -> if (now() - t < UNREAD_MS) unsaid = text; said = null } }
         UI.on<FrameEvent> {
             // another frame stops a running print; a picture that is already being packed is whole
             if (plate == Plate.PRINT && stop()) Edge.note(UI.t("save.stopped"))

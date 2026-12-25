@@ -26,6 +26,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -77,10 +79,17 @@ private fun Modifier.leaving(x: Int, y: Int): Modifier = this
     .graphicsLayer { translationX = x * Drawer.away * size.width; translationY = y * Drawer.away * size.height }
     .unplaced { Drawer.away == 1f }
 
+/** On the way the top row passes under the lower edge of the status bar as under a lid: never through the clock. Its ground goes on. */
+private fun Modifier.underLid(top: Float): Modifier = drawWithContent {
+    val k = Drawer.away
+    if (k == 0f || k == 1f) drawContent()
+    else clipRect(top = top.dp.toPx() + k * size.height, bottom = 2 * size.height) { this@drawWithContent.drawContent() }
+}
+
 @Composable
 private fun BoxScope.PhonePage(L: Layout) {
     val sides = Modifier.padding(start = L.inset.left.dp, end = L.inset.right.dp)
-    Box(sides.fillMaxWidth().leaving(0, -1).background(T.field).solid().padding(top = L.inset.top.dp).height(L.top.dp), contentAlignment = Alignment.TopCenter) {
+    Box(sides.fillMaxWidth().leaving(0, -1).background(T.field).solid().underLid(L.inset.top).padding(top = L.inset.top.dp).height(L.top.dp), contentAlignment = Alignment.TopCenter) {
         TopRow(L, Modifier.widthIn(max = L.cap.dp))
     }
     Column(sides.align(Alignment.BottomCenter).leaving(0, 1)) {

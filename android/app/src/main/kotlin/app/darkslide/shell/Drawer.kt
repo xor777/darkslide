@@ -93,7 +93,9 @@ object Drawer {
     private const val MIN_MS = 120f
     private const val ALONG = 10f
     private const val ACROSS = 8f
-    private const val FLING = 300f
+    /** The speed, dp/s, that decides alone, and the share of the way that is enough without it. */
+    private const val FLING = 150f
+    private const val ENOUGH = .12f
     private const val HANDLE_LONG = 80f
     private const val HANDLE_DEEP = 28f
 
@@ -102,6 +104,7 @@ object Drawer {
         var taken = false
         var over = false                                  // not ours, or no longer
         var from = 0f                                     // [away] when it took the drawer
+        var rest = false                                  // the rest it left, or was leaving: "away"
         var zero = 0f                                     // the travel counted as none, px
     }
     private var finger: Finger? = null
@@ -173,6 +176,7 @@ object Drawer {
             Loop.stop(NAME)
             f.taken = true
             f.from = away
+            f.rest = if (away == 0f) false else if (away == 1f) true else !out
             f.zero = if (along > 0) ALONG * L.density else -ALONG * L.density       // nothing jumps by the threshold
             pinned = false
             held = true
@@ -196,7 +200,17 @@ object Drawer {
         if (cancelled || blocked) { go(out && !blocked); return }
         val L = Page.layout
         val v = f.speed.calculateVelocity().let { if (L.wide) it.x else it.y } / L.density
-        go(if (abs(v) > FLING) v > 0 else away >= .5f)
+        go(lands(f.rest, away, v))
+    }
+
+    /**
+     * Is "away" the rest it goes to when the finger lets go at [at] with [v] dp/s (positive: away)? A short pull is enough,
+     * as long as the finger was not taking it back. [rest]: where it came from.
+     */
+    internal fun lands(rest: Boolean, at: Float, v: Float): Boolean {
+        val on = if (rest) -v else v
+        val gone = if (rest) 1 - at else at
+        return if (on > FLING || gone >= ENOUGH && on >= -FLING) !rest else rest
     }
 
     internal fun event(e: PointerEvent) {

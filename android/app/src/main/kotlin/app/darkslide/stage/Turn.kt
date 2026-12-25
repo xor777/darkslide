@@ -124,9 +124,10 @@ internal object Turn {
 
     /** Every step is the strip's own; when the finger lifts they become one step of the history. */
     private class Steps(val films: Boolean) {
+        private val mark = State.mark()
         private val before: Frame = UI.frameCopy(State.frame)
         private val first = now()
-        private var written = 0
+        private var taken = 0
         private var at = 0f
         private var stopped = 0
 
@@ -137,7 +138,6 @@ internal object Turn {
                 val right = dx > at
                 val dir = if (right) -1 else 1
                 val was = now()
-                val i = State.history().i
                 if (films) Lenta.stepFilm(dir) else Lenta.stepPaper(dir)
                 if (now() == was) {                              // the end of the strip: the way back starts at once
                     if (stopped != dir) haptic?.invoke(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -145,24 +145,23 @@ internal object Turn {
                     at = dx
                     return
                 }
-                // a film change is always a step of its own, papers in quick succession are one
-                written += if (films) 1 else State.history().i - i
+                taken++
                 stopped = 0
                 at += if (right) STEP else -STEP
                 tick()
             }
         }
 
+        /** The history too stands as it stood: nothing to redo that was not there before, and what was there still is. */
         fun rewind() {
-            if (written > 0) State.jump(State.history().i - written)
-            written = 0
-            if (now() != first) apply(first)
+            if (taken > 0) State.restore(mark)
+            taken = 0
         }
 
         private fun apply(id: String?) { if (films) State.applyFilm(id) else State.setPaper(id) }
 
         fun end() {
-            if (written < 2) return
+            if (taken < 2) return
             val last = now()
             if (last == first) return rewind()
             // one step only where the straight way gives the same picture: a recipe or a paper on the way may have left its values

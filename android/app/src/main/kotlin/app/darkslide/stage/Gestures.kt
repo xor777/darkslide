@@ -123,7 +123,7 @@ internal object Gestures {
         val d = Page.layout.density
         val second = tap?.let { (t1, x1, y1) -> t - t1 <= TWICE && hypot(x - x1, y - y1) <= 32 * d } ?: false
         if (second) main.removeCallbacks(tapActs)              // the first tap will not act: nothing fades
-        val press = Down(x, y, t, second, guard = x >= 24 * d && x <= Stage.cw - 24 * d)
+        val press = Down(x, y, t, second, guard = Page.layout.back.let { x >= it.left * d && x <= Stage.cw - it.right * d })
         g = press
         main.postDelayed(press.timer, HOLD)
     }
@@ -180,11 +180,16 @@ internal object Gestures {
         }
     }
 
-    /** May this press become a turn or a choice: it began on a photo at fit, clear of the strips where the system takes swipes, and nothing is open. */
+    /**
+     * May this press become a turn or a choice: the photo is at fit, nothing is open, and it began in the free rectangle,
+     * beside a photo that does not fill it too, clear of the strips where the system takes swipes.
+     */
     private fun instrument(s: Down): Boolean {
         val L = Page.layout
         val clear = s.guard && s.y0 >= L.inset.top * L.density && s.y0 <= Stage.ch - L.inset.bottom * L.density
-        return clear && !Stage.zoomed && Turn.may() && Stage.engine.imageRect().contains(s.x0, s.y0)
+        val f = Stage.free
+        val free = s.x0 >= f.left * L.density && s.x0 <= Stage.cw - f.right * L.density && s.y0 >= f.top * L.density && s.y0 <= Stage.ch - f.bottom * L.density
+        return clear && free && !Stage.zoomed && Turn.may() && Stage.engine.hasSource()
     }
 
     private fun decide(s: Down, x: Float, y: Float) {

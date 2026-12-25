@@ -33,6 +33,22 @@ class DrawerTest {
         assertTrue(Drawer.onPanel(phone, 160f, top + 1f + (phone.panel + 24f) / 2, .5f, false))
     }
 
+    @Test fun aShortPullIsEnough() {
+        // from the interface shown: speed positive is away
+        assertTrue(Drawer.lands(false, .18f, 0f))
+        assertTrue(Drawer.lands(false, .12f, -100f))
+        assertTrue(Drawer.lands(false, .02f, 160f))
+        assertFalse(Drawer.lands(false, .11f, 140f))
+        assertFalse(Drawer.lands(false, .5f, -160f))
+        assertFalse(Drawer.lands(false, 0f, 0f))
+        // from the dot, the other way round: true is "it stays away"
+        assertFalse(Drawer.lands(true, .8f, 0f))
+        assertFalse(Drawer.lands(true, .99f, -160f))
+        assertTrue(Drawer.lands(true, .9f, -140f))
+        assertTrue(Drawer.lands(true, .3f, 160f))
+        assertTrue(Drawer.lands(true, 1f, 0f))
+    }
+
     @Test fun theColumnLeavesTheTapeItsSidewaysDrag() {
         val wide = Layout(914f, 411f, Edges(), wide = true)
         val rail = 411f - wide.rail

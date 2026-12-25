@@ -55,12 +55,17 @@ data class StepSel(val place: String, val control: String) {
 
 /** A history step: what it did, where, and the frame after it (its selection means nothing). */
 class Step internal constructor(label: StepLabel, val sel: StepSel?, state: Frame, internal var t: Long, internal val run: String?) {
+    /** A run goes on writing into its step: a copy stays as it is. */
+    internal fun copy() = Step(label.run { StepLabel(text, id, from, to) }, sel, state, t, run)
     var label: StepLabel = label
         internal set
     var state: Frame = state
         internal set
     fun toJson(): Map<String, Any?> = linkedMapOf("label" to label.toJson(), "sel" to sel?.toJson(), "state" to state.toJson(withSel = false))
 }
+
+/** What [StateModel.mark] keeps: a frame and its history as they stood. */
+class HistoryMark internal constructor(internal val of: History, internal val i: Int, internal val list: List<Step>, internal val frame: Frame, internal val pendingOwn: Frame?)
 
 /** steps[i] is the present, step 0 «Кадр открыт». */
 class History internal constructor(i: Int, internal val list: MutableList<Step>) {
@@ -464,6 +469,33 @@ class StateModel(private val bus: Bus = Bus()) {
         travel(step.state, sel)
         tellHistory("jump", step)
         return step
+    }
+
+    /** The current frame and its history as they stand, for [restore]: before a sweep that may be taken back. */
+    fun mark(): HistoryMark {
+        finish()
+        return hist().let { h -> HistoryMark(h, h.i, h.list.map { it.copy() }, UI.frameCopy(cur()), pendingOwn) }
+    }
+
+    /** Back to [m] as if nothing had happened since: the steps to redo stand again. False when another photo is in hand. */
+    fun restore(m: HistoryMark): Boolean {
+        finish()
+        val h = hist()
+        if (h !== m.of) return false
+        h.list.clear()
+        m.list.mapTo(h.list) { it.copy() }
+        h.i = m.i
+        val f = cur()
+        val moved = f.sel.place != m.frame.sel.place || f.sel.control != m.frame.sel.control
+        f.put(m.frame)
+        f.sel = m.frame.sel.copy()
+        pendingOwn = m.pendingOwn
+        noMerge = true
+        scheduleSave()
+        emit("look", LookEvent(f.film, paperId(f)))
+        if (moved) tellSelect()
+        tellHistory("jump", h.list[h.i])
+        return true
     }
 
     // ---- Selection

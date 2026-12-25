@@ -171,22 +171,24 @@ internal object FramesView {
     fun Body(scope: ColumnScope) = with(scope) {
         val now = settled { State.frameId }
         val own = settled { State.ownPhoto() }
-        Scroller(place) {
+        // with the own photo in the list the sheet still fits 320 x 644 dp at 115 % without scrolling
+        val tight = own != null && !Page.layout.wide && Page.layout.ts == 1.15f
+        Scroller(place, if (tight) 0f else 8f) {
             Line(UI.t("frames.open"), main = true) { Views.clearWay(); Io.pick() }
             Caption(UI.t("frames.cap"), 0f)
             Caption(UI.t("frames.one"), 4f)
-            if (own != null) FrameRow("own", UI.t("frames.own"), UI.t("frames.size", "w" to own.width, "h" to own.height), own, now == "own")
-            for (s in FilmLab.scenes.orEmpty()) FrameRow(s.id, s.name, s.hint, size(s.id), now == s.id)
+            if (own != null) FrameRow("own", UI.t("frames.own"), UI.t("frames.size", "w" to own.width, "h" to own.height), own, now == "own", tight)
+            for (s in FilmLab.scenes.orEmpty()) FrameRow(s.id, s.name, s.hint, size(s.id), now == s.id, tight)
         }
     }
 
     @Composable
-    private fun FrameRow(id: String, name: String, hint: String, size: Size, on: Boolean) {
+    private fun FrameRow(id: String, name: String, hint: String, size: Size, on: Boolean, tight: Boolean) {
         val p = rememberPress()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 // 60 high: with the own photo open the sheet still fits 320 x 644 dp without scrolling
-                Modifier.weight(1f).heightIn(min = 60.dp).press(p, selected = on, scroll = true) { open(id) }.padding(16.dp, 4.dp),
+                Modifier.weight(1f).heightIn(min = if (tight) 56.dp else 60.dp).press(p, selected = on, scroll = true) { open(id) }.padding(16.dp, if (tight) 1.5.dp else 4.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Picture(id, size)

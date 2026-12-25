@@ -45,8 +45,8 @@ internal val ground: Color get() = if (Page.layout.wide) T.raise else T.field
 
 /** The body of a view: as high as its content, scrolling when the room ends. */
 @Composable
-internal fun ColumnScope.Scroller(place: Place, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().weight(1f, false).verticalScroll(place.scroll).padding(bottom = 8.dp), content = content)
+internal fun ColumnScope.Scroller(place: Place, below: Float = 8f, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().weight(1f, false).verticalScroll(place.scroll).padding(bottom = below.dp), content = content)
 }
 
 /** A row that is a button: the label at the left, optionally a state word at the right. */

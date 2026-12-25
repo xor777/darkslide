@@ -103,6 +103,7 @@ internal object Choose {
             list.map { r -> Drawn(measurer.measure(r.name, nameStyle, softWrap = false, maxLines = 1), r.head?.let { measurer.measure(it, headStyle, softWrap = false, maxLines = 1) }) }
         }
         val widest = drawn.maxOfOrNull { it.name.size.width } ?: 0
+        val headed = drawn.maxOfOrNull { it.head?.size?.width ?: 0 } ?: 0
         Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = seen }) {
             if (seen == 0f || drawn.isEmpty()) return@Canvas
             val d = density
@@ -110,10 +111,16 @@ internal object Choose {
             val free = RectF(f.left * d, f.top * d, size.width - f.right * d, size.height - f.bottom * d)
             val photo = Stage.hairRect
             drawRect(T.field, Offset(photo.left, photo.top), Size(photo.width(), photo.height()), VEIL)
-            val cx = free.centerX()
+            // held sideways the free rectangle is narrow: the list may use the margins beside it, and moves over for the places' names
+            val lo = minOf(free.left, Stage.vis.left)
+            val hi = maxOf(free.right, size.width - Stage.vis.right)
+            val need = headed + 20 * d + widest / 2f
+            val cx = free.centerX().let { if (it - need >= lo) it else maxOf(it, minOf(lo + 4 * d + need, hi - 4 * d - widest / 2f)) }
             val cy = free.centerY()
             val row = ROW * d
-            clipRect(free.left, free.top, free.right, free.bottom) {
+            clipRect(lo, free.top, hi, free.bottom) {
+                var near = 0f                                    // where the place's name nearest to the hairline begins
+                var line = 1f                                    // how much of the hairline is seen there
                 drawn.forEachIndexed { i, r ->
                     val y = cy + (i - at) * row
                     val a = strength((y - cy) / row)
@@ -121,12 +128,20 @@ internal object Choose {
                     val h = r.head ?: return@forEachIndexed
                     val hy = y - row / 2                         // between its first control and the place before
                     val ha = strength((hy - cy) / row)
-                    if (ha > 0f) drawText(h, T.ink2, Offset(cx - widest / 2f - 20 * d - h.size.width, hy - h.size.height / 2f), ha)
+                    val hx = cx - widest / 2f - 20 * d - h.size.width
+                    val clear = ((abs(hy - cy) - h.size.height / 2f) / (row / 2 - h.size.height / 2f)).coerceIn(0f, 1f)
+                    if (clear < line) { line = clear; near = hx - 6 * d }
+                    if (ha > 0f) drawText(h, T.ink2, Offset(hx, hy - h.size.height / 2f), ha)
                 }
-                // the hairline leaves the name free
+                // the hairline leaves the name free, and fades where a place's name passes through it
                 val gap = widest / 2f + 10 * d
-                for ((x0, x1) in listOf(free.left to cx - gap, cx + gap to free.right))
-                    drawRect(T.safe, Offset(x0, cy - d / 2), Size(x1 - x0, d))
+                fun hair(x0: Float, x1: Float, a: Float) { if (x1 > x0) drawRect(T.safe, Offset(x0, cy - d / 2), Size(x1 - x0, d), a) }
+                val end = cx - gap
+                if (line == 1f) hair(lo, end, 1f) else {
+                    hair(lo, near, 1f)
+                    hair(maxOf(lo, near), end, line)
+                }
+                hair(cx + gap, hi, 1f)
             }
         }
     }
