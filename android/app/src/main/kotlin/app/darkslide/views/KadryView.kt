@@ -222,8 +222,8 @@ internal object KadryView {
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 if (sight.list.isEmpty()) Heading(UI.t(if (sight.slice == Slice.DONE) "roll.view.done" else "roll.title"), null)
                 else if (at === Kadry.Foot) BlockName(sight.blocks.lastOrNull()) else BlockName(at?.block)
-                // over photos the place of that line is kept: the heading stands still
-                val slot = if (sight.slice != Slice.DONE && sight.list.isNotEmpty()) Modifier.height(14.dp).wrapContentHeight(unbounded = true) else Modifier
+                // the place of that line is kept: the heading stands still, and at one height in all three views
+                val slot = Modifier.height(14.dp).wrapContentHeight(unbounded = true)
                 if (line != null) Row(slot.press(rememberPress(), inert = line.grade < Edge.Grade.MESSAGE) { Edge.tap() }.padding(end = 12.dp).fadeEnd().semantics { liveRegion = LiveRegionMode.Polite }) {
                     for (part in line.parts) Txt(part.text.orEmpty(), Type.msg.fixed(), if (line.grade >= Edge.Grade.MESSAGE) T.ink else T.ink2)
                 } else Box(slot)

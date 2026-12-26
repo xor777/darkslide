@@ -1,6 +1,7 @@
 package app.darkslide.views
 
 import java.time.LocalDate
+import kotlin.math.abs
 
 /* The arithmetic of the time tape (TimeTape.kt), without Android. */
 
@@ -42,9 +43,14 @@ internal fun marks(length: Length, said: List<Said>): List<Mark> {
     return out
 }
 
-/** Those of [marks] that carry the digits of their year: on a tape [way] long each stands at least [apart] after the one before. */
+/**
+ * Those of [marks] that carry the digits of their year: on a tape [way] long none stands closer than [apart] to another.
+ * Of two that would, the year that takes more of the tape keeps its digits; of two equal ones, the earlier.
+ */
 internal fun digits(marks: List<Mark>, way: Float, apart: Float): List<Mark> {
+    val years = marks.filter { it.year != null }
+    fun long(i: Int) = (years.getOrNull(i + 1)?.at ?: 1f) - years[i].at
     val out = ArrayList<Mark>()
-    for (m in marks) if (m.year != null && (out.isEmpty() || (m.at - out.last().at) * way >= apart)) out.add(m)
-    return out
+    for (i in years.indices.sortedByDescending { long(it) }) if (out.all { abs(it.at - years[i].at) * way >= apart }) out.add(years[i])
+    return out.sortedBy { it.at }
 }

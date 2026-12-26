@@ -56,6 +56,7 @@ import app.darkslide.shell.main
 import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
 import app.darkslide.shell.settled
+import app.darkslide.views.Kadry
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -90,8 +91,8 @@ private class Rows(L: Layout) {
 /** «−», the tape, «+»; on the phone also the number with its word and ↺. */
 @Composable
 internal fun BandRow(L: Layout, tiles: @Composable () -> Unit) {
-    // the back gesture of the system does not start on the band
-    Row(Modifier.fillMaxSize().systemGestureExclusion()) {
+    // the back gesture of the system does not start on the band; under the sheet of all frames it does
+    Row(Modifier.fillMaxSize().then(if (Kadry.on) Modifier else Modifier.systemGestureExclusion())) {
         Key("minus", UI.t("aria.minus"), -1)
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             if (Panel.mode == "tiles") tiles() else Middle(L)

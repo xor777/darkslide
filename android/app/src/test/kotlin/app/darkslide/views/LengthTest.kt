@@ -67,7 +67,10 @@ class LengthTest {
 
     @Test fun digitsThatWouldCrowdAreLeftOut() {
         fun shown(way: Float, vararg at: Float) = digits(at.mapIndexed { i, a -> Mark(a, 2020 + i) }, way, 16f).map { it.year }
-        assertEquals("16 from the last one shown, not from the last mark", listOf(2020, 2022, 2023), shown(100f, 0f, .1f, .16f, .5f))
+        assertEquals("16 apart is enough", listOf(2020, 2022, 2023), shown(100f, 0f, .1f, .16f, .5f))
+        assertEquals("the year that takes more of the tape keeps its digits", listOf(2020, 2023), shown(100f, 0f, .3f, .34f, .4f))
+        assertEquals("a short year before a long one gives way", listOf(2020, 2022), shown(100f, 0f, .3f, .4f))
+        assertEquals("of equal ones the earlier", listOf(2020, 2022), shown(40f, 0f, .25f, .5f, .75f))
         assertEquals(listOf(2020, 2021, 2022, 2023), shown(200f, 0f, .1f, .18f, .5f))
         assertEquals("a month is not asked", listOf(2021), digits(listOf(Mark(0f, null), Mark(.01f, 2021)), 100f, 16f).map { it.year })
     }

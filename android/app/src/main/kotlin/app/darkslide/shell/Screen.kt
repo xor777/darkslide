@@ -157,7 +157,7 @@ private fun TopRow(L: Layout, modifier: Modifier) {
 @Composable
 private fun BoxScope.WidePage(L: Layout) {
     // the dot is pulled from the side where the system takes Back
-    if (Page.hidden) Box(Modifier.align(Alignment.CenterEnd).size((L.inset.right + 48f).dp, 160.dp).systemGestureExclusion())
+    if (Page.hidden && !Kadry.on) Box(Modifier.align(Alignment.CenterEnd).size((L.inset.right + 48f).dp, 160.dp).systemGestureExclusion())
     Box(Modifier.align(Alignment.CenterEnd).width((L.col + L.inset.right).dp).fillMaxHeight().leaving(1, 0).background(T.field).solid()) {
         Box(Modifier.padding(top = L.inset.top.dp, end = L.inset.right.dp, bottom = L.inset.bottom.dp).fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(L.top.dp).zIndex(1f)) { TopRow(L, Modifier) }
