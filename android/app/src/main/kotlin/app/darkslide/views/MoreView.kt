@@ -41,9 +41,10 @@ import kotlinx.coroutines.delay
 
 /** «Ещё»: the actions on the frame, the settings, the texts. */
 internal object MoreView {
-    /** The licence texts in the order of the card: of the fonts, then of the libraries. */
+    /** The licence texts in the order of the card: of the fonts, of the libraries, of the app's own code. */
     internal val FONTS = listOf("golos_text_OFL.txt", "martian_mono_OFL.txt")
     internal const val LIBRARIES = "apache-2.0.txt"
+    internal const val OWN = "gpl-3.0.txt"
 
     private val list = Place()
     private val page = Place()
@@ -148,6 +149,7 @@ internal object MoreView {
             Box(Modifier.padding(top = 4.dp, bottom = 12.dp).fillMaxWidth().height(1.dp).background(T.line))
             for (file in FONTS) Licence(file)
             Licence(LIBRARIES)
+            Licence(OWN)
         } else UI.paras("how.text").forEachIndexed { i, text ->
             if (i > 0) Spacer(Modifier.height(8.dp))
             if (text.isNotEmpty()) Txt(text, Type.body.even(), T.ink2, wrap = true)

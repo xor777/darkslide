@@ -11,7 +11,8 @@
  * of other projects are here, and nothing here is a measured profile.
  *
  * Licence: this file and the catalogue generated from it are under CC BY-SA 4.0
- * (https://creativecommons.org/licenses/by-sa/4.0/); the rest of the project is under the MIT licence.
+ * (https://creativecommons.org/licenses/by-sa/4.0/); the rest of the project is under the
+ * GNU General Public License, version 3.
  *
  * Loads after engine.js as a classic script, and in Node, and adds to FilmLab:
  *   films          array of film records, in catalogue order
