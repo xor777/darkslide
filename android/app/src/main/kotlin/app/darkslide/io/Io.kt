@@ -182,7 +182,6 @@ object Io {
     fun init() {
         Shell.app.registerActivityLifecycleCallbacks(sight)
         tidied = Shell.scope.launch(Dispatchers.IO) { tidy(Shell.app) }
-        Loaded.init()
         Looks.init()
         // an untouched frame in hand goes with the loaded recipe; under the sheet not before that is left, by a tap or without
         Shell.scope.launch { snapshotFlow { Loaded.stamp to Kadry.on }.collect { if (!it.second && Pointers.n == 0) follow() } }
@@ -396,7 +395,7 @@ object Io {
         val source = own?.source ?: return
         if (aim != null || State.frameId != "own" || Roll.hand?.key.let { it == null || it in Roll.marks }) return
         // light without a mark: work from a version without the roll
-        if (State.history().steps.size > 1 || State.frame.light.toMap().values.any { it != 0.0 } || Loaded.fits(State.frame)) return
+        if (State.history().i > 0 || State.frame.light.toMap().values.any { it != 0.0 } || Loaded.fits(State.frame)) return
         fresh(source)
     }
 

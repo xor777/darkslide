@@ -48,10 +48,30 @@ class LengthTest {
         }
     }
 
+    @Test fun theHandleStandsBesideAShareOfTheWholeLength() {
+        assertEquals(0, l.beside(0f))
+        assertEquals(0, l.beside(.09f))
+        assertEquals("the edge belongs to the next one", 1, l.beside(.1f))
+        assertEquals(3, l.beside(.45f))
+        assertEquals(4, l.beside(1f))
+        for (i in 0..4) assertEquals(i, l.beside(l.mark(i)))
+        // a month of three frames after two long ones begins on the last screen: it never comes to the top, and is named at the end
+        val tail = Length(intArrayOf(500, 500, 30), 200)
+        assertEquals("by the scroll it is at the end already", 1f, tail.place(2), 0f)
+        assertEquals(1, tail.beside(.96f))
+        assertEquals(2, tail.beside(tail.mark(2)))
+        assertEquals(2, tail.beside(1f))
+        assertTrue(tail.mark(2) < 1f)
+        val long = Length(IntArray(20_000) { 500 + it % 7 }, 2500)
+        for (i in listOf(0, 1, 7_777, 19_998, 19_999)) assertEquals(i, long.beside(long.mark(i)))
+        for (s in listOf(Length(intArrayOf(), 100), Length(intArrayOf(40, 40), 100))) { assertEquals(0, s.beside(0f)); assertEquals(0f, s.mark(0), 0f) }
+        assertEquals(1, Length(intArrayOf(40, 40), 100).beside(1f))
+    }
+
     @Test fun aMarkForEveryMonthAndTheYearWithItsFirst() {
         val said = listOf(Said("Примеры")) + says("2023-11", "2023-11", "2024-03", "2026-03")
         val m = marks(l, said)
-        assertEquals(listOf(.125f, .5625f, .875f), m.map { it.at })
+        assertEquals("where the handle comes beside them", listOf(.1f, .45f, .7f), m.map { it.at })
         assertEquals("the same month of another year is another one", listOf(2023, 2024, 2026), m.map { it.year })
         assertEquals("Март\u00A02024", said[3].text)
         val months = marks(l, says("2024-01", "2024-02", "2024-02", "2024-12", "2025-01"))
@@ -60,7 +80,7 @@ class LengthTest {
 
     @Test fun filmsHaveMarksAndNoYears() {
         val m = marks(l, listOf("GOLD", "GOLD", "TRI-X", "TRI-X", "HP5").map { Said(it, film = true) })
-        assertEquals(listOf(0f, .5f, .875f), m.map { it.at })
+        assertEquals(listOf(0f, .4f, .7f), m.map { it.at })
         assertTrue(m.all { it.year == null })
         assertTrue(digits(m, 1000f, 16f).isEmpty())
     }

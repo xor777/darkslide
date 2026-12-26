@@ -25,6 +25,7 @@ import app.darkslide.core.Frame
 import app.darkslide.core.FrameEvent
 import app.darkslide.core.HistoryEvent
 import app.darkslide.core.Json
+import app.darkslide.core.MAX_STEPS
 import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.frameNormal
@@ -93,6 +94,7 @@ object Roll {
     private var ready = false
 
     fun init() {
+        Loaded.init()                                // hears of a step before noted() asks it
         // the states travel to another phone with a backup, the pictures can be made again
         kept = Kept(File(Shell.app.filesDir, "roll"), File(Shell.app.noBackupFilesDir, "roll"))
         picked = runCatching { (Json.parse(prefs.getString("picked", null) ?: "[]") as List<*>).mapNotNull(Shot::of) }.getOrDefault(emptyList())
@@ -111,8 +113,14 @@ object Roll {
             override fun onActivityDestroyed(a: Activity) = Unit
         })
         Shell.scope.launch {
-            // an older version did not write down the film
-            val all = withContext(disk) { kept.all().mapValues { (key, m) -> if (m.film != null) m else m.copy(film = filmOf(kept.read(key))) } }
+            val all = withContext(disk) {
+                val read = kept.all()
+                // once: an older version kept a frame as developed after its last step was undone
+                val idle = if (prefs.getBoolean("rested", false)) emptySet() else read.filter { (key, m) -> m.saved == 0 && rests(kept.read(key)) }.keys.onEach(kept::remove)
+                prefs.edit().putBoolean("rested", true).apply()
+                // an older version did not write down the film
+                (read - idle).mapValues { (key, m) -> if (m.film != null) m else m.copy(film = filmOf(kept.read(key))) }
+            }
             for ((key, mark) in all) touched.putIfAbsent(key, mark)
             ready = true
             refresh()
@@ -376,9 +384,15 @@ object Roll {
         State.commit()
         val s = hand ?: return
         val m = marks[s.key]
+        if (m == null && !gone && State.history().steps.size > 1) undone[s.key] = State.dumpOwn()
         if (m == null || gone) return
         if (lent(s.key) == null) { state = State.dumpOwn(); flush() }
         if (!m.copy) copy(s, UI.toEngine(State.frame))
+    }
+
+    /** Frames left with every step undone, by key: they are untouched, but their steps can be redone while the app runs and the loaded recipe is the same. */
+    private val undone = object : LinkedHashMap<String, Any?>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any?>?) = size > 8
     }
 
     /** A demo frame has come: the model speaks of that one already. */
@@ -405,7 +419,7 @@ object Roll {
         return if (access == Access.ALL) s else picked.firstOrNull { it.key == s.key } ?: s
     }
 
-    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: withContext(disk) { kept.read(key) } }
+    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: undone.remove(key)?.takeIf { key !in marks && frameOf(it)?.let(Loaded::fits) == true } ?: withContext(disk) { kept.read(key) } }
     /** The frame has a development: its own, or one lent for a file that is waited for. */
     internal fun developed(shot: Shot) = now(shot) in touched
     /** Its development is a lent one: it goes if that file does not come. */
@@ -514,13 +528,22 @@ object Roll {
     private fun sign(l: EngineLook = UI.toEngine(State.frame)): String = l.run { "${film?.id} ${paper?.id} $strength $params" }.let { Integer.toHexString(it.hashCode()) }
     private fun filmOf(state: Any?): String? = ((state as? Map<*, *>)?.get("frame") as? Map<*, *>)?.get("film") as? String
     private fun frameOf(state: Any?): Frame? = UI.frameNormal((state as? Map<*, *>)?.get("frame"))
+    /** At the beginning of its history with neutral light. A full history is not trusted: its beginning may be a step that melted into it. */
+    private fun rests(i: Int, n: Int, f: Frame) = i == 0 && n < MAX_STEPS && f.light.toMap().values.all { it == 0.0 }
+    /** The same of a kept state. */
+    private fun rests(state: Any?): Boolean {
+        val m = state as? Map<*, *> ?: return false
+        val i = (m["i"] as? Number)?.toInt() ?: return false
+        return rests(i, (m["steps"] as? List<*>)?.size ?: return false, frameOf(state) ?: return false)
+    }
 
     /** A step was written, undone, redone or jumped to: the frame is touched. Written soon, before the model writes itself. */
     private fun noted() {
         if (quiet || gone) return
         val s = current ?: return
         val m = marks[s.key]
-        if (State.history().steps.size < 2 && (m == null || m.saved == 0)) {              // a run came back to where it began
+        // a run came back to where it began, or every step was undone: an untouched frame again, whatever is loaded by now
+        if (State.history().let { it.steps.size < 2 || rests(it.i, it.steps.size, State.frame) } && (m == null || m.saved == 0)) {
             state = null
             val still = printsOf(s.key)
             if (m != null) drop(s.key)
@@ -655,6 +678,7 @@ object Roll {
     }
 
     fun forgetAll() {
+        undone.clear()
         hand?.let(::forget)
         for (key in marks.keys.toList()) drop(key)
     }
@@ -701,7 +725,7 @@ object Roll {
     internal suspend fun thumbnail(shot: Shot, now: Boolean): Bitmap? =
         cache[shot.key] ?: run {
             if (!now) TimeTape.linger()
-            Gallery.thumbnail(resolver, Uri.parse(shot.uri), now)?.also { cache.put(shot.key, it) }
+            cache[shot.key] ?: Gallery.thumbnail(resolver, Uri.parse(shot.uri), now)?.also { cache.put(shot.key, it) }
         }
 
     /** The neighbours' small pictures, so that a step shows something at once. */

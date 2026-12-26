@@ -50,7 +50,7 @@ internal object NativeDeck {
         "more.licences" to "Шрифты и\u00A0лицензии",                  // only here: the last row of «Ещё»
         // the lines of that text, over the licences themselves
         "licences.own" to "Код Darkslide\u00A0— MIT, каталог плёнок\u00A0— CC\u00A0BY-SA\u00A04.0. Кривые цветных негативов\u00A0— с\u00A0опорой на\u00A0профили spektrafilm (Andrea Volpato, CC\u00A0BY-SA\u00A04.0).",
-        "licences.names" to "Плёнки и\u00A0бумаги\u00A0— по мотивам; их названия принадлежат владельцам.",
+        "licences.names" to "Плёнки и\u00A0бумаги сделаны по\u00A0мотивам настоящих. Названия принадлежат их\u00A0владельцам.",
         "licences.libs" to "Шрифты Golos Text и\u00A0Martian Mono\u00A0— SIL OFL\u00A01.1. Библиотеки AndroidX, Jetpack Compose, Kotlin и\u00A0kotlinx\u00A0— Apache License\u00A02.0.",
 
         "how.text" to listOf(

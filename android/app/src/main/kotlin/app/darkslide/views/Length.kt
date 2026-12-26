@@ -17,10 +17,19 @@ internal class Length(heights: IntArray, val room: Int) {
         if (span == 0) 0f else ((tops[first.coerceIn(tops.indices)] + offset) / span.toDouble()).toFloat().coerceIn(0f, 1f)
 
     /** The item at the top of the list at [place]. */
-    fun item(place: Float): Int = tops.binarySearch(px(place)).let { if (it >= 0) it else -it - 2 }.coerceIn(0, maxOf(0, tops.size - 2))
+    fun item(place: Float): Int = find(px(place))
     /** How far the list stands into its [item] there, px. */
     fun offset(place: Float): Int = px(place) - tops[item(place)]
     private fun px(place: Float) = Math.round(place.toDouble() * span).toInt()
+    private fun find(px: Int) = tops.binarySearch(px).let { if (it >= 0) it else -it - 2 }.coerceIn(0, maxOf(0, tops.size - 2))
+
+    /**
+     * The item beside the handle at [place]. The handle goes down the room while the list goes through it, so what stands
+     * beside it is at the same share of the whole length: the first item at 0, the last one at 1, also when it began on the last screen.
+     */
+    fun beside(place: Float): Int = find(Math.round(place.toDouble() * total).toInt().coerceAtMost(total - 1))
+    /** The place at which the handle comes beside the beginning of [item]. */
+    fun mark(item: Int): Float = if (total == 0) 0f else (tops[item.coerceIn(tops.indices)] / total.toDouble()).toFloat()
 }
 
 /** What the plate says over a part of the list: a month of a [year], a [film], or, without both, the examples. */
@@ -29,7 +38,7 @@ internal data class Said(val text: String, val year: Int? = null, val film: Bool
 private val MONTHS = "Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь".split(' ')
 internal fun month(d: LocalDate) = Said("${MONTHS[d.monthValue - 1]}\u00A0${d.year}", d.year)
 
-/** A month or a film begins at the place [at]; [year]: a year begins with it. */
+/** The handle comes beside the beginning of a month or a film at the place [at]; [year]: a year begins with it. */
 internal class Mark(val at: Float, val year: Int?)
 
 /** [said]: over each item of the list. The examples have no mark. */
@@ -37,7 +46,7 @@ internal fun marks(length: Length, said: List<Said>): List<Mark> {
     val out = ArrayList<Mark>()
     var before: Said? = null
     said.forEachIndexed { i, s ->
-        if (s != before && (s.year != null || s.film)) out.add(Mark(length.place(i), s.year.takeIf { it != before?.year }))
+        if (s != before && (s.year != null || s.film)) out.add(Mark(length.mark(i), s.year.takeIf { it != before?.year }))
         before = s
     }
     return out

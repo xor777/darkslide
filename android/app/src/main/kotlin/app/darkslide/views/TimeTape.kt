@@ -1,6 +1,8 @@
 package app.darkslide.views
 
+import android.hardware.display.DisplayManager
 import android.util.Log
+import android.view.Display
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +54,7 @@ import app.darkslide.shell.Fonts
 import app.darkslide.shell.Page
 import app.darkslide.shell.Pointers
 import app.darkslide.shell.Role
+import app.darkslide.shell.Shell
 import app.darkslide.shell.T
 import app.darkslide.shell.Type
 import app.darkslide.shell.hit
@@ -86,6 +89,8 @@ internal object TimeTape {
     private const val AWAY = 6f
     private const val STAYS = 1200L
     private const val FADE = 150
+    /** A finger that means to stand still trembles by a px or two, and on a long roll a px is a third of a screen: the handle follows it with this much slack. */
+    private const val SLACK = 1f
     /** So long a frame that comes while the handle is held must stay before the system is asked for its picture. */
     private const val LINGER = 90L
 
@@ -110,20 +115,27 @@ internal object TimeTape {
 
     /** The finger is so far below the middle of the handle, px. */
     private var grab = 0f
+    /** Where the finger counts as standing: it follows the finger with [SLACK]. */
+    private var felt = 0f
     /** The end the handle has come to and not left yet: 0 or 1; −1: none. */
     private var end = -1
+    /** How the screen stood when the handle was taken. */
+    private var turn = 0
+    private fun turned() = Shell.app.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: 0
 
     private fun where(c: Course) = if (held) place else Kadry.list.run { c.length.place(firstVisibleItemIndex, firstVisibleItemScrollOffset) }
-    /** What the head of the sheet names now. */
-    private fun says(c: Course) = Kadry.list.run { c.said.getOrNull(KadryView.headed(c.items, firstVisibleItemIndex, firstVisibleItemScrollOffset)) }
+    /** What stands beside the handle. Within a screen of an end that is not what the head of the sheet names: the ends of the roll are named at the ends of the way. */
+    private fun says(c: Course) = c.said.getOrNull(c.length.beside(place))
 
     // ---- The hand: [y] is px of the list's room
 
     private fun take(y: Float) {
         val c = course ?: return
         place = where(c)
+        felt = y
         grab = y - c.y(place)
         end = if (place == 0f) 0 else if (place == 1f) 1 else -1
+        turn = turned()
         Kadry.list.run { Kadry.stand(firstVisibleItemIndex, firstVisibleItemScrollOffset) }          // a fling ends here
         said = says(c)
         held = true
@@ -132,7 +144,11 @@ internal object TimeTape {
 
     private fun move(y: Float) {
         val c = course ?: return
-        val to = ((y - grab - c.top) / c.way).coerceIn(0f, 1f)
+        // the phone was turned or the roll is another one, and that is not laid out yet; a half turn lays nothing out anew and leaves the finger elsewhere
+        if (c.items !== Kadry.items() || turned() != turn) return drop()
+        val slack = SLACK * Page.layout.density
+        felt = felt.coerceIn(y - slack, y + slack)
+        val to = ((felt - grab - c.top) / c.way).coerceIn(0f, 1f)
         if (!held || to == place) return
         place = to
         Kadry.stand(c.length.item(to), c.length.offset(to))
@@ -220,7 +236,7 @@ internal object TimeTape {
             is Kadry.Row -> it.line.height + px(Kadry.EDGE)
             Kadry.Foot -> px(if (access == Access.NONE) KadryView.QUIET else KadryView.END)
         } }, room)
-        if (room <= 0 || length.total < 3 * room) return null
+        if (room < 2 * HAND_H * d || length.total < 3 * room) return null           // no way for the handle worth the name, or too short a list to need one
         val names = HashMap<Block?, Said>()
         val last = Roll.sight.blocks.lastOrNull()
         val said = items.map { item -> names.getOrPut(if (item === Kadry.Foot) last else item.block, { said(if (item === Kadry.Foot) last else item.block) }) }

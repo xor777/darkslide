@@ -17,6 +17,7 @@ import app.darkslide.core.frameCopy
 import app.darkslide.core.toEngine
 import app.darkslide.roll.Gallery
 import app.darkslide.roll.small
+import app.darkslide.shell.ReadyEvent
 import app.darkslide.shell.Shell
 import app.darkslide.shell.sceneSource
 import app.darkslide.stage.Stage
@@ -49,16 +50,25 @@ internal object Demos {
 
     fun init() {
         val prefs = Shell.app.getSharedPreferences("roll", Context.MODE_PRIVATE)
-        val before = prefs.getStringSet("demos", null).orEmpty().toSet()
+        var before = prefs.getStringSet("demos", null).orEmpty().toSet()
         developed = before
+        // the system took the process and the histories came back with the model: they began with the ones of then
+        UI.on("ready") {
+            if ((it as ReadyEvent).info.from == "hot") before = prefs.getStringSet("demosBefore", null)?.toSet() ?: before
+            else prefs.edit().putStringSet("demosBefore", before).apply()
+        }
         UI.on<HistoryEvent> {
             val id = State.frameId
             if (id == "own") return@on
-            // the history begins with the process: a run that came back to its beginning undoes only what was done since
-            val now = if (it.n > 1) developed + id else if (id in before) developed else developed - id
+            // the history begins with the process: a way back to its beginning undoes only what was done since
+            val now = if (it.i > 0) developed + id else if (id in before) developed else developed - id
+            if (stale.add(id)) Shell.scope.launch(Dispatchers.IO) { file(id).delete() }
             if (now != developed) { developed = now; prefs.edit().putStringSet("demos", now).apply() }
         }
     }
+
+    /** Changed since its picture was taken: if it is left by another way than the sheet, the picture is drawn when the sheet opens. */
+    private val stale = HashSet<String>()
 
     /** As they were shot, and as developed. Compose state. */
     private val plain = mutableStateMapOf<String, Bitmap>()
@@ -80,6 +90,7 @@ internal object Demos {
     fun took(id: String, b: Bitmap) {
         if (id !in developed) return
         pictures[id] = b
+        stale.remove(id)
         Shell.scope.launch(Dispatchers.IO) {
             runCatching {
                 val f = file(id)
@@ -98,6 +109,8 @@ internal object Demos {
             for (id in ids) {
                 if (id in developed && id !in pictures) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file(id).path) }?.let { if (id !in pictures) pictures[id] = it }
                 if (id !in plain) withContext(Dispatchers.IO) { scene(id) }?.let { plain[id] = it }
+                // the one in hand brings its own picture (Kadry.photograph)
+                if (id in developed && id != State.frameId && (id in stale || id !in pictures)) look(id)?.let { took(id, it) }
             }
         }
     }
