@@ -13,13 +13,13 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 
-private fun asset(name: String): String {
+internal fun asset(name: String): String {
     // unit tests run with the module folder as the working directory
     val f = sequenceOf(File("src/main/assets/film/$name"), File("film/src/main/assets/film/$name")).first { it.exists() }
     return f.readText(Charsets.UTF_8)
 }
 
-private val catalogue: Catalogue by lazy { Catalogue.parse(asset("catalogue.json")) }
+internal val catalogue: Catalogue by lazy { Catalogue.parse(asset("catalogue.json")) }
 
 private fun doubles(v: Any?): DoubleArray = Json.arr(v).map { it as Double }.toDoubleArray()
 
@@ -221,14 +221,21 @@ class LookMathsTest {
         assertEquals(c["HALATION_SKIRT"], LookMaths.HALATION_SKIRT)
         assertEquals(c["DEFAULT_UNDO_CONTRAST"], 1.25)
         assertEquals(c["DEFAULT_EMISSIVE_GAIN"], 24.0)
+        assertEquals(c["REV"], SpectralTables.REV.toDouble())
+        assertEquals(c["NOISE_SIZE"], Noise.SIZE.toDouble())
+        assertEquals(c["NOISE_SEED"], Noise.SEED.toDouble())
+        assertEquals(c["KEPT_TABLES"], mapOf("film" to TableCache.STRIPS.toDouble(), "print" to TableCache.PRINTS.toDouble()))
     }
 
     @Test fun `the shaders are all there and say what they are`() {
         val s = ShaderSources.parse(asset("shaders.json"))
         for (n in listOf("VERTEX_SHADER", "GLSL_HEAD", "GLSL_HASH", "GLSL_GLOW_CODEC", "GLSL_SCENE",
-            "FS_GLOW_SOURCE", "FS_GLOW_DOWN", "FS_GLOW_UP", "FS_DEVELOP", "FS_MIPMAP")) assertTrue(n, s[n].isNotBlank())
+            "FS_GLOW_SOURCE", "FS_GLOW_DOWN", "FS_GLOW_UP", "FS_DEVELOP", "FS_MIPMAP",
+            "GLSL_TABLES", "GLSL_KNEE", "FS_DEVELOP_TABLES", "FS_FILTER", "TABLE_CONSTANTS")) assertTrue(n, s[n].isNotBlank())
         assertTrue(s["GLSL_HEAD"].startsWith("#version 300 es"))
         assertTrue(s["FS_DEVELOP"].contains("uniform vec4 uGrain"))
+        assertTrue(s["FS_DEVELOP_TABLES"].contains("uniform vec4 uGrain"))
+        assertTrue(s["FS_GLOW_SOURCE"].contains("#ifdef GLOW_LAYERS"))
     }
 
     @Test fun `halation weights sum to one and slide with the radius`() {

@@ -8,6 +8,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -34,6 +37,8 @@ private val packBytes: ByteArray by lazy {
     sequenceOf(File("src/main/assets/film/spectral.bin"), File("film/src/main/assets/film/spectral.bin")).first { it.exists() }.readBytes()
 }
 private val pack: SpectralPack by lazy { SpectralPack.read(packBytes) }
+
+private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 private fun refused(what: () -> Unit): Boolean = try {
     what()
@@ -67,6 +72,9 @@ private object Vectors {
 /** Half floats as numbers in a row, so that neighbours differ by 1 and both zeros are one. */
 private fun rank(h: Short): Int = if (h < 0) -(h.toInt() and 0x7fff) else h.toInt()
 
+/** From this mean density on a slide takes the whole spread of saturation. */
+private const val CLEAR = 0.4
+
 /** What a shader makes of a colour from nothing but the tables and the uniforms. */
 private class ShaderChain(private val set: TableSet, private val u: SpectralUniforms) {
     val linear = DoubleArray(3)
@@ -81,7 +89,7 @@ private class ShaderChain(private val set: TableSet, private val u: SpectralUnif
         val p: DoubleArray
         if (u.slide) {
             val m = DoubleArray(3) { d[it] - u.grey[it] }.average()
-            val t = (d.average() / 0.4).coerceIn(0.0, 1.0)
+            val t = (d.average() / CLEAR).coerceIn(0.0, 1.0)
             val w = 1 + (u.spread - 1) * t * t * (3 - 2 * t)
             p = DoubleArray(3) { (u.grey[it] + m + w * (d[it] - u.grey[it] - m)).coerceIn(0.0, u.dmax[it]) }
         } else {
@@ -107,17 +115,21 @@ private object Knee {
         doubleArrayOf(0.401288, 0.650173, -0.051461), doubleArrayOf(-0.250268, 1.204414, 0.045854), doubleArrayOf(-0.002079, 0.048952, 0.953127),
     )
     private val XYZ = arrayOf(doubleArrayOf(0.4124, 0.3576, 0.1805), doubleArrayOf(0.2126, 0.7152, 0.0722), doubleArrayOf(0.0193, 0.1192, 0.9505))
-    private val FL = (1.0 / 321).pow(4).let { 0.2 * it * 320 + 0.1 * (1 - it).pow(2) * cbrt(320.0) }
+    val FL = (1.0 / 321).pow(4).let { 0.2 * it * 320 + 0.1 * (1 - it).pow(2) * cbrt(320.0) }
     private val gain = doubleArrayOf(0.3127 / 0.329, 1.0, 0.3583 / 0.329).let { d65 ->
         val d = 1 - exp(-106 / 92.0) / 3.6
         DoubleArray(3) { d / dot(C16[it], d65) + 1 - d }
     }
-    private val to = DoubleArray(9) { i -> gain[i / 3] * (0 until 3).sumOf { C16[i / 3][it] * XYZ[it][i % 3] } }
-    private val from = SpectralLook.inverse(to)
+    val to = DoubleArray(9) { i -> gain[i / 3] * (0 until 3).sumOf { C16[i / 3][it] * XYZ[it][i % 3] } }
+    val from = SpectralLook.inverse(to)
     private val white = doubleArrayOf(0.3127 / 0.329, 1.0, 0.3583 / 0.329).let { d65 -> response(DoubleArray(3) { dot(C16[it], d65) * gain[it] }) }
-    private val Aw = 2 * white[0] + white[1] + white[2] / 20
-    private val K = (1.64 - 0.29.pow(0.2)).pow(0.73) * FL.pow(0.25)
-    private val cz = 0.69 * (1.48 + sqrt(0.2))
+    val Aw = 2 * white[0] + white[1] + white[2] / 20
+    val K = (1.64 - 0.29.pow(0.2)).pow(0.73) * FL.pow(0.25)
+    val cz = 0.69 * (1.48 + sqrt(0.2))
+
+    val P = 50000 / 13.0 * 0.725 * 5.0.pow(0.2)
+    const val J_LO = 1.0
+    const val J_HI = 110.0
 
     private fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
     private fun response(v: DoubleArray) = DoubleArray(3) {
@@ -134,7 +146,7 @@ private object Knee {
         if (rho < 1e-4 || light <= 0) return DoubleArray(3) { max(rgb[it], 0.0) }
         val h = atan2(b, a)
         val j = (light / Aw).pow(cz)
-        val e = 0.25 * (cos(h + 2) + 3.8) * 50000 / 13 * 0.725 * 5.0.pow(0.2)
+        val e = 0.25 * (cos(h + 2) + 3.8) * P
         val w = sqrt(j) * K
         val m = ln1p(0.0228 * (e * rho / (r[0] + r[1] + 1.05 * r[2] + 0.305)).pow(0.9) * w)
         val top = 0.0228 * max(largest(table, 170 * j / (1 + 0.7 * j), h), 1e-6)
@@ -153,9 +165,9 @@ private object Knee {
         return SpectralLook.times(from, back)
     }
 
-    /** The table goes round in hue and holds its ends in lightness, 1..110. */
+    /** The table goes round in hue and holds its ends in lightness, [J_LO]..[J_HI]. */
     private fun largest(t: Table, lightness: Double, h: Double): Double {
-        val y = ((lightness - 1) / 109).coerceIn(0.0, 1.0) * (t.height - 1)
+        val y = ((lightness - J_LO) / (J_HI - J_LO)).coerceIn(0.0, 1.0) * (t.height - 1)
         val j = min(y.toInt(), t.height - 2)
         val x = (h + Math.PI) / (2 * Math.PI) * t.width
         val i = floor(x).toInt()
@@ -170,8 +182,7 @@ private object Knee {
 
 class SpectralPackTest {
     @Test fun `the pack is the one the vectors belong to`() {
-        val sum = MessageDigest.getInstance("SHA-256").digest(packBytes).joinToString("") { "%02x".format(it) }
-        assertEquals("run android/tools/gen-spectral-vectors.mjs", Vectors.header["pack"], sum)
+        assertEquals("run android/tools/gen-spectral-vectors.mjs", Vectors.header["pack"], sha256(packBytes))
     }
 
     @Test fun `fourteen films and six papers, whole`() {
@@ -207,6 +218,136 @@ class SpectralPackTest {
         }
         assertTrue(refused { Half.of(65520.0) })
         assertTrue(refused { Half.of(Double.NaN) })
+    }
+}
+
+/** What the renderer takes beside the tables: constants of the shaders, the map of profiles, the noise. */
+class TableShadersTest {
+    private val shaders = ShaderSources.parse(asset("shaders.json"))
+
+    private fun read(text: String): Map<String, List<Double>> {
+        val line = Regex("const (float|vec3|mat3) (\\w+) = (?:\\1\\()?([^()]+)\\)?;")
+        return text.trimEnd().lines().associate { l ->
+            val (type, name, numbers) = requireNotNull(line.matchEntire(l)) { "not a constant: $l" }.destructured
+            val v = numbers.split(", ")
+            // GLSL has no float without a point or an exponent
+            assertTrue(l, v.size == mapOf("float" to 1, "vec3" to 3, "mat3" to 9)[type] && v.all { Regex("[.eE]").containsMatchIn(it) })
+            name to v.map { it.toDouble() }
+        }
+    }
+
+    /** Nine digits, as the constants are written. */
+    private fun nine(v: Double) = BigDecimal(v).round(MathContext(9, RoundingMode.HALF_UP)).toDouble()
+
+    @Test fun `the tables are read by the numbers they are built by`() {
+        val written = read(shaders["TABLE_CONSTANTS"])
+        val exposure = pack.films.values.map { it.exposure }
+        assertTrue(exposure.all { it.width == exposure[0].width && it.height == exposure[0].width })
+        val own = mapOf(
+            "EXPO" to exposure[0].width.toDouble(),
+            "STRIP" to SpectralTables.STRIP.toDouble(), "STRIP_LO" to SpectralTables.STRIP_LO, "STRIP_HI" to SpectralTables.STRIP_HI,
+            "PAPER_LO" to SpectralTables.PAPER_LO, "PAPER_HI" to SpectralTables.PAPER_HI, "PRINT_LO" to SpectralTables.PRINT_LO,
+            "HUES" to pack.chroma.width.toDouble(), "LIGHTS" to pack.chroma.height.toDouble(),
+            "TINY" to SpectralTables.TINY, "NOISE" to Noise.SIZE.toDouble(),
+            // the builders have no use for these three: they are what the chain of this file reads the tables with
+            "J_LO" to Knee.J_LO, "J_HI" to Knee.J_HI, "CLEAR" to CLEAR,
+        )
+        for ((name, v) in own) assertEquals(name, listOf(nine(v)), written[name])
+        assertEquals(SpectralLook.LUMA.toList(), written["LUMA"])
+        // computed on both sides, so the last digits may differ
+        fun columns(m: DoubleArray) = DoubleArray(9) { m[it % 3 * 3 + it / 3] }
+        val computed = mapOf(
+            "CAM_FL" to doubleArrayOf(Knee.FL), "CAM_AW" to doubleArrayOf(Knee.Aw), "CAM_K" to doubleArrayOf(Knee.K),
+            "CAM_CZ" to doubleArrayOf(Knee.cz), "CAM_P" to doubleArrayOf(Knee.P), "CAM_TO" to columns(Knee.to), "CAM_FROM" to columns(Knee.from),
+        )
+        for ((name, v) in computed) for (i in v.indices) assertEquals("$name $i", 1.0, written.getValue(name)[i] / v[i], 1e-8)
+        assertEquals("a constant that nothing here is held against", own.keys + computed.keys + "LUMA", written.keys)
+    }
+
+    @Test fun `the numbers of the texture filter come last`() {
+        for ((steps, shift) in listOf(256 to 0.0, 256 to 0.5 / 256, 1024 to 0.5 / 1024)) {
+            val text = TableShaders.constants(shaders, TableFilter(steps, shift))
+            assertTrue(text.startsWith(shaders["TABLE_CONSTANTS"]))
+            val all = read(text)
+            assertEquals(listOf("FILTER_STEPS", "FILTER_SHIFT"), all.keys.toList().takeLast(2))
+            assertEquals(listOf(steps.toDouble()), all["FILTER_STEPS"])
+            assertEquals(listOf(shift), all["FILTER_SHIFT"])
+        }
+    }
+
+    @Test fun `the texts stand in the order they need each other in`() {
+        for (rgba8 in listOf(false, true)) for (forced in listOf(false, true)) {
+            val filter = TableFilter(256, 0.0, forced)
+            val text = TableShaders.develop(shaders, rgba8, filter)
+            assertTrue(text.startsWith("#version 300 es"))
+            val parts = listOf("TABLE_CONSTANTS", "GLSL_HASH", "GLSL_GLOW_CODEC", "GLSL_SCENE", "GLSL_TABLES", "GLSL_KNEE", "FS_DEVELOP_TABLES").map { text.indexOf(shaders[it]) }
+            assertTrue(parts.toString(), parts[0] > 0 && parts == parts.sorted())
+            assertEquals(rgba8, "#define GLOW_RGBA8\n" in text)
+            assertEquals(forced, "#define FILTER_CUT_HERE\n" in text)
+        }
+        val source = TableShaders.glowSource(shaders, TableFilter(256, 0.0))
+        assertTrue("#define GLOW_LAYERS\n" in source && source.endsWith(shaders["FS_GLOW_SOURCE"]) && "#define GLOW_RGBA8" !in source.substringBefore(shaders["GLSL_HASH"]))
+        assertTrue("#define CUBE" in TableShaders.probe(shaders, true) && "#define CUBE" !in TableShaders.probe(shaders, false))
+    }
+
+    /** What a filter of so many steps gives at the places of the probe, as a half float at the end. */
+    private fun ramp(steps: Int, round: (Double) -> Double) = TableFilter.ramp(FloatArray(TableFilter.PLACES) {
+        Half.toDouble(Half.of(round((it + 0.5) / TableFilter.PLACES * steps) / steps)).toFloat()
+    })
+
+    @Test fun `the steps of a texture filter are counted, and cutting is told from rounding`() {
+        for (steps in listOf(32, 64, 256, 512)) {
+            val rounded = ramp(steps, LookMaths::jsRound)
+            val cut = ramp(steps, ::floor)
+            assertEquals(steps to false, rounded.steps to rounded.cuts)
+            assertEquals(steps to true, cut.steps to cut.cuts)
+            assertEquals(0.0, TableFilter.of(rounded, rounded).shift, 0.0)
+            assertEquals(0.5 / steps, TableFilter.of(cut, cut).shift, 0.0)
+            assertEquals(steps, TableFilter.of(cut, cut).steps)
+        }
+        val fine = TableFilter.ramp(FloatArray(TableFilter.PLACES) { (it + 0.5f) / TableFilter.PLACES })
+        assertTrue(fine.steps == 0 && !fine.cuts && !fine.failed)
+        assertEquals(256, TableFilter.of(fine, fine).steps)
+    }
+
+    @Test fun `a reading that is no ramp says nothing about the filter`() {
+        val black = TableFilter.ramp(FloatArray(TableFilter.PLACES))
+        val white = TableFilter.ramp(FloatArray(TableFilter.PLACES) { 1f })
+        val few = ramp(8, ::floor)
+        assertTrue(black.failed && white.failed && few.failed)
+        assertEquals(0.0, TableFilter.of(black, black).shift, 0.0)
+        // the flat tables speak for the cubes when those could not be read
+        assertEquals(0.5 / 256, TableFilter.of(ramp(256, ::floor), black).shift, 0.0)
+        assertEquals(0.0, TableFilter.of(ramp(256, ::floor), ramp(256, LookMaths::jsRound)).shift, 0.0)
+    }
+
+    @Test fun `fifteen films and six papers have a profile, black-and-white none`() {
+        val profiles = Profiles.parse(asset("profiles.json"))
+        val named = Json.obj(Json.parse(asset("profiles.json")))
+        assertEquals(15, Json.obj(named["films"]).size)
+        assertEquals(6, Json.obj(named["papers"]).size)
+        assertTrue(Json.obj(named["films"]).keys.all { catalogue.filmById(it) != null } && Json.obj(named["papers"]).keys.all { catalogue.paperById(it) != null })
+        for (f in catalogue.films) for (p in if (f.type == FilmType.SLIDE) listOf(null) else catalogue.papersOf(f)) {
+            val pair = profiles.of(f, p)
+            assertEquals("${f.id} on ${p?.id}", f.type == FilmType.BW, pair == null)
+            if (pair == null) continue
+            assertEquals(f.id, f.type == FilmType.SLIDE, pack.film(pair.film).positive)
+            assertEquals(f.id, p == null, pair.paper == null)
+            if (pair.paper != null) assertTrue(f.id, pair.film in pack.paper(pair.paper).filters)
+        }
+        fun of(film: String, paper: String?) = profiles.of(catalogue.filmById(film)!!, catalogue.paperById(paper))
+        assertEquals(ProfilePair("kodak_vision3_500t", "kodak_2383", "none"), of("cs800t", "v2383"))
+        assertEquals(ProfilePair("kodak_vision3_500t", "kodak_2383", null), of("v3_500t", "v2383"))
+        assertEquals(ProfilePair("fujifilm_velvia_100", null, null), of("velvia50", null))
+        assertEquals("a paper without a profile", null, of("portra400", "multigrade"))
+        assertEquals("a negative without a paper", null, of("portra400", null))
+        assertEquals(listOf("cs800t"), Json.obj(named["films"]).filterValues { "antihalation" in Json.obj(it) }.keys.toList())
+    }
+
+    @Test fun `the noise is the mockup's to the byte`() {
+        val bytes = Noise.bytes()
+        assertEquals(Noise.SIZE * Noise.SIZE * 4, bytes.size)
+        assertEquals("a70e7cc33f0781de8fb3241829954b61dd814a2aa188726284c740ecb38e13ea", sha256(bytes))
     }
 }
 

@@ -201,8 +201,8 @@ internal object SpectralLook {
 
     // ---- white, black and grey ----------------------------------------------------------------------
 
-    /** For a paper, or for a slide when [strip] is null. film is read only with [Black.FRAME]. */
-    fun finish(pack: SpectralPack, medium: Medium, view: Table, strip: Table?, film: FilmProfile, black: Black): Finish {
+    /** For a paper, or for a slide when [strip] is null. The film counts, and must be there, only with [Black.FRAME]. */
+    fun finish(pack: SpectralPack, medium: Medium, view: Table, strip: Table?, film: FilmProfile?, black: Black): Finish {
         fun seen(d: DoubleArray): Double {
             val xyz = SpectralTables.through(medium.dyes, medium.band, SpectralTables.viewWeights(medium), d)
             for (c in 0 until 3) xyz[c] += SpectralTables.TINY
@@ -212,7 +212,7 @@ internal object SpectralLook {
         val wanted = decode(WHITE_CODE / 255)
         val line: Finish
         if (medium is PaperProfile) {
-            val dark = if (black == Black.PAPER) medium.dmax else frame(pack, film, medium)
+            val dark = if (black == Black.PAPER) medium.dmax else frame(pack, requireNotNull(film), medium)
             val scale = (wanted - decode(BLACK_CODE.getValue(medium.name) / 255)) / (white - seen(dark))
             line = Finish(scale, wanted - scale * white, DoubleArray(3))
         } else {
@@ -301,7 +301,10 @@ internal object SpectralLook {
 
     // ---- pieces ---------------------------------------------------------------------------------------
 
-    private fun luminance(rgb: DoubleArray) = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    /** Share of red, green and blue in the luminance. */
+    val LUMA = doubleArrayOf(0.2126, 0.7152, 0.0722)
+
+    private fun luminance(rgb: DoubleArray) = LUMA[0] * rgb[0] + LUMA[1] * rgb[1] + LUMA[2] * rgb[2]
 
     private fun decode(v: Double) = if (v <= 0.0031308 * 12.92) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
 

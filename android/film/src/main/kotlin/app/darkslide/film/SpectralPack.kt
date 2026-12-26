@@ -92,6 +92,8 @@ internal class SpectralPack private constructor(
     fun paper(name: String): PaperProfile = requireNotNull(papers[name]) { "spectral: no paper $name" }
 
     companion object {
+        const val ASSET = "film/spectral.bin"
+
         /** 380..780 nm by 5. */
         const val BANDS = 81
 

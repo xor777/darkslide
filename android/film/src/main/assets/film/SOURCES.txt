@@ -1,6 +1,8 @@
 c75e7102c161e9952af1ddde155a62f6a09ab6a7c9b00f30fdd34a4184294970  prototype/js/engine.js
 31eed4308c9d977d56bea5e0f456339bcf3a420b87d8c51cb23525291bb0b7d5  prototype/js/films.js
 5ba3d25356b4eba94d78e07ca0efbeedde7728e9af72b4a89dabbe02ac3f5be6  prototype/js/scenes.js
+cf8bd904b25f1d0eb701a2c8ee910270f55168cf2fdd40c32fb18bc551f07003  prototype/js/spectral.js
+358824a5f9269eedfbcfc4c409d3bc9053755f1014d53fcca5fea094bcdf50b9  prototype/js/profiles.js
 
 # spectral.bin и prototype/js/spectral-data.js: собраны android/tools/gen-spectral.mjs. spektrafilm, автор Andrea Volpato, https://github.com/andreavolpato/spektrafilm, коммит 3bb2c2d2801ff68b92019cf1dbcbb133d60832bc, CC BY-SA 4.0. colour-tables.json: таблицы из colour-science 0.4.7, BSD-3-Clause.
 76d629501783ae52e8d63aee1e054c1e1a9713b9fe7d36fb306e25b1d14b24e9  spektrafilm-data/license/SPEKTRAFILM_LICENSE.txt

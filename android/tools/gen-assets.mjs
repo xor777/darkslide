@@ -10,9 +10,12 @@
  * Reads   prototype/js/engine.js   (the GLSL sources and the defaults; loaded as a module)
  *         prototype/js/films.js    (20 films, 7 print media)
  *         prototype/js/scenes.js   (the three demo scenes, painted on a browser canvas)
+ *         prototype/js/spectral.js (sizes and axes of the tables of measured profiles)
+ *         prototype/js/profiles.js (which film and paper has which profile)
  * Writes  android/film/src/main/assets/film/
  *           catalogue.json         { films, papers, defaultParams, constants }
- *           shaders.json           the GLSL ES 3.00 sources as the web engine compiles them
+ *           shaders.json           the GLSL ES 3.00 sources as the web engine compiles them, and its constants
+ *           profiles.json          { films, papers }: by the id of the catalogue, the names of their measured profiles
  *           <id>_base.png, <id>_emissive.png, <id>.json   a scene's two layers and its numbers; id: night, golden, target
  *           SOURCES.txt            sha256 of the files read
  */
@@ -33,6 +36,7 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const FilmLab = require(path.join(proto, 'js/engine.js'));
 require(path.join(proto, 'js/films.js'));
+require(path.join(proto, 'js/spectral.js'));
 
 function sha(file) { return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'); }
 
@@ -67,22 +71,61 @@ function literal(name) {
   return m[1];
 }
 
+// The whole statement is run: it may declare several names, and its values are literals.
 function constant(name) {
-  const m = new RegExp('\\n  var ' + name + ' = ([^;]+);').exec(engineText);
+  const m = new RegExp('\\n  (var (?:[^;\\n]*[ ,])?' + name + ' = [^;]+;)').exec(engineText);
   if (!m) throw new Error('engine.js: the constant ' + name + ' was not found');
-  return JSON.parse(m[1]);
+  return new Function(m[1] + ' return ' + name + ';')();
+}
+
+/** The text of a function that stands at the top level of engine.js. */
+function code(name) {
+  const m = new RegExp('\\n  function ' + name + '\\([^]*?\\n  }\\n').exec(engineText);
+  if (!m) throw new Error('engine.js: the function ' + name + ' was not found');
+  return m[0];
 }
 
 const SHADERS = ['VERTEX_SHADER', 'GLSL_HEAD', 'GLSL_HASH', 'GLSL_GLOW_CODEC', 'GLSL_SCENE',
-  'FS_GLOW_SOURCE', 'FS_GLOW_DOWN', 'FS_GLOW_UP', 'FS_DEVELOP', 'FS_MIPMAP'];
+  'FS_GLOW_SOURCE', 'FS_GLOW_DOWN', 'FS_GLOW_UP', 'FS_DEVELOP', 'FS_MIPMAP',
+  'GLSL_TABLES', 'GLSL_KNEE', 'FS_DEVELOP_TABLES', 'FS_FILTER'];
 const CONSTANTS = ['MAX_SOURCE_EDGE', 'GLOW_LONG_EDGE', 'GLOW_LEVELS', 'GLOW_RANGE_LIMIT', 'SCRATCH_SIZE',
-  'AREA_TEXELS', 'BLOOM_WEIGHTS', 'HALATION_STAGE', 'HALATION_SKIRT', 'DEFAULT_UNDO_CONTRAST', 'DEFAULT_EMISSIVE_GAIN'];
+  'AREA_TEXELS', 'BLOOM_WEIGHTS', 'HALATION_STAGE', 'HALATION_SKIRT', 'DEFAULT_UNDO_CONTRAST', 'DEFAULT_EMISSIVE_GAIN',
+  'REV', 'NOISE_SIZE', 'NOISE_SEED', 'KEPT_TABLES'];
 
 const shaders = { generatedFrom: 'prototype/js/engine.js', constants: {}, sources: {} };
 SHADERS.forEach(function (n) { shaders.sources[n] = literal(n); });
 CONSTANTS.forEach(function (n) { shaders.constants[n] = constant(n); });
+shaders.sources.TABLE_CONSTANTS = tableConstants();
 fs.writeFileSync(path.join(outDir, 'shaders.json'), JSON.stringify(shaders, null, 1) + '\n');
-console.log('shaders.json:', SHADERS.length, 'sources,', CONSTANTS.length, 'constants');
+console.log('shaders.json:', Object.keys(shaders.sources).length, 'sources,', CONSTANTS.length, 'constants');
+
+// What tableConstants() of engine.js writes in front of the shaders that read tables, without the last two lines: how the
+// texture filter behaves is found out on the device, and the renderer adds them (TableShaders.kt).
+function tableConstants() {
+  const text = new Function('S', 'NOISE_SIZE', code('columns') + code('tableConstants') + 'return tableConstants(S, { steps: 256, shift: 0 });')(
+    FilmLab.spectral, shaders.constants.NOISE_SIZE);
+  const own = 'const float FILTER_STEPS = 256.0;\nconst float FILTER_SHIFT = 0.0;\n';
+  if (!text.endsWith(own)) throw new Error('engine.js: tableConstants() does not end with the two numbers of the filter');
+  return text.slice(0, -own.length);
+}
+
+// ---- measured profiles ----------------------------------------------------------------------------
+// js/profiles.js marks the records of the catalogue in memory. The marks are read here and taken off again: the catalogue
+// of the app has no field for them.
+
+require(path.join(proto, 'js/spectral-data.js'));
+require(path.join(proto, 'js/profiles.js'));
+const pack = FilmLab.spectral.pack(), profiles = { generatedFrom: 'prototype/js/profiles.js', films: {}, papers: {} };
+FilmLab.films.forEach(function (f) {
+  if (f.model !== 'profile') return;
+  profiles.films[f.id] = { profile: f.profile };
+  // the class of the halation only where it is not the profile's own
+  if (f.antihalation !== pack.films[f.profile].antihalation) profiles.films[f.id].antihalation = f.antihalation;
+});
+FilmLab.papers.forEach(function (p) { if (p.model === 'profile') profiles.papers[p.id] = p.profile; });
+FilmLab.useProfiles(false);
+fs.writeFileSync(path.join(outDir, 'profiles.json'), JSON.stringify(profiles, null, 1) + '\n');
+console.log('profiles.json:', Object.keys(profiles.films).length, 'films,', Object.keys(profiles.papers).length, 'papers');
 
 // ---- fixture for the unit tests -----------------------------------------------------------------
 // What the web engine's own model (FilmLab.model) answers for every film on every one of its print
@@ -190,7 +233,7 @@ if (args.indexOf('--scene') >= 0) {
 
 // The lines under '# spectral.bin' belong to gen-spectral.mjs and stay as they are.
 
-const read = ['js/engine.js', 'js/films.js', 'js/scenes.js'], list = path.join(outDir, 'SOURCES.txt');
+const read = ['js/engine.js', 'js/films.js', 'js/scenes.js', 'js/spectral.js', 'js/profiles.js'], list = path.join(outDir, 'SOURCES.txt');
 const before = fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : '', spectral = before.indexOf('# spectral.bin');
 fs.writeFileSync(list, read.map(function (f) { return sha(path.join(proto, f)) + '  prototype/' + f; }).join('\n') + '\n'
   + (spectral < 0 ? '' : '\n' + before.slice(spectral)));
