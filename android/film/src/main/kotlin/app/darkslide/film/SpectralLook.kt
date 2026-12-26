@@ -69,7 +69,8 @@ internal class SpectralUniforms(
 /**
  * What goes with the tables of [SpectralTables]: white, black and grey of a medium, the offsets that keep grey neutral at
  * every push and saturation, and the laws of the controls. The twin of sections 5, 7 and 8 of prototype/js/spectral.js.
- * Grey is solved on the tables as a shader reads them, half floats and filter fractions of 8 bits included.
+ * Grey is solved on the tables as a shader reads them, half floats and filter fractions of 8 bits included; the exposure
+ * table alone is mixed in full, because the shader mixes its texels itself.
  */
 internal object SpectralLook {
     const val GREY = LookMaths.MID_GREY
@@ -150,7 +151,8 @@ internal object SpectralLook {
 
     /**
      * Log exposure of the film's layers for a colour of linear sRGB. Node (u, v) of the film's table is the colour
-     * (u, v (1 - u), (1 - u)(1 - v)); it holds square roots, and the light's amount is a factor.
+     * (u, v (1 - u), (1 - u)(1 - v)); it holds square roots, and the light's amount is a factor. The four texels around a
+     * place are mixed in full, without the steps of a texture's filter: the shader reads them one by one.
      */
     fun logExposure(film: FilmProfile, r: Double, g: Double, b: Double): DoubleArray {
         val t = film.exposure
@@ -160,8 +162,8 @@ internal object SpectralLook {
         val y = LookMaths.clamp(g / max(g + b, 1e-9), 0.0, 1.0) * last
         val i = min(x.toInt(), last - 1)
         val j = min(y.toInt(), last - 1)
-        val fx = fraction(x - i)
-        val fy = fraction(y - j)
+        val fx = x - i
+        val fy = y - j
         val o = j * t.width + i
         return DoubleArray(3) { c ->
             val v = (t.at(o, c) * (1 - fx) + t.at(o + 1, c) * fx) * (1 - fy) +

@@ -10,7 +10,8 @@
  * Two chains lead from light to colour, and both live here:
  *   exact    sums over wavelengths in double precision. With { reference: true } it is spektrafilm as published, without
  *            the lightness knee, and is compared with a separate port of it.
- *   tables   what the shader does: half-float tables read with bilinear and trilinear filters of 8-bit fractions.
+ *   tables   what the shader does: half-float tables read with bilinear and trilinear filters of 8-bit fractions; only
+ *            the exposure of the film is mixed from its four texels in full, because the shader does that itself.
  * They differ in the tables only; the wanted departures from spektrafilm (white and black of the medium, neutral grey,
  * the pivot of the grade) are in both and go away with { reference: true }.
  *
@@ -528,7 +529,7 @@
    * place that row 0 leads to. On a slide the place of grey is known only after the solve, and the couplers are weak.
    */
   function steady(t, film, curves, inner, amount) {
-    var M = film.couplers, x = exposure(film, stepped)([GREY, GREY, GREY]).map(function (v) { return log10(v + TINY); });
+    var M = film.couplers, x = exposure(film)([GREY, GREY, GREY]).map(function (v) { return log10(v + TINY); });
     function held(s) { return [0, 1, 2].map(function (c) { return x[c] - (s[0] * M[0][c] + s[1] * M[1][c] + s[2] * M[2][c]) * amount; }); }
     function wanted(set, y) { return y.map(function (v, c) { return at(set[c], (v - FIRST) / STEP); }); }
     /** Moves the texels of a row around the places y so that they read as v; answers what they then read. */
@@ -650,15 +651,15 @@
 
   /**
    * Exposure of the layers from the film's table. Its node (u, v) is the colour (u, v (1 - u), (1 - u)(1 - v)); it holds
-   * square roots, and the light's amount is a factor.
+   * square roots, and the light's amount is a factor. The four texels around a place are mixed in full: the shader reads
+   * them one by one and mixes them itself, so the steps of a texture's filter do not come in here.
    */
-  function exposure(film, fraction) {
+  function exposure(film) {
     var v = film.roots, last = EXPO - 1;
     if (!v) { v = film.roots = new Float64Array(film.exposure.length); for (var i = 0; i < v.length; i++) v[i] = fromHalf(film.exposure[i]); }
-    fraction = fraction || function (f) { return f; };
     return function (E) {
       var s = E[0] + E[1] + E[2] + 1e-9, x = clamp(E[0] / s, 0, 1) * last, y = clamp(E[1] / Math.max(E[1] + E[2], 1e-9), 0, 1) * last;
-      var i = Math.min(Math.floor(x), last - 1), j = Math.min(Math.floor(y), last - 1), a = fraction(x - i), b = fraction(y - j);
+      var i = Math.min(Math.floor(x), last - 1), j = Math.min(Math.floor(y), last - 1), a = x - i, b = y - j;
       return [0, 1, 2].map(function (c) {
         var o = (j * EXPO + i) * 3 + c, n = o + EXPO * 3;
         var t = (v[o] * (1 - a) + v[o + 3] * a) * (1 - b) + (v[n] * (1 - a) + v[n + 3] * a) * b;
@@ -719,8 +720,8 @@
    *   black          'paper' (default): the paper's full dye density prints at its black; 'frame': an unexposed frame does
    *   cast           true: a slide keeps its own tint in grey, and only the lightness of grey is set
    *   reference      true: no finish, no grey solve, the grade turns around log exposure 0
-   *   expose         exposure of the layers for the exact chain, E -> triple. Default: the pack's table without rounded
-   *                  fractions, the one part of the exact chain that is not a sum over wavelengths
+   *   expose         exposure of the layers for the exact chain, E -> triple. Default: the pack's table, the one part of
+   *                  the exact chain that is not a sum over wavelengths
    *   printNodes, viewNodes, fractions    sizes of the cubes; steps of a texture's filter, default 256, 0 for none
    *   pack           a pack to use in place of the page's own
    *   keep           (name, make) -> table: where the tables are kept. name says what a table is made from: the same name,
@@ -835,7 +836,7 @@
           P.largest = P.largest || Float64Array.from(P.chroma, fromHalf);
           tableStages = {
             tables: kept,
-            expose: exposure(film, filtered), print: paper && cubeReader(kept.print, filtered),
+            expose: exposure(film), print: paper && cubeReader(kept.print, filtered),
             paper: paper && stripReader(kept.paper, 0, PAPER_LO, PAPER_HI, filtered),
             see: function (d) { return mul(matrix, light(d).map(pow10)); },
             chroma: P.largest, fraction: filtered, from: CAM.from
