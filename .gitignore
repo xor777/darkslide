@@ -6,17 +6,31 @@ local.properties
 android/dist/
 *.apk
 *.aab
+captures/
+*.hprof
+
+# pictures of the screen from android/tools/emu-shot.sh
+android/*.png
+shots/
 
 # signing
 *.jks
 *.keystore
+*.p12
+*.pem
 keystore.properties
+.env
 
 # editors and the system
 .idea/
 *.iml
 .vscode/
 .DS_Store
+
+# working drafts, kept out of the repository
+docs/icon/
+docs/layout/
+docs/design/
 
 # local tooling
 .claude/
