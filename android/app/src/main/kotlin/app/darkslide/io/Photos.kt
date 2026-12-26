@@ -85,17 +85,22 @@ fun decode(
 
 /** Lets a long write be left: throws as soon as [off] says so. */
 private class Leaving(private val out: OutputStream, private val off: () -> Boolean) : OutputStream() {
-    override fun write(b: Int) { check(); out.write(b) }
-    override fun write(b: ByteArray, from: Int, n: Int) { check(); out.write(b, from, n) }
-    override fun flush() = out.flush()
+    /** What the file refused first. Bitmap.compress keeps it to itself and only says false. */
+    var refused: IOException? = null
+        private set
+    override fun write(b: Int) { check(); tried { out.write(b) } }
+    override fun write(b: ByteArray, from: Int, n: Int) { check(); tried { out.write(b, from, n) } }
+    override fun flush() = tried { out.flush() }
     override fun close() = out.close()
     private fun check() { if (off()) throw IOException("stopped") }
+    private inline fun tried(write: () -> Unit) = try { write() } catch (e: IOException) { if (refused == null) refused = e; throw e }
 }
 
 /** Packs the picture with its facts into [file]. JPEG at quality 95 (sRGB) or PNG. Blocking; [off] stops it with a CancellationException. */
 fun pack(file: File, bitmap: Bitmap, png: Boolean, facts: PhotoFacts?, off: () -> Boolean) {
+    val out = Leaving(file.outputStream().buffered(1 shl 16), off)
     val ok = try {
-        Leaving(file.outputStream().buffered(1 shl 16), off).use {
+        out.use {
             if (png) {
                 writePng(it, bitmap.width, bitmap.height) { px, y, n -> bitmap.getPixels(px, 0, bitmap.width, 0, y, bitmap.width, n) }
                 true
@@ -106,7 +111,7 @@ fun pack(file: File, bitmap: Bitmap, png: Boolean, facts: PhotoFacts?, off: () -
         throw e
     }
     if (off()) throw CancellationException("stopped")
-    if (!ok) throw IOException("the picture could not be packed")
+    if (!ok) throw IOException("the picture could not be packed", out.refused)
     writeFacts(file, facts, bitmap.width, bitmap.height)
 }
 

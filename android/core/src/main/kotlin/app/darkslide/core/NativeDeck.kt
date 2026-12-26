@@ -37,6 +37,8 @@ internal object NativeDeck {
 
         "save.nohost" to "Нет места",
         "save.nohost.more" to "На устройстве нет места",
+        "save.fail.of" to "Кадр\u00A0{n} не сохранился",           // only here: of a frame that is not in hand
+        "plate.wait" to "В\u00A0очереди",                          // only here: its file waits for another frame's
 
         "hint.turn" to "Вбок по кадру\u00A0— значение",             // only here: one finger on the photo
         "hint.choose" to "Вверх-вниз по кадру\u00A0— ручка",

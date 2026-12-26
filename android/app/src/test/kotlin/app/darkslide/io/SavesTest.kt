@@ -16,7 +16,7 @@ class SavesTest {
 
     private fun slip(key: String, edge: Int = 0, png: Boolean = false) = Slip(key, "content://x/$key", UI.toEngine(model.frame), edge, png)
     /** A tap on «Сохранить» with [key] in hand, as Io does it. */
-    private fun tap(key: String, t: Long): Tap = saves.tap(key, t).also { if (it == Tap.TAKE) saves.take(slip(key)) }
+    private fun tap(key: String, t: Long): Tap = saves.tap(key, t).also { if (it == Tap.TAKE) saves.take(slip(key)) else if (it == Tap.DROP) saves.drop(key) }
 
     // ---- What a tap captures
 
@@ -76,15 +76,36 @@ class SavesTest {
         assertEquals(Tap.TAKE, tap("a", 1000))
     }
 
-    @Test fun aFrameThatWaitsIsNotStoppedAndNotTakenTwice() {
+    @Test fun aSecondTapCallsAWaitingFrameBackAndLeavesTheOthers() {
         tap("a", 0)
         saves.next()
-        tap("b", 1000)
-        assertEquals(Tap.TAKE, tap("b", 2000))
-        assertEquals(1, saves.left)
-        saves.over(2100, made = true)
+        assertEquals(Tap.TAKE, tap("b", 1000))
+        assertEquals("a double tap", Tap.NOTHING, tap("b", 1400))
+        assertEquals(Tap.TAKE, tap("c", 1500))
+        assertTrue(saves.waits("b"))
+        assertEquals(Tap.DROP, tap("b", 2100))
+        assertFalse(saves.waits("b"))
+        assertEquals("the one being made and the other one go on", 1, saves.left)
+        assertEquals("a", saves.now!!.key)
+        assertEquals("nor does a double tap take back what it called back", Tap.NOTHING, tap("b", 2400))
+        assertEquals(Tap.TAKE, tap("b", 2700))
+        saves.over(2800, made = true)
+        assertEquals("c", saves.next()!!.key)
+        saves.over(2900, made = true)
         assertEquals("b", saves.next()!!.key)
-        assertEquals("now it is its own", Tap.STOP, tap("b", 3000))
+        assertEquals("now it is its own", Tap.STOP, tap("b", 3300))
+    }
+
+    @Test fun callingBackTakesEveryFileThatWaitsForTheFrameAndNotTheOneBeingMade() {
+        assertTrue(saves.take(slip("a")))
+        saves.next()
+        assertTrue(saves.take(slip("a", edge = 3000)))
+        assertTrue(saves.take(slip("b")))
+        assertTrue(saves.take(slip("a", png = true)))
+        assertEquals(listOf(3000, 0), saves.drop("a").map { it.edge })
+        assertEquals("a", saves.now!!.key)
+        assertEquals(1, saves.left)
+        assertTrue(saves.drop("a").isEmpty())
     }
 
     @Test fun aLateTapDoesNotSaveTwiceButTheNextFrameIsTakenAtOnce() {

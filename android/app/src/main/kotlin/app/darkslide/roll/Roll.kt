@@ -442,6 +442,9 @@ object Roll {
         return Print(s, f.film, sign(look)).also { prints.add(it); if (key !in marks) lend(it, key, it.film, it.look, state) } to look
     }
 
+    /** The number of the frame a file was asked of, as the edge line counts in the view in sight; null: it is not there. */
+    internal fun number(p: Print): Int? = sight.where(now(p.shot))?.get(0)
+
     /** The file is there. The frame may have been left meanwhile. */
     internal fun printed(p: Print) {
         p.made = true

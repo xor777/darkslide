@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -72,6 +73,7 @@ import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
 import app.darkslide.shell.sceneSource
 import app.darkslide.shell.setAll
+import app.darkslide.shell.settled
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
 import app.darkslide.views.Kadry
@@ -102,10 +104,14 @@ object Io {
     /** A note that stood for less than this, the way of the drawer included, was not read. */
     private const val UNREAD_MS = 1500L
 
-    private enum class Plate(val word: String) { IDLE("top.save"), PRINT("plate.print"), PACK("plate.pack"), DONE("plate.done") }
+    private enum class Plate(val word: String) { IDLE("top.save"), PRINT("plate.print"), PACK("plate.pack"), DONE("plate.done"), WAIT("plate.wait") }
 
-    private var plate by mutableStateOf(Plate.IDLE)
+    private var plate by mutableStateOf(Plate.IDLE)  // of the file being made, whichever frame it is of
     private var progress by mutableFloatStateOf(0f)
+    /** The frame whose file has just come: its plate says so for [DONE_MS]. */
+    private var lastMade by mutableStateOf<String?>(null)
+    /** Raised when the saves change: they are no Compose state, the plate reads them again. */
+    private var turn by mutableIntStateOf(0)
 
     /** The own photo: its frame, the engine's picture and whether that is smaller than the file, what the file says of itself. [thin]: so far only the thumbnail. */
     private class Own(val shot: Shot, val source: FrameSource, val reduced: Boolean, val facts: PhotoFacts?, val thin: Boolean = false) {
@@ -135,7 +141,7 @@ object Io {
     private var badOpen = false                      // the failure in the edge line is a photo that did not open
     private var launch: (() -> Unit)? = null
     /** The frame that was asked for and does not stand on the stage yet. */
-    internal var aim: Shot? = null
+    internal var aim by mutableStateOf<Shot?>(null)
         private set
     private var loadedAt = -10_000L
     internal var timing = false                      // tests: the log says when pictures stood on the screen
@@ -433,12 +439,24 @@ object Io {
 
     private fun tapped() {
         val asked = aim                              // it is seen already, small, and will stand on the stage in a moment
-        val key = asked?.key ?: if (State.frameId == "own") own?.shot?.key ?: return else State.frameId
+        val key = inHand() ?: return
         when (saves.tap(key, now())) {
             Tap.NOTHING -> Unit
             Tap.STOP -> if (stop()) { Edge.note(UI.t("save.stopped")); follow() }
+            Tap.DROP -> if (recall(key)) { Edge.note(UI.t("save.stopped")); follow() }
             Tap.TAKE -> if (asked != null) ahead(asked) else take()
         }
+    }
+
+    /** The frame the plate speaks of and a tap on it means: the one asked for, else the one on the stage. */
+    private fun inHand(): String? = aim?.key ?: if (State.frameId == "own") own?.shot?.key else State.frameId
+
+    /** The files of the frame [key] that wait are called back; the one being made goes on. False: none waited. */
+    private fun recall(key: String): Boolean {
+        val called = saves.drop(key)
+        for (s in called) s.print?.let(Roll::stopped)
+        turn++
+        return called.isNotEmpty()
     }
 
     private fun take() {
@@ -470,6 +488,7 @@ object Io {
         clear()
         if (!may) return failed(s)
         if (saves.take(s)) work() else s.print?.let(Roll::stopped)
+        turn++
     }
 
     /** One file after another: the next photo is not decoded before the last one is gone. */
@@ -480,6 +499,7 @@ object Io {
             while (true) {
                 val r = Run(saves.next() ?: break)
                 run = r
+                turn++
                 main.removeCallbacks(toIdle)
                 progress = 0f
                 plate = Plate.PRINT
@@ -505,7 +525,9 @@ object Io {
     /** The running file is there, was stopped or will not come. */
     private fun over(made: Boolean) {
         saves.over(now(), made)
+        if (made) { main.removeCallbacks(unmade); lastMade = run?.slip?.key; main.postDelayed(unmade, DONE_MS) }
         run = null
+        turn++
         progress = 0f
         plate = if (made) Plate.DONE else if (saves.left > 0) Plate.PRINT else Plate.IDLE
         if (made) main.postDelayed(toIdle, DONE_MS)
@@ -517,7 +539,7 @@ object Io {
         s?.print?.let(Roll::stopped)
         if (Edge.line.let { it == null || it !== ours }) missed.clear()
         s?.let(missed::add)
-        Edge.fail(UI.t(if (noRoom(e)) "save.nohost" else "save.fail"), UI.t("act.retry")) {
+        Edge.fail(why(s, e), UI.t("act.retry")) {
             val again = missed.toList()
             missed.clear()
             for (m in again) { m.print?.let(Roll::again); if (!saves.take(m)) m.print?.let(Roll::stopped) }
@@ -526,7 +548,17 @@ object Io {
         ours = Edge.line
     }
 
-    private fun noRoom(e: Throwable?) = generateSequence(e) { it.cause }.take(8).any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
+    /** What the line says of a file that did not come; of a frame that is not in hand, also which one it was. */
+    private fun why(s: Slip?, e: Throwable?): String {
+        if (noRoom(e)) return UI.t("save.nohost")
+        val n = s?.print?.takeIf { s.key != inHand() }?.let(Roll::number)
+        return if (n == null) UI.t("save.fail") else UI.t("save.fail.of", "n" to n)
+    }
+
+    /** The gallery answers from another process: of its refusal only the words arrive. */
+    private fun noRoom(e: Throwable?) = generateSequence(e) { it.cause }.take(8).any {
+        it is ErrnoException && it.errno == OsConstants.ENOSPC || it.message.orEmpty().let { m -> "ENOSPC" in m || "No space left" in m }
+    }
 
     private suspend fun make(r: Run) {
         val s = r.slip
@@ -599,6 +631,7 @@ object Io {
     }
 
     private val toIdle = Runnable { if (plate == Plate.DONE) plate = Plate.IDLE }
+    private val unmade = Runnable { lastMade = null }
 
     /** The photo for the file, its long side at most [edge]; null when its address no longer answers: then the screen's copy is saved, if there is one. */
     private fun whole(uri: Uri, edge: Int): Photo? {
@@ -615,22 +648,37 @@ object Io {
 
     // ---- On screen
 
-    /** The plate in the top row: a slot of 116 × 48 (52) dp; [low] keeps the content in the row while the slot hangs over it. */
+    /**
+     * The plate in the top row: a slot of 116 × 48 (52) dp; [low] keeps the content in the row while the slot hangs over it.
+     * It speaks of the frame in hand, and a tap flips what it says: «Сохранить» asks for the file, the other words take it back.
+     */
     @Composable
     fun SavePlate(L: Layout, low: Modifier) {
         val p = rememberPress()
+        val says = settled { says() }
         Box(Modifier.fillMaxSize().press(p) { tapped() }.then(low), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxWidth().height(L.plate.dp).border(1.dp, T.ink3, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
-                Txt(UI.t(plate.word), Type.top.bound(), if (plate == Plate.IDLE) p.ink() else p.ink(T.ink))
-                Bar()
+                Txt(UI.t(says.word), Type.top.bound(), if (says == Plate.IDLE) p.ink() else p.ink(T.ink))
+                Bar(says == Plate.PRINT)
             }
+        }
+    }
+
+    /** What the plate says of the frame in hand: its file is being made, has just come or waits for another frame's, which is made without a word here. */
+    private fun says(): Plate {
+        turn
+        val key = inHand() ?: return Plate.IDLE
+        return when {
+            run?.slip?.key == key -> if (plate == Plate.PACK) Plate.PACK else Plate.PRINT
+            key == lastMade -> Plate.DONE
+            saves.waits(key) -> Plate.WAIT
+            else -> Plate.IDLE
         }
     }
 
     /** 2 dp of safelight along the plate's lower edge, as long as the print has come. */
     @Composable
-    private fun Bar() {
-        val on = plate == Plate.PRINT
+    private fun Bar(on: Boolean) {
         val x by animateFloatAsState(if (on) progress else 0f, if (on) tween(90, easing = LinearEasing) else snap(), label = "print")
         Canvas(Modifier.fillMaxSize().padding(1.dp)) {
             if (x <= 0f) return@Canvas

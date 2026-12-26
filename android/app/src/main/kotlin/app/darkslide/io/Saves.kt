@@ -19,8 +19,8 @@ internal class Slip(
         look.strength == o.look.strength && look.params == o.look.params
 }
 
-/** What a tap on «Сохранить» does. */
-internal enum class Tap { TAKE, STOP, NOTHING }
+/** What a tap on the plate does: the frame's file is asked for, the one being made is stopped, the one waited for is called back. */
+internal enum class Tap { TAKE, STOP, DROP, NOTHING }
 
 /** The saves in the order of their taps; one file is made at a time. Times in ms. */
 internal class Saves {
@@ -35,16 +35,25 @@ internal class Saves {
     private var tapped: At? = null
     private var done: At? = null
 
-    /** A tap at [t] with the frame [key] in hand: its own running save is stopped, anything else is taken. The rules about a second tap look at the same frame alone. */
+    /**
+     * A tap at [t] with the frame [key] in hand flips what is asked of that frame: its running save is stopped, its waiting one
+     * called back, else a file is taken. The rules about a second tap look at the same frame alone.
+     */
     fun tap(key: String, t: Long): Tap {
         if (tapped.let { it != null && it.key == key && t - it.t < TWICE_MS }) return Tap.NOTHING
         if (now?.key != key && done.let { it != null && it.key == key && t - it.t < QUIET_MS }) return Tap.NOTHING
         tapped = At(key, t)
-        return if (now?.key == key) Tap.STOP else Tap.TAKE
+        return if (now?.key == key) Tap.STOP else if (waits(key)) Tap.DROP else Tap.TAKE
     }
 
     /** False: the same file is waited for already. */
     fun take(s: Slip): Boolean = waiting.none(s::same) && waiting.add(s)
+
+    /** A file of the frame [key] is waited for. */
+    fun waits(key: String) = waiting.any { it.key == key }
+
+    /** The files of the frame [key] that are waited for are not: they are given back. The running one goes on. */
+    fun drop(key: String): List<Slip> = waiting.filter { it.key == key }.also { waiting.removeAll(it.toSet()) }
 
     fun next(): Slip? { now = waiting.removeFirstOrNull(); return now }
 
