@@ -101,8 +101,18 @@ object Roll {
         access = Gallery.access(Shell.app)
         refused = access == Access.NONE && prefs.getBoolean("refused", false)
         want = Slice.of(prefs.getString("view", null)) ?: Slice.CAMERA
+        long.addAll(prefs.getStringSet("long", null) ?: emptySet())
+        // the frame of the last run can stand on the stage, and take a step, before the others are read: its mark is read now
+        val first = last()?.key?.takeIf { key ->
+            val m = kept.one(key) ?: return@takeIf false             // not there, or not to be read now: it goes with the others
+            // once, as for the others below: an older version kept it as developed after its last step was undone;
+            // this one comes back to the stage, so its steps stay there to be redone
+            val idle = if (!prefs.getBoolean("rested", false) && m.saved == 0) kept.read(key)?.takeIf { rests(it) } else null
+            if (idle != null) { undone[key] = idle; kept.remove(key) } else touched[key] = m
+            true
+        }
         UI.on<HistoryEvent> { noted() }
-        UI.on<FrameEvent> { if (it.prev == "own" && it.id != "own") left() }
+        UI.on<FrameEvent> { if (it.prev == "own" && it.id != "own") left(); if (it.id == "own") came() }
         Shell.app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { visible = true; refresh() }
             override fun onActivityStopped(a: Activity) { visible = false; flush(); cache.trimToSize(REST) }
@@ -116,12 +126,13 @@ object Roll {
             val all = withContext(disk) {
                 val read = kept.all()
                 // once: an older version kept a frame as developed after its last step was undone
-                val idle = if (prefs.getBoolean("rested", false)) emptySet() else read.filter { (key, m) -> m.saved == 0 && rests(kept.read(key)) }.keys.onEach(kept::remove)
+                val idle = if (prefs.getBoolean("rested", false)) emptySet() else read.filter { (key, m) -> key != first && m.saved == 0 && rests(kept.read(key)) }.keys.onEach(kept::remove)
                 prefs.edit().putBoolean("rested", true).apply()
                 // an older version did not write down the film
                 (read - idle).mapValues { (key, m) -> if (m.film != null) m else m.copy(film = filmOf(kept.read(key))) }
             }
-            for ((key, mark) in all) touched.putIfAbsent(key, mark)
+            // the first one is known already, and may have been changed or dropped since: only its film is filled in
+            for ((key, mark) in all) if (key != first) touched.putIfAbsent(key, mark) else touched[key]?.let { if (it.film == null && mark.film != null) touched[key] = it.copy(film = mark.film) }
             ready = true
             refresh()
         }
@@ -265,6 +276,8 @@ object Roll {
 
     private fun renamed(from: String, to: Shot) {
         hand?.let { if (it.key == from) hand = it.copy(key = to.key, name = to.name).also(::remember) }
+        undone.remove(from)?.let { undone[to.key] = it }
+        if (from in long) { long(from, false); long(to.key, true) }
         val m = touched.remove(from) ?: return
         if (touched.putIfAbsent(to.key, m) != null) return files { kept.remove(from) }
         cache.remove("$from|${m.stamp}")?.let { cache.put("${to.key}|${m.stamp}", it) }
@@ -368,6 +381,7 @@ object Roll {
             hand = null
             prefs.edit().remove("hand").apply()
         }
+        undone.remove(shot.key)
         drop(shot.key)
         val p = picked.filter { it.key == shot.key }
         if (p.isEmpty()) return
@@ -390,9 +404,30 @@ object Roll {
         if (!m.copy) copy(s, UI.toEngine(State.frame))
     }
 
-    /** Frames left with every step undone, by key: they are untouched, but their steps can be redone while the app runs and the loaded recipe is the same. */
+    /** Frames with every step undone, by key, in hand or left by whatever way: they are untouched, but their steps can be redone while the app runs and the loaded recipe is the same. */
     private val undone = object : LinkedHashMap<String, Any?>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any?>?) = size > 8
+    }
+
+    /** Frames whose history has been full at some time, by key: a step may have melted into its beginning, so undoing everything does not make them untouched again. */
+    private val long = HashSet<String>()
+    private fun long(key: String, on: Boolean) {
+        if (if (on) long.add(key) else long.remove(key)) prefs.edit().putStringSet("long", HashSet(long)).apply()
+    }
+
+    /** The own frame stands on the stage. */
+    private fun came() {
+        val key = hand?.key ?: return
+        val h = State.history()
+        val m = marks[key]
+        if (m != null) {
+            // an older version did not write down that a history was full, and the next step may cut it; and a history
+            // that did not let itself be read comes back as one entry, which is the development itself
+            val unread = h.steps.size < 2 && m.saved == 0 && lent(key) == null && !Loaded.fits(State.frame)
+            if (h.steps.size >= MAX_STEPS || unread) long(key, true)
+        }
+        // it came back at rest with the process that was taken away, or by «Вернуть»: its steps are remembered as in [noted]
+        else if (!gone && !owed && h.steps.size > 1 && rests(h.i, h.steps.size, State.frame)) undone[key] = State.dumpOwn()
     }
 
     /** A demo frame has come: the model speaks of that one already. */
@@ -419,7 +454,7 @@ object Roll {
         return if (access == Access.ALL) s else picked.firstOrNull { it.key == s.key } ?: s
     }
 
-    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: undone.remove(key)?.takeIf { key !in marks && frameOf(it)?.let(Loaded::fits) == true } ?: withContext(disk) { kept.read(key) } }
+    internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: undone[key]?.takeIf { key !in marks && frameOf(it)?.let(Loaded::fits) == true } ?: withContext(disk) { kept.read(key) } }
     /** The frame has a development: its own, or one lent for a file that is waited for. */
     internal fun developed(shot: Shot) = now(shot) in touched
     /** Its development is a lent one: it goes if that file does not come. */
@@ -542,14 +577,18 @@ object Roll {
         if (quiet || gone) return
         val s = current ?: return
         val m = marks[s.key]
+        val h = State.history()
+        if (h.steps.size >= MAX_STEPS) long(s.key, true)
         // a run came back to where it began, or every step was undone: an untouched frame again, whatever is loaded by now
-        if (State.history().let { it.steps.size < 2 || rests(it.i, it.steps.size, State.frame) } && (m == null || m.saved == 0)) {
+        if (s.key !in long && (h.steps.size < 2 || rests(h.i, h.steps.size, State.frame)) && (m == null || m.saved == 0)) {
             state = null
+            if (h.steps.size > 1) undone[s.key] = State.dumpOwn() else undone.remove(s.key)
             val still = printsOf(s.key)
             if (m != null) drop(s.key)
             if (still.isNotEmpty()) { prints.addAll(still); lend(still[0], s.key, State.frame.film, sign(), State.dumpOwn()) }     // its file is still coming
             return
         }
+        undone.remove(s.key)
         printsOf(s.key).forEach { it.lent = false }
         touched[s.key] = (m ?: born(s)).copy(film = State.frame.film, look = sign(), copy = false)
         if (making.remove(s.key) != null || m?.copy == true) files { kept.noCopy(s.key) }
@@ -622,6 +661,7 @@ object Roll {
     // ---- Forgetting
 
     private fun drop(key: String) {
+        long(key, false)
         printsOf(key).forEach { it.lent = false; prints.remove(it) }
         making.remove(key)
         val m = touched.remove(key)
@@ -631,6 +671,7 @@ object Roll {
 
     /** Throws the development of a frame away: state, history and picture. The one in hand begins anew with the loaded recipe. */
     fun forget(shot: Shot) {
+        undone.remove(shot.key)
         if (shot.key == hand?.key) {
             if (State.frameId == "own") anew() else { owed = true; due = null }
             main.removeCallbacks(write)
@@ -640,7 +681,7 @@ object Roll {
     }
 
     /** What [forget] threw away, to be put back by [restore]. [prints]: the files asked of it that were still to come; [lent]: nothing but these had developed it. */
-    internal class Thrown(val shot: Shot, val mark: Mark, val state: Any, val prints: List<Print>, val lent: Boolean)
+    internal class Thrown(val shot: Shot, val mark: Mark, val state: Any, val prints: List<Print>, val lent: Boolean, val long: Boolean)
 
     /** Like [forget], but it can be taken back. Null: there was nothing to throw away. */
     internal suspend fun throwAway(shot: Shot): Thrown? {
@@ -654,8 +695,9 @@ object Roll {
         val m = marks[shot.key] ?: return null       // as it is now: a file may have come meanwhile
         val asked = printsOf(shot.key)
         val lent = asked.any { it.lent }
+        val full = shot.key in long
         forget(shot)
-        return Thrown(shot, m, kept ?: return null, asked, lent)
+        return Thrown(shot, m, kept ?: return null, asked, lent, full)
     }
 
     internal fun restore(t: Thrown) {
@@ -664,6 +706,7 @@ object Roll {
         val coming = t.prints.filter { it.made == null }
         val made = t.prints.filter { it.made == true }
         if (t.lent && coming.isEmpty() && made.isEmpty()) return        // its file did not come: it is untouched
+        if (t.long) long(key, true)
         prints.addAll(coming)
         if (t.lent && made.isEmpty()) lend(coming[0], key, t.mark.film ?: coming[0].film, t.mark.look ?: coming[0].look, t.state)
         else {

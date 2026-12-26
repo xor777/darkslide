@@ -141,6 +141,7 @@ object Io {
 
     private var opening: Job? = null
     private var reviving = false
+    private var late = false                         // the loaded recipe is to be taken over when the finger lifts
     private var badOpen = false                      // the failure in the edge line is a photo that did not open
     private var launch: (() -> Unit)? = null
     /** The frame that was asked for and does not stand on the stage yet. */
@@ -212,6 +213,8 @@ object Io {
                 if (s != null) load(s, Lost(e.own, State.storedOwn())) else openFailed(UI.t("src.lost"))
             }
         }
+        // after the finger's own step has been written
+        UI.on("pointers") { if (it == 0 && late) { late = false; main.post { if (!Kadry.on && Pointers.n == 0) follow() } } }
         UI.on("away") { if (it == 0f) say() }
         // the interface went away before the note could be read: once more on the return
         UI.on("hidden") { if (it == true) { said?.let { (text, t) -> if (now() - t < UNREAD_MS) unsaid.addFirst(text) }; said = null } }
@@ -624,7 +627,8 @@ object Io {
             if (run === r) over(false)
             Shell.fail("the picture of ${s.key} was not saved", e)
             failed(s, e)
-            if (!Kadry.on) follow()
+            if (Pointers.n > 0) late = true                  // not under a finger that turns a value: when it has lifted
+            else if (!Kadry.on) follow()
         } finally {
             file.delete()
         }

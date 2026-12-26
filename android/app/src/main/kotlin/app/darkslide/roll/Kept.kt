@@ -48,6 +48,12 @@ class Kept(private val states: File, private val copies: File) {
         return out
     }
 
+    /** The mark of one frame, as [all] gives it; null when the frame is not kept. */
+    fun one(key: String): Mark? {
+        val head = runCatching { state(key).bufferedReader().use { it.readLine() } }.getOrNull()?.let(::object_) ?: return null
+        return if (head["key"] == key) markOf(head, copy(key)) else null
+    }
+
     private fun markOf(head: Map<*, *>, copy: File) =
         Mark((head["saved"] as? Number)?.toInt() ?: 0, (head["id"] as? Number)?.toLong(), head["seen"] as? String, copy.length() > 0, copy.lastModified(),
             head["film"] as? String, head["look"] as? String, head["print"] as? String)
