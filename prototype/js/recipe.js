@@ -1,9 +1,9 @@
 /*
- * Darkslide — js/recipe.js: the text work. The formula of the edge line (spec 7.1), the recipe
- * as plain text and its parser (spec section 10), the sentences of «В этом кадре» (spec 5.4)
- * and the labels of history steps (spec 8.1).
+ * Darkslide — js/recipe.js: the text work. The formula of the edge line, the recipe
+ * as plain text and its parser, the sentences of «В этом кадре»
+ * and the labels of history steps.
  *
- * Pure functions over a frame (the plain object of spec 8.1). Loads after engine.js, films.js,
+ * Pure functions over a frame (the plain object of js/state.js). Loads after engine.js, films.js,
  * copy.js and controls.js as a classic script, and in Node; nothing here touches the DOM.
  *
  * PUBLIC, under FilmLab.ui (UI):
@@ -34,7 +34,7 @@
  *       numbers with a comma or a point, «−» or «-», and optional %, ×, EV, «~», «½».
  *   UI.recipe.apply(frame, patch) -> frame
  *       A copy of the frame with the patch applied the way the state applies it: the film
- *       first (spec 8.2), then the values; touched flags follow the values.
+ *       first, then the values; touched flags follow the values.
  *       UI.recipe.apply(frame, UI.recipe.parse(UI.recipe.text(frame)).patch) has the recipe of
  *       frame. Two things the text cannot carry: a black-and-white grade between seats comes
  *       back on the seat the text names («2½»), and a touched value equal to the film's
@@ -65,7 +65,7 @@
   function filmOf(frame) { return FilmLab.filmById(frame.film); }
 
   // ===========================================================================
-  // The formula (spec 7.1)
+  // The formula
   // ===========================================================================
 
   function formula(frame) {
@@ -113,12 +113,12 @@
   }
 
   // ===========================================================================
-  // The recipe as text (spec section 10)
+  // The recipe as text
   // ===========================================================================
 
   function keyOf(id, film) { return UI.label(id, film).toLowerCase(); }
 
-  // The lines of a recipe: the controls this film has, in path order (spec section 10).
+  // The lines of a recipe: the controls this film has, in path order.
   function recipeIds(film) {
     return ['strength', 'push', 'chroma', 'paper', 'density', 'grade', 'lamp'].concat(TEXTURE).filter(function (id) {
       return UI.control(id, film).available;
@@ -264,7 +264,7 @@
   }
 
   // ===========================================================================
-  // «В этом кадре» (spec 5.4)
+  // «В этом кадре»
   // ===========================================================================
 
   function facts(frame) {
@@ -288,14 +288,14 @@
         d: UI.fmt.cell(id, UI.defaultOf(id, film), film)
       }));
     });
-    // «Остальное — как у плёнки» would be untrue while another control of the recipe is changed (finding D26)
+    // «Остальное — как у плёнки» would be untrue while another control of the recipe is changed
     var more = ['push', 'chroma', 'density', 'lamp', 'grade', 'vignette'].some(function (id) { return UI.frameModified(frame, id); });
     out.push(UI.t(more ? 'label.fact.rest.more' : 'label.fact.rest'));
     return out;
   }
 
   // ===========================================================================
-  // History labels (spec 8.1)
+  // History labels
   // ===========================================================================
 
   function stepLabel(step) {

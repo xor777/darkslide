@@ -1,6 +1,6 @@
 /*
  * «Проявка» — dev/model-test.js: checks of the model (js/copy.js, js/controls.js, js/recipe.js,
- * js/state.js) against the specification.
+ * js/state.js) against values and texts written out here.
  *
  *   node dev/model-test.js            the checks, on the catalogue as it stands
  *   node dev/model-test.js --shake    the same checks on a catalogue whose film defaults were
@@ -9,12 +9,12 @@
  * Loads engine.js, films.js and the four model files in Node (no DOM), prints PASS or FAIL for
  * every check and a total; the exit code is 1 when a check fails.
  *
- * The films are tuned by another team while the interface is built. So nothing below writes a
- * film's own grain, halo or glow as a number: D(id, film) is the film's default, off(id, film,
- * d) a legal value d away from it. Where the specification gives an example character for
- * character (sections 3, 7.1, 10), the frame of the example is built value by value.
+ * The films' own numbers may be tuned at any time. So nothing below writes a film's own grain,
+ * halo or glow as a number: D(id, film) is the film's default, off(id, film, d) a legal value d
+ * away from it. Where a text is compared character for character, the frame it describes is built
+ * value by value.
  *
- * Texts are compared as the specification types them: with ordinary spaces. plain() turns the
+ * Texts are typed and compared with ordinary spaces. plain() turns the
  * no-break spaces of the deck (U+00A0, U+202F) into ordinary ones; the typography itself is
  * checked on its own in the section «Typography».
  */
@@ -139,7 +139,7 @@ ok('every file added only FilmLab.ui', Object.keys(globalThis).indexOf('UI') < 0
 ok('the values these checks call far are no film\'s default', FilmLab.films.every(function (f) { return D('grain', f) !== FAR_GRAIN && D('halation', f) !== FAR_HALO; }) && G <= 99 && G !== G0);
 
 // ---------------------------------------------------------------------------
-group('Spec 3, readouts');
+group('Readouts');
 // ---------------------------------------------------------------------------
 
 eq('«Сила» 80', rd('strength', 80, cs), '80 %');
@@ -182,7 +182,7 @@ eq('zero density', rd('density', 0, cs), '0');
 eq('the readout keeps the unit in the number part', UI.fmt.read('exposure', 0.3, cs), { num: '+0,30' + THIN + 'EV', word: '' });
 eq('the percent sign stands after U+202F', UI.fmt.read('strength', 80, cs).num, '80' + THIN + '%');
 
-group('Spec 3, cells');
+group('Cells');
 eq('«+0,30»', UI.fmt.cell('exposure', 0.3, cs), '+0,30');
 eq('«80 %»', plain(UI.fmt.cell('strength', 80, cs)), '80 %');
 eq('«2½»', UI.fmt.cell('grade', 29, trix), '2½');
@@ -195,7 +195,7 @@ eq('negative zero reads «0»', UI.fmt.cell('density', -0, cs), '0');
 eq('positive values of signed scales carry «+»', [UI.fmt.cell('push', 2, cs), UI.fmt.cell('chroma', 100, cs), UI.fmt.cell('lamp', 0.05, velvia)], ['+2,00', '+100', '+0,05']);
 eq('one-sided scales carry no sign', [UI.fmt.cell('grain', 35, cs), UI.fmt.cell('vignette', 100, cs)], ['35', '100']);
 
-group('Spec 3, codes and names');
+group('Codes and names');
 eq('«ЭКСП» for «Экспозиция»', UI.fmt.code('exposure', 0.3, cs), 'ЭКСП +0,30');
 eq('«СИЛА 80» without the percent sign', UI.fmt.code('strength', 80, cs), 'СИЛА 80');
 eq('«ФИЛЬТР +20» for b/w', UI.fmt.code('temp', 20, trix), 'ФИЛЬТР +20');
@@ -210,7 +210,7 @@ eq('labels follow the film type', [UI.label('temp', cs), UI.label('temp', trix),
   ['Тепло', 'Фильтр', 'Контраст', 'Градация', 'Плотность', 'Лампа']);
 eq('scale ends as text', [UI.fmt.range('exposure', cs), UI.fmt.range('temp', cs), UI.fmt.range('grain', cs), UI.fmt.range('halationRadius', cs)],
   [{ min: '−3', max: '+3' }, { min: '−100', max: '+100' }, { min: '0', max: '100' }, { min: '×0,50', max: '×2,00' }]);
-eq('the limit note of spec 16.27', UI.t('limit', { v: UI.fmt.range('exposure', cs).max }), 'Предел: +3');
+eq('the limit note', UI.t('limit', { v: UI.fmt.range('exposure', cs).max }), 'Предел: +3');
 eq('the keypad range', UI.t('kp.range', UI.fmt.range('exposure', cs)), 'от −3 до +3');
 
 // ---------------------------------------------------------------------------
@@ -360,7 +360,7 @@ group('Engine values');
 })();
 
 // ---------------------------------------------------------------------------
-group('Tape, spec 4.1');
+group('Tape');
 // ---------------------------------------------------------------------------
 
 (function () {
@@ -404,7 +404,7 @@ group('Tape, spec 4.1');
   eq('fine gear, ±100 scales: a numeral on every 2', labels(te, 'fine', 10, 16), ['+10', '+12', '+14', '+16']);
   eq('fine gear, «Пуш»: a numeral on every 0,05', labels(pu, 'fine', 0.2, 0.3).map(plain), ['+0,20', '+0,25', '+0,30']);
   eq('fine gear, other scales: 0,01 / 0,05 / every 0,1', [kinds(ex.ticks('fine', 0.2, 0.4)), labels(ex, 'fine', 0.2, 0.4)], ['MmmmmMmmmmMmmmmMmmmmM', ['+0,2', '+0,3', '+0,4']]);
-  eq('fine gear of «Радиус»: every 0,01 below ×0,8, every 0,02 up to ×1,6, every 0,05 above (D23)', [labels(ra, 'fine', 0.6, 0.62), labels(ra, 'fine', 1.3, 1.36), labels(ra, 'fine', 1.8, 1.9)], [['×0,60', '×0,61', '×0,62'], ['×1,30', '×1,32', '×1,34', '×1,36'], ['×1,80', '×1,85', '×1,90']]);
+  eq('fine gear of «Радиус»: every 0,01 below ×0,8, every 0,02 up to ×1,6, every 0,05 above', [labels(ra, 'fine', 0.6, 0.62), labels(ra, 'fine', 1.3, 1.36), labels(ra, 'fine', 1.8, 1.9)], [['×0,60', '×0,61', '×0,62'], ['×1,30', '×1,32', '×1,34', '×1,36'], ['×1,80', '×1,85', '×1,90']]);
   eq('the window of ticks is honoured', [ex.ticks('fine', 0.2, 0.4).length, ex.ticks('fine').length, ex.ticks('coarse', 5, 6).length], [21, 601, 0]);
   eq('ends are marked in fine gear too', [gr.ticks('fine', 0, 2)[0].kind, gr.ticks('fine', 98, 100)[2].kind], ['end', 'end']);
   ok('tick positions agree with p(v)', ex.ticks('coarse').every(function (t) { return Math.abs(t.p - ex.p(t.v)) < 1e-9; }));
@@ -422,7 +422,7 @@ group('Tape, spec 4.1');
 })();
 
 // ---------------------------------------------------------------------------
-group('Formula, spec 7.1');
+group('Formula');
 // ---------------------------------------------------------------------------
 
 ok('the catalogue lets the examples be shown: their numbers are not those films\' own (else the five checks below cannot hold)',
@@ -457,13 +457,13 @@ ok('the catalogue lets the examples be shown: their numbers are not those films\
 })();
 
 // ---------------------------------------------------------------------------
-group('Recipe text, spec 10');
+group('Recipe text');
 // ---------------------------------------------------------------------------
 
 (function () {
   var f = UI.frameNew('cs800t');
   UI.frameSet(f, 'exposure', 0.3); UI.frameSet(f, 'grain', 35); UI.frameSet(f, 'halation', 80); UI.frameSet(f, 'halationRadius', 1.4); UI.frameSet(f, 'bloom', 18);
-  eq('the example of the specification', plain(UI.recipe.text(f)), [
+  eq('the worked example', plain(UI.recipe.text(f)), [
     'Darkslide · рецепт', 'плёнка: CineStill 800T', 'сила: 100 %', 'пуш: 0', 'насыщенность: 0', 'бумага: Vision 2383',
     'плотность: 0', 'контраст: 0', 'зерно: 35', 'формат: 35 мм', 'ореол: 80', 'радиус: ×1,40', 'свечение: 18', 'виньетка: 0'].join('\n'));
   var t = UI.frameNew('trix400');
@@ -528,13 +528,13 @@ group('Recipe parsing');
 })();
 
 // ---------------------------------------------------------------------------
-group('«В этом кадре», spec 5.4');
+group('«В этом кадре»');
 // ---------------------------------------------------------------------------
 
 (function () {
   var f = UI.frameNew('cs800t'); UI.frameSet(f, 'grain', G);
   eq('usual paper, one touched value', UI.recipe.facts(f).map(plain), ['Бумага — Vision 2383, как обычно.', plain(FilmLab.paperById('v2383').note), 'Зерно ' + G + ' вместо ' + G0 + '.', 'Остальное — как у плёнки.']);
-  eq('the sentence of the specification, with the numbers of its example', plain(UI.t('label.fact.changed', { name: UI.label('grain', cs), v: UI.fmt.cell('grain', 35, cs), d: UI.fmt.cell('grain', 31, cs) })), 'Зерно 35 вместо 31.');
+  eq('the sentence, with the numbers of the worked example', plain(UI.t('label.fact.changed', { name: UI.label('grain', cs), v: UI.fmt.cell('grain', 35, cs), d: UI.fmt.cell('grain', 31, cs) })), 'Зерно 35 вместо 31.');
   var g = UI.frameNew('gold200'); UI.frameSet(g, 'paper', 'edge');
   eq('the usual paper chosen by hand is still the usual one', plain(UI.recipe.facts(g)[0]), 'Бумага — Edge, как обычно.');
   var gh = off('halation', gold, 20), gb = off('bloom', gold, 10);
@@ -549,7 +549,7 @@ group('«В этом кадре», spec 5.4');
 })();
 
 // ---------------------------------------------------------------------------
-group('Opening state, spec 8.2');
+group('Opening state');
 // ---------------------------------------------------------------------------
 
 eq('nothing stored: a fresh start', fresh(), { from: 'fresh', lostOwn: false, ui: { hidden: false, view: null } });
@@ -561,7 +561,7 @@ eq('the other flags are clear', [S.isTouched('grainSize'), S.isTouched('halation
 eq('«Свет» / «Экспозиция» selected', [S.frame.sel.place, S.frame.sel.control], ['light', 'exposure']);
 eq('the formula', S.formula().text, OPEN);
 eq('it has 34 characters', S.formula().text.length, 34);
-eq('the frame has the shape of spec 8.1', S.frame, {
+eq('the shape of the frame', S.frame, {
   film: 'cs800t', paperHand: null, ownId: null, strength: 100,
   light: { exposure: 0.3, temp: 0, tint: 0 },
   recipe: { push: 0, chroma: 0, print: 0, grade: 0, grain: G0, grainSize: D('grainSize', cs), halation: H0, halationRadius: D('halationRadius', cs), bloom: D('bloom', cs), vignette: 0 },
@@ -635,7 +635,7 @@ eq('values are clamped and rounded', [S.set('exposure', 9), S.set('exposure', 0.
 eq('density and lamp are one stored number', [S.set('density', 0.3), S.frame.recipe.print, S.get('lamp')], [0.3, -0.3, -0.3]);
 eq('an unknown control is ignored', [S.set('nothing', 1), S.reset('nothing'), S.select('nowhere'), S.applyFilm('agfa'), S.setPaper('carton'), S.applyOwn(9)], [undefined, null, false, null, null, null]);
 
-group('Touched flags, spec 8.2');
+group('Touched flags');
 draft();
 var B0 = D('bloom', cs), B1 = off('bloom', cs, 12);
 eq('left away from the default: touched', [S.set('halation', H1), S.isTouched('halation'), plain(S.read('halation').word)], [H1, true, '']);
@@ -654,7 +654,7 @@ eq('the two second faces carry flags too', [S.isTouched('grainSize'), S.isTouche
 eq('other controls carry none', [S.isTouched('vignette'), S.isTouched('exposure')], [false, false]);
 
 // ---------------------------------------------------------------------------
-group('Film change, spec 8.2');
+group('Film change');
 // ---------------------------------------------------------------------------
 
 fresh(); events = [];
@@ -684,7 +684,7 @@ eq('b/w: the grade shows as «Градация», the density is back', [plain(S
 eq('b/w: tint and chroma are not in force', [S.isModified('tint'), S.isModified('chroma'), UI.toEngine(S.frame).params.tint, UI.toEngine(S.frame).params.chroma, S.frame.light.tint, S.frame.recipe.chroma], [false, false, 0, 0, -5, 10]);
 eq('b/w: the formula', S.formula().text, 'TRI-X 400 (ЭКСП +0,30) · СИЛА 80 · ПУШ +0,50 › MULTIGRADE 2½ · ПЛОТНОСТЬ +0,30 · ЗЕРНО 97 · ОРЕОЛ 3 · ВИНЬЕТКА 20');
 S.applyFilm('portra400');
-eq('back on a negative: the hand-picked paper applies again; being this film\'s usual one it is not a modification (D5)', [S.paper().id, S.frame.paperHand, S.isModified('paper')], ['portra_endura', 'portra_endura', false]);
+eq('back on a negative: the hand-picked paper applies again; being this film\'s usual one it is not a modification', [S.paper().id, S.frame.paperHand, S.isModified('paper')], ['portra_endura', 'portra_endura', false]);
 eq('and tint and chroma are back', [S.get('tint'), S.get('chroma'), S.isModified('tint'), S.isModified('chroma')], [-5, 10, true, true]);
 S.applyFilm('cs800t');
 eq('on a film with another usual paper it still holds', [S.paper().id, S.formula().text.indexOf('› ENDURA') > 0], ['portra_endura', true]);
@@ -733,7 +733,7 @@ eq('a control of another place is not selected there', [S.select('light', 'grain
 eq('an unknown place', S.select('sky'), false);
 
 // ---------------------------------------------------------------------------
-group('Undo and redo, spec 8.2');
+group('Undo and redo');
 // ---------------------------------------------------------------------------
 
 draft();
@@ -747,7 +747,7 @@ var UP = 'Зерно ' + G0 + ' → ' + G, DOWN = 'Зерно ' + G + ' → ' + 
   eq('undo returns the step undone', UI.stepText(undone), UP);
   eq('the message names the step as «История» does', UI.partsText(UI.undoLine('undo', undone)), 'Отменено: ' + UP);
   eq('its arrow is a part of its own', UI.undoLine('undo', undone), [{ text: 'Отменено: Зерно ' + G0 }, { icon: 'arrow' }, { text: String(G) }]);
-  eq('the messages of the specification, with the numbers of its example', [UI.partsText(UI.undoLine('undo', { label: { id: 'grain', from: 31, to: 35 }, state: { film: 'cs800t' } })), UI.partsText(UI.undoLine('redo', { label: { id: 'grain', from: 31, to: 35 }, state: { film: 'cs800t' } }))],
+  eq('the messages, with the numbers of the worked example', [UI.partsText(UI.undoLine('undo', { label: { id: 'grain', from: 31, to: 35 }, state: { film: 'cs800t' } })), UI.partsText(UI.undoLine('redo', { label: { id: 'grain', from: 31, to: 35 }, state: { film: 'cs800t' } }))],
     ['Отменено: Зерно 31 → 35', 'Возвращено: Зерно 31 → 35']);
   eq('the value is back', [S.get('grain'), S.isTouched('grain')], [G0, false]);
   eq('the place and the cell that changed are selected', [S.frame.sel.place, S.frame.sel.control], ['texture', 'grain']);
@@ -785,7 +785,7 @@ eq('forward to step 3', [UI.stepText(S.jump(3)), S.get('vignette'), S.frame.sel.
 eq('a jump writes no step and refuses nonsense', [S.history().steps.length, S.jump(3), S.jump(9), S.jump(-1)], [4, null, null, null]);
 
 // ---------------------------------------------------------------------------
-group('Steps on one control, spec 4.4');
+group('Steps on one control');
 // ---------------------------------------------------------------------------
 
 fresh();
@@ -881,13 +881,13 @@ fresh();
 S.reset('grain'); S.reset('exposure'); S.saveOwn(); S.set('exposure', 1); tick(2000);
 eq('an own recipe without corrections stays applied through a full reset', [UI.stepText(S.resetAll()), S.frame.ownId, S.get('exposure')], ['Поправки сброшены', 1, 0]);
 
-// A touched value that a film change leaves on the new film's default: not modified (spec 3), still
-// the user's own (spec 8.2). A reset gives it back to the film: a real step, read without an arrow.
+// A touched value that a film change leaves on the new film's default: not modified, still
+// the user's own. A reset gives it back to the film: a real step, read without an arrow.
 (function () {
   var other = FilmLab.films.filter(function (f) { return D('grain', f) !== D('grain', cs); })[0];
   fresh(); S.select('texture', 'grain');
   S.set('grain', D('grain', other)); tick(2000); S.applyFilm(other.id); tick(2000);
-  eq('a touched value on the new film\'s default', [S.get('grain') === D('grain', other), S.isTouched('grain'), S.isModified('grain'), plain(S.read('grain').word)], [true, true, false, 'как у плёнки']);      // the word follows the value (D24)
+  eq('a touched value on the new film\'s default', [S.get('grain') === D('grain', other), S.isTouched('grain'), S.isModified('grain'), plain(S.read('grain').word)], [true, true, false, 'как у плёнки']);      // the word follows the value
   var n = S.history().steps.length, step = S.reset('grain');
   eq('reset gives it back to the film: one step', [S.history().steps.length - n, S.isTouched('grain'), plain(S.read('grain').word), S.get('grain') === D('grain', other)], [1, false, 'как у плёнки', true]);
   eq('its label has no arrow from a number to itself', [UI.stepLabel(step), UI.partsText(UI.undoLine('undo', step))], [[{ text: 'Зерно ' + D('grain', other) }], 'Отменено: Зерно ' + D('grain', other)]);
@@ -1010,7 +1010,7 @@ eq('the notes of the strip', [plain(UI.t('strip.on', { short: gold.short })), pl
 })();
 
 // ---------------------------------------------------------------------------
-group('New photo, spec 8.2');
+group('New photo');
 // ---------------------------------------------------------------------------
 
 draft();
@@ -1162,12 +1162,12 @@ fresh(); events = [];
 eq('set and read', [S.setting('ruler', 'needle'), S.setting('ruler'), S.settings.ruler, events[0].type, events[0].p], [true, 'needle', 'needle', 'setting', { key: 'ruler', v: 'needle' }]);
 eq('the same value again: no event', [S.setting('ruler', 'needle'), events.length], [false, 1]);
 eq('values that make no sense are refused', [S.setting('ruler', 'wheel'), S.setting('textScale', 2), S.setting('exportEdge', 999), S.setting('exportType', 'gif'), S.setting('click', 'yes'), S.setting('exportSeq', -1), S.setting('unknown', 1), S.settings.ruler], [false, false, false, false, false, false, false, 'needle']);
-eq('every setting of the specification', [S.setting('click', true), S.setting('histogram', true), S.setting('exportEdge', 2048), S.setting('exportType', 'png'), S.setting('exportSeq', 7), S.setting('textScale', 1.3), S.setting('check', true)], [true, true, true, true, true, true, true]);
+eq('every setting', [S.setting('click', true), S.setting('histogram', true), S.setting('exportEdge', 2048), S.setting('exportType', 'png'), S.setting('exportSeq', 7), S.setting('textScale', 1.3), S.setting('check', true)], [true, true, true, true, true, true, true]);
 eq('hints are marked once', [S.hintSeen('hold'), S.hintDone('hold'), S.hintSeen('hold'), S.hintSeen('fine'), S.settings.hints], [false, undefined, true, false, { hold: true }]);
 (function () { var n = events.length; S.hintDone('hold'); eq('marking twice says nothing', events.length, n); })();
 
 // ---------------------------------------------------------------------------
-group('Persistence, spec 8.2');
+group('Persistence');
 // ---------------------------------------------------------------------------
 
 fresh(); writes = 0;
@@ -1178,7 +1178,7 @@ tick(1);
 eq('written 400 ms after the commit', writes, 1);
 (function () {
   var stored = JSON.parse(mem['proyavka.v1']);
-  eq('the store has the shape of spec 8.1', [stored.v, stored.frame, Object.keys(stored).sort(), Object.keys(stored.frames), stored.frames.night.recipe.grain, stored.strip, stored.own, Object.keys(stored.settings).sort()],
+  eq('the shape of the store', [stored.v, stored.frame, Object.keys(stored).sort(), Object.keys(stored.frames), stored.frames.night.recipe.grain, stored.strip, stored.own, Object.keys(stored.settings).sort()],
     [1, 'night', ['frame', 'frames', 'own', 'settings', 'strip', 'v'], ['night'], FAR_GRAIN, ['portra400', 'gold200', 'cs800t', 'velvia50', 'trix400'], [],
       ['check', 'click', 'exportEdge', 'exportSeq', 'exportType', 'hints', 'histogram', 'ruler', 'textScale']]);
   ok('no history and no view in storage', mem['proyavka.v1'].indexOf('steps') < 0 && mem['proyavka.v1'].indexOf('zoom') < 0);
@@ -1282,7 +1282,7 @@ group('Persistence, damaged data');
 })();
 
 // ---------------------------------------------------------------------------
-group('Hot snapshot, spec 8.1');
+group('Hot snapshot');
 // ---------------------------------------------------------------------------
 
 (function () {
@@ -1312,7 +1312,7 @@ group('Hot snapshot, spec 8.1');
   eq('an own photo is not in the snapshot', [withOwn.lostOwn, withOwn.store.frame, Object.keys(withOwn.store.frames).sort(), Object.keys(withOwn.histories).sort()], [true, 'golden', ['golden', 'night'], ['golden', 'night']]);
   eq('the page returns to the last demo frame and says so', [S.load(withOwn), S.frameId, S.ownPhoto(), plain(UI.t('hot.own'))], [{ from: 'hot', lostOwn: true, ui: { hidden: false, view: null } }, 'golden', null, 'Страница обновилась. Открой фото заново']);
 
-  // D7: the state of the lost own photo waits for the file to be opened again, until a step is written
+  // The state of the lost own photo waits for the file to be opened again, until a step is written
   eq('the lost photo\'s state is kept through the reload', [S.dump().store.ownOpen, S.dump().store.ownLast.recipe.push, S.get('push')], [true, 1, 0]);
   eq('the photo opened again takes its state up, with neutral light', [S.openFrame('own', { base: {}, width: 10, height: 10 }), S.get('push'), S.get('exposure'), S.history().steps.length], [true, 1, 0, 1]);
   S.load(withOwn); S.set('grain', FAR_GRAIN); tick(2000);
@@ -1332,10 +1332,10 @@ group('Hot snapshot, spec 8.1');
 })();
 
 // ---------------------------------------------------------------------------
-group('Copy deck, spec 11');
+group('Copy deck');
 // ---------------------------------------------------------------------------
 
-// The texts as the specification types them (ordinary spaces).
+// The texts of the deck, typed with ordinary spaces.
 var SPEC = {
   'app.name': 'Darkslide',
   'top.frame': 'Кадр', 'top.save': 'Сохранить', 'top.more': 'Ещё',
@@ -1427,7 +1427,7 @@ var SPEC = {
 (function () {
   var ids = UI.copy.ids();
   var wrong = Object.keys(SPEC).filter(function (id) { return !UI.has(id) || plain(UI.t(id)) !== SPEC[id]; });
-  eq('every string of the specification is in the deck, word for word (' + Object.keys(SPEC).length + ' strings)', wrong, []);
+  eq('every string of the reference list is in the deck, word for word (' + Object.keys(SPEC).length + ' strings)', wrong, []);
   ok('the deck holds ' + ids.length + ' strings', ids.length >= Object.keys(SPEC).length);
   eq('substitution', [UI.t('own.saved', { name: 'Своя 3' }), UI.t('strip.off', { short: 'Gold 200' }).replace(/\u00A0/g, ' '), plain(UI.t('win.strength', { n: 100 })), plain(UI.t('save.ok', { w: 1200, h: 1600, type: 'JPEG' })), UI.t('step.own', { n: 3 })],
     ['Сохранена: Своя 3', 'Gold 200 убрана с ленты', 'Сила 100 %', 'Сохранено: 1200 × 1600, JPEG', 'Своя 3']);
@@ -1480,7 +1480,7 @@ group('Copy deck, Max');
   eq('no string is longer than its slot, templates filled with their longest values', over, []);
   eq('every template of the deck was filled for that check', open.filter(function (id) { return UI.copy.max(id) > 0; }), []);
   eq('the longest history label fits both messages', [longestLabel.length <= 34, plain(UI.t('undo.redo', { step: longestLabel })).length <= 44], [true, true]);
-  eq('the slots of the specification', [UI.copy.max('app.name'), UI.copy.max('top.save'), UI.copy.max('plate.confirm'), UI.copy.max('place.projector'), UI.copy.max('ctl.chroma'), UI.copy.max('word.film'),
+  eq('the slots', [UI.copy.max('app.name'), UI.copy.max('top.save'), UI.copy.max('plate.confirm'), UI.copy.max('place.projector'), UI.copy.max('ctl.chroma'), UI.copy.max('word.film'),
     UI.copy.max('slide.note'), UI.copy.max('hint.reset'), UI.copy.max('reset.all'), UI.copy.max('act.save'), UI.copy.max('save.rate'), UI.copy.max('save.fail'), UI.copy.max('fs.fail'),
     UI.copy.max('films.save'), UI.copy.max('paper.crystal'), UI.copy.max('recipe.frame'), UI.copy.max('more.speed'), UI.copy.max('check.line'), UI.copy.max('keys.line'), UI.copy.max('how.text')],
     [9, 10, 10, 8, 12, 12, 44, 44, 18, 9, 30, 18, 32, 18, 18, 26, 40, 80, 40, 0]);

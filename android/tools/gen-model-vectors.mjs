@@ -55,7 +55,7 @@ function world(shake, scenes) {
   return ctx.FilmLab;
 }
 
-// ---- pseudo-random numbers with a seed (mulberry32)
+// ---- pseudo-random numbers with a seed: mulberry32 by Tommy Ettinger (public domain)
 function rng(seed) {
   let a = seed >>> 0;
   const next = () => {

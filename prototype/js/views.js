@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/views.js: the views «Кадр», «Рецепт», «История», «Ещё» (spec 10; 9.1 options; 14).
+ * Darkslide — js/views.js: the views «Кадр», «Рецепт», «История», «Ещё».
  * Owner: views. The mechanics (sheet on the phone, column view in wide) are js/sheets.js; this file
  * only fills the four bodies and keeps them true to the state.
  *
@@ -7,7 +7,7 @@
  *   init()            registers the views 'frames', 'recipe', 'history', 'more'
  *   omit(row)         leaves a row of «Ещё» out for the session, for a feature its module does not have:
  *                     'click' | 'hist' | 'fs' | 'font' | 'check' | 'history' | 'paste'
- *   nohost(on)        saving is impossible here (spec 9.1): `save.nohost.more` replaces the export rows.
+ *   nohost(on)        saving is impossible here: `save.nohost.more` replaces the export rows.
  *                     Also read from UI.io.nohost === true and from the bus event 'nohost' { on }.
  *
  * Rules kept here: every string comes from js/copy.js; every button goes through UI.press with
@@ -568,8 +568,9 @@
       resized();
     }));
 
-    // the platform's own controls: each brings its 48 px box and hides itself when not offered, so the
-    // row has no height of its own and leaves no gap outside the host
+    // the page host's own controls, comments and sharing (the mockup is also published as a Claude artifact);
+    // from a local server the two elements are unknown to the browser and do nothing. Each brings its 48 px box
+    // and hides itself when not offered, so the row has no height of its own and leaves no gap outside the host
     var host = el('div', 'vw-claude');
     host.appendChild(doc.createElement('claude-comment'));
     host.appendChild(doc.createElement('claude-share'));

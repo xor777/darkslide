@@ -50,7 +50,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.exifinterface)
 
-    // activity 1.13.0 asks for savedstate 1.3.2; the offline cache holds 1.3.3 complete
+    // Raises savedstate from the 1.3.2 that Compose asks for to 1.3.3, in both artifacts alike.
     constraints {
         implementation(libs.savedstate.compose)
         implementation(libs.savedstate.ktx)

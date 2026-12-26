@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/ruler.js: the instrument (spec 4). A tape under a fixed red hairline sets every number.
+ * Darkslide — js/ruler.js: the instrument. A tape under a fixed red hairline sets every number.
  *
  * DOM it owns: #band (#key-minus, canvas#tape, #key-plus; #tiles in the tape's grid cell is js/lenta.js),
  * #keypad, and the GESTURES of #readout (js/panel.js draws it).
@@ -18,7 +18,7 @@
  *   flat                  { unfold, fold, travel }: the pure arithmetic of the flat spot (tested in Node)
  * Emits 'drag' { on, id } when a tape or readout drag passes its threshold and when it ends.
  *
- * HOW A DRAG WORKS (spec 4.2 with the corrections D3 and E3)
+ * HOW A DRAG WORKS
  *   With d the default, u = p(v) − p(d) and F the half width of the flat spot (10 px coarse, 0,6 px fine),
  *   the unfolded coordinate is s = u + F·sgn(u). The finger adds its travel divided by the gear to s;
  *   s is clamped to the ends (so the way back starts at once); u = 0 while |s| ≤ F, else s − F·sgn(s).
@@ -39,7 +39,7 @@
   var UI = FilmLab.ui = FilmLab.ui || {};
   var doc = root.document;
 
-  var LENGTH = 640;                  // every range is 640 px long (spec 4.1)
+  var LENGTH = 640;                  // every range is 640 px long
   var MINUS = '\u2212';
 
   // ===========================================================================
@@ -58,7 +58,7 @@
     travel: function (s, t, gear, lo, hi) { return clamp(s + t / gear, lo, hi); }
   };
 
-  // cubic-bezier(x1, y1, x2, y2) as a function of time 0…1 (the reset glide of spec 4.6)
+  // cubic-bezier(x1, y1, x2, y2) as a function of time 0…1 (for the reset glide)
   function bezier(x1, y1, x2, y2) {
     function at(t, a, b) { var m = 1 - t; return 3 * m * m * t * a + 3 * m * t * t * b + t * t * t; }
     return function (x) {
@@ -103,7 +103,7 @@
   function later(ms) { root.setTimeout(invalidate, ms); }
 
   // ===========================================================================
-  // «Засечка», the ends, the sound (spec 4.3, correction E19)
+  // «Засечка», the ends, the sound
   // ===========================================================================
 
   // Chrome refuses to vibrate before the first finished touch and says so in the console whatever
@@ -410,7 +410,7 @@
   }
 
   // A tap on the readout waits only to see whether a second one follows it. Any other press, or a view
-  // that opens, drops it: the keypad must not open over what was pressed next (finding H2).
+  // that opens, drops it: the keypad must not open over what was pressed next.
   function dropTap() {
     root.clearTimeout(tapTimer);
     tapTimer = 0;
@@ -426,7 +426,7 @@
   }
 
   // ===========================================================================
-  // The drag (spec 4.2)
+  // The drag
   // ===========================================================================
 
   function unpress(g) {
@@ -441,7 +441,7 @@
     if (K) return;
     if (UI.pointers && UI.pointers.n > 1) return;
     var L = UI.layout;
-    if (L && (e.clientX < 24 || e.clientX > L.W - 24)) return;     // the page's edge guard (spec 6.6)
+    if (L && (e.clientX < 24 || e.clientX > L.W - 24)) return;     // the page's edge guard
     var id = selected();
     if (id === 'film') return;
     var t = now();
@@ -565,7 +565,7 @@
   }
 
   // ===========================================================================
-  // «−» «+», the wheel (spec 4.4, corrections D4 and D22)
+  // «−» «+», the wheel
   // ===========================================================================
 
   // Nothing happens at pointerdown: a system back swipe that begins on a key reaches the page as
@@ -608,7 +608,7 @@
   }
 
   // ===========================================================================
-  // The keypad (spec 4.7, correction D22)
+  // The keypad
   // ===========================================================================
 
   function buildKeypad() {

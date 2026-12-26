@@ -3,7 +3,7 @@
  *
  * Everything the shell draws: type roles, the rows of the phone layout (normal and short), the wide
  * column, the panel's rows and their modes, the sheet mechanics, press, focus, the check mode.
- * Tokens and the first-paint rules are inline in index.html (spec 2.1, 14); module styles follow in
+ * Tokens and the first-paint rules are inline in index.html; module styles follow in
  * ruler.css, stage.css, films.css, views.css, io.css, in that order, and may override what is here.
  *
  * Conventions
@@ -23,7 +23,7 @@
  */
 
 /* ------------------------------------------------------------------------------------------------
-   Type roles (spec 2.1). A role class sets family, weight, size and line height.
+   Type roles. A role class sets family, weight, size and line height.
    .t-bound stops at 115 %, .t-fixed never scales.
    ------------------------------------------------------------------------------------------------ */
 .t-word, .t-name, .t-label, .t-msg, .t-body, .t-title, .t-read, .t-val, .t-code { --k: var(--ts); }
@@ -43,7 +43,7 @@
 .t-code.t-tight { letter-spacing: 0; }                 /* frame labels */
 
 /* ------------------------------------------------------------------------------------------------
-   Tightenings found by the type proof (dev/type-proof.html, build/ui/shell/type-proof.md).
+   Tightenings found by the type proof (dev/type-proof.html).
    The real Martian Mono is 0.60 em wide at 75 % (0.525 was assumed), Golos Text labels 0.61 em (0.58).
    A slot the real fonts overfill gets tighter tracking and keeps its size; nothing wraps or clips.
    ------------------------------------------------------------------------------------------------ */
@@ -170,7 +170,7 @@ canvas { display: block; }
 /* «окно» */
 #window { height: var(--h-win); display: grid; grid-template-columns: 64px minmax(0, 1fr) 48px 48px 48px; align-items: center; }
 /* Short: the 44 px row holds 48 px boxes. They overhang 4 px downward, over the top of the band, the
-   strip or the keypad (the spec says 2 px up and down, but the 2 px upward would be taken from #edge,
+   strip or the keypad (not 2 px up and 2 px down: the 2 px upward would be taken from #edge,
    whose target is exactly 48 px: 24 of strip and 24 of row). The padding keeps the content centred in the row. */
 #window { z-index: 1; }
 #window > button, #win-film > button { height: max(48px, var(--h-win)); box-sizing: border-box;
@@ -266,7 +266,7 @@ canvas { display: block; }
 #keys > .keys-dot + span > svg:first-child { margin-left: -2px; }     /* the empty left side of the arrow's own box */
 
 /* ------------------------------------------------------------------------------------------------
-   #mid: a bottom sheet on the phone, the middle of the column when wide (spec 10)
+   #mid: a bottom sheet on the phone, the middle of the column when wide
    ------------------------------------------------------------------------------------------------ */
 #catch { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 30; display: none; }
 #app.sheet-on #catch { display: block; }
@@ -310,7 +310,7 @@ canvas { display: block; }
             overscroll-behavior: contain; scrollbar-width: none; }
 
 /* ------------------------------------------------------------------------------------------------
-   Wide: the photo on the left, a column --col wide on the right (spec 2.5)
+   Wide: the photo on the left, a column --col wide on the right
    ------------------------------------------------------------------------------------------------ */
 #app.is-wide #top, #app.is-wide #panel, #app.is-wide #keys, #app.is-wide #mid { left: auto; right: 0; width: var(--col); }
 #app.is-wide #panel { bottom: var(--h-keys); }

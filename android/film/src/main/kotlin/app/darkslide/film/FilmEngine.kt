@@ -2,8 +2,7 @@
  * The contract of the module :film. The "app" module codes against this file.
  *
  * It mirrors the public API of the mockup's engine (prototype/js/engine.js) name for name as far as
- * the first native run needs it. Every change to what is published here is written down in
- * CONTRACT-CHANGES.md of the build notes.
+ * the app needs it.
  *
  * Threads: every call of FilmEngine is made from the main thread and returns at once (the work is
  * done on the engine's render thread). Settings are kept until requestRender(), which hands all of

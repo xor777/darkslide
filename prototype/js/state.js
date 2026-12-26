@@ -1,6 +1,6 @@
 /*
  * Darkslide — js/state.js: the event bus, the data model, history, persistence and the hot
- * snapshot (spec sections 1, 8 and 12 "Commit").
+ * snapshot.
  *
  * The state never talks to the engine or the DOM: it changes plain data and emits events.
  * Loads after engine.js, films.js, copy.js, controls.js and recipe.js as a classic script, and
@@ -12,7 +12,7 @@
  *                                    that throws is logged (console.error) and the others still run
  *
  * EVENTS THE STATE EMITS (other modules emit layout, pointers, hidden, view, engine, sheet,
- * busy and drag; see the common brief)
+ * busy and drag)
  *   'frame'   { id, prev, source, fresh }   another frame is current. EVERYTHING that hangs on
  *             the frame changed: look, values, selection, history. No other event follows:
  *             re-read the state. source is what openFrame was given (an own photo) or null;
@@ -26,7 +26,7 @@
  *             recipe): re-read every value. film and paper are ids (paper null for slide film)
  *   'select'  { place, control }     the selection changed
  *   'commit'  { step, merged }       a history step was written. merged: the step continues a
- *             run of steps on one control (spec 4.4) and was updated instead of added. A run
+ *             run of steps on one control and was updated instead of added. A run
  *             that came back to the value it began with leaves no step: then removed is true
  *             and step is the step that is current again
  *   'history' { i, n, kind, step }   the history pointer or length changed. kind: 'commit' |
@@ -52,7 +52,7 @@
  *                          faces: { grain: 'grain' | 'grainSize', halation: 'halation' | 'halationRadius' } } }
  *             Numbers are stored in the units shown, except recipe.print (engine sign: plus is
  *             lighter; density = −print, lamp = +print). sel.faces remembers which face each
- *             two-faced cell shows (an addition to spec 8.1). ownId is the number of the own
+ *             two-faced cell shows. ownId is the number of the own
  *             recipe whose values the frame holds, or null: the link goes as soon as a recipe
  *             value differs, and a link found in an old step or in storage is believed only
  *             while the values agree (numbers are reused after a delete).
@@ -100,7 +100,7 @@
  *   .lookFor(spec) -> { film, paper, params, strength } | null
  *                          what the engine needs to show another look on the current frame:
  *                          spec is a film id, 'own:<n>', { film: id } or { own: n }. For thumbnails
- *                          (spec 5.6) and for the film peek (spec 6.3)
+ *                          and for the film peek
  *   .hintSeen(id) -> boolean
  *
  * UI.state — WRITING (each returns what it did; nothing throws on bad arguments)
@@ -110,12 +110,12 @@
  *                          that must stand alone: set(id, v, true), then commit())
  *   .commit() -> step | null            ends the gesture: one step if the value changed
  *   .cancel() -> boolean                ends the gesture and puts the start value back; no step
- *   .applyFilm(id) -> step | null       film change (spec 8.2); also takes 'own:<n>'
+ *   .applyFilm(id) -> step | null       film change; also takes 'own:<n>'
  *   .setPaper(id) -> step | null        a paper of the current film; its usual paper lets go of
  *                          the hand-picked one
  *   .applyOwn(n) -> step | null
  *   .reset(id) -> step | null           the default returns, the touched flag clears; joins an
- *                          open gesture on the same control (the glide of spec 4.6), one step
+ *                          open gesture on the same control (the glide of js/ruler.js), one step
  *   .resetPlace(placeId) -> step | null       default: the open place; in «Плёнка» resets «Сила»
  *   .resetAll() -> step | null          light, development, print, texture, strength, paper
  *   .paste(text) -> { understood, skipped, step }   applies a recipe text as one step
@@ -137,7 +137,8 @@
  *   .restoreOwn(token) -> boolean
  *   .setting(key, v) -> boolean         .setting(key) -> value
  *   .hintDone(id)                       marks a hint as shown, once and for ever
- *   .dump() -> snapshot                 plain JSON for window.claude.hot.snapshot
+ *   .dump() -> snapshot                 plain JSON for window.claude.hot.snapshot, the hot reload of
+ *                          the page host (a Claude artifact); not called from a local server
  *   .load(hot) -> { from, lostOwn, ui } reads the snapshot if it is one, else localStorage, else
  *                          starts fresh. from: 'hot' | 'storage' | 'fresh'; lostOwn: an own photo
  *                          was open when the snapshot was taken (show the note hot.own); ui:
@@ -157,7 +158,7 @@
   var KEY = 'proyavka.v1';
   var VERSION = 1;
   var SAVE_DELAY = 400;     // ms after the last change before storage is written
-  var MERGE_MS = 800;       // steps on one control closer than this are one step (spec 4.4)
+  var MERGE_MS = 800;       // steps on one control closer than this are one step
   var MAX_STEPS = 100;      // per frame, «Кадр открыт» included
   var FIRST_STRIP = ['portra400', 'gold200', 'cs800t', 'velvia50', 'trix400'];
   var EXPORT_EDGES = [0, 3000, 2048, 1280];
@@ -232,7 +233,7 @@
   var ownPhoto = null;       // { width, height } of the own photo in memory
   var lastDemo = null;
   var pendingOwn = null;     // the state of an own photo that a reload took away; the next file opened takes it up,
-                             // unless a step was written first (finding D7)
+                             // unless a step was written first
   var gesture = null;        // the open gesture: { id, before, live }
   var noMerge = true;        // the next step starts a new run
   var canPersist = true;     // false once a foreign `v` was found under our key
@@ -255,7 +256,7 @@
     return typeof id === 'string' && id !== 'own' && id !== '' && (!ids || ids.indexOf(id) >= 0);
   }
 
-  // The opening state (spec 8.2): CineStill 800T on its usual paper, exposure +0,30
+  // The opening state: CineStill 800T on its usual paper, exposure +0,30
   // the only value set by hand, so every film tried on it shows its own grain; «Свет» / «Экспозиция»
   // selected: the first drag is visible at once.
   function openingFrame() {
@@ -615,7 +616,7 @@
     var given = control !== undefined && control !== null;
     if (!given && f.sel.place === place) return false;        // a tap on the open place does nothing
     finish();
-    // entering «Плёнка» selects the film: the strip shows (spec 2.4)
+    // entering «Плёнка» selects the film: the strip shows
     var want = given ? control : (place === 'film' ? 'film' : f.sel.last[place]);
     if (!setSel(f, place, UI.selResolve(f, place, want))) return false;
     tellSelect();
@@ -656,7 +657,7 @@
   // Frames
   // ===========================================================================
 
-  // A frame that starts its life: the recipe of the frame just left, neutral light (spec 8.2).
+  // A frame that starts its life: the recipe of the frame just left, neutral light.
   function frameFrom(prev) {
     var f = UI.frameCopy(prev);
     f.light = { exposure: 0, temp: 0, tint: 0 };
@@ -869,7 +870,7 @@
   }
 
   // ===========================================================================
-  // Persistence (spec 8.2)
+  // Persistence
   // ===========================================================================
 
   // What is written: demo frames, strip, own recipes, settings. Own photos and histories are not.
@@ -887,7 +888,7 @@
       settings: normalSettings(store.settings)
     };
     // The own photo's pixels cannot be kept; its state can, for the photo opened again after a reload.
-    // Two more fields, written only while an own photo is (or was, before a reload) the frame in hand (D7).
+    // Two more fields, written only while an own photo is (or was, before a reload) the frame in hand.
     var ownNow = store.frame === 'own' ? store.frames.own : pendingOwn;
     if (ownNow) { out.ownOpen = true; out.ownLast = UI.frameCopy(ownNow); }
     return out;
@@ -1095,7 +1096,7 @@
   function anyModified() {
     var f = cur(), n = UI.frameNew(f.film);
     n.ownId = f.ownId;
-    if (!UI.frameModified(f, 'paper')) n.paperHand = f.paperHand;      // a waiting paper changes nothing (finding D5)
+    if (!UI.frameModified(f, 'paper')) n.paperHand = f.paperHand;      // a waiting paper changes nothing
     return !same(snap(n), snap(f));
   }
 
@@ -1107,7 +1108,7 @@
     get: function (id) { return UI.frameGet(cur(), id); },
     read: function (id) {
       var c = UI.control(id);
-      // «как у плёнки» follows the value, not the touched flag (finding D24)
+      // «как у плёнки» follows the value, not the touched flag
       return UI.fmt.read(id, UI.frameGet(cur(), id), curFilm(), c && c.given ? UI.frameModified(cur(), id) : undefined);
     },
     cell: function (id) { return UI.fmt.cell(id, UI.frameGet(cur(), id), curFilm()); },

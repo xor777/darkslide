@@ -56,11 +56,11 @@ canvas.tape { display: block; background: var(--field); }
 </head>
 <body>
 <h1>«Проявка» — проба шрифтов</h1>
-<p>Rail, cells, readout, tape numerals, edge line and frame labels with the longest real strings, at 360 and 412 px, text scale 1, 1.15 and 1.3 (spec 2.3, 14, 15 step 1). A slot outlined in red does not hold its text.</p>
+<p>Rail, cells, readout, tape numerals, edge line and frame labels with the longest real strings, at 360 and 412 px, text scale 1, 1.15 and 1.3. A slot outlined in red does not hold its text.</p>
 <h2>Candidates for the slots that the real fonts overfill</h2>
 <div id="cand"></div>
 <h2>Fonts</h2><pre id="fonts">measuring…</pre>
-<h2>Glyphs (spec 14)</h2><pre id="glyphs">measuring…</pre>
+<h2>Glyphs</h2><pre id="glyphs">measuring…</pre>
 <h2>Advances</h2><pre id="adv">measuring…</pre>
 <h2>Fits</h2><pre id="sum">measuring…</pre>
 <div id="fails"></div>
@@ -308,7 +308,7 @@ canvas.tape { display: block; background: var(--field); }
   // ---- glyphs: against two fallback fonts; a glyph the web font lacks measures as the fallback in both
   var cx = document.createElement('canvas').getContext('2d');
   function cw(font, s) { cx.font = font; return cx.measureText(s).width; }
-  // Test 1 (spec 14): against two fallback fonts. Sound for glyphs the fallbacks themselves hold.
+  // Test 1: against two fallback fonts. Sound for glyphs the fallbacks themselves hold.
   // Test 2, independent of the system's fonts: Martian Mono is a variable font, so a glyph that is its own
   // changes width with font-stretch; a Golos Text glyph differs in width from the Martian Mono one that
   // would stand in for it.

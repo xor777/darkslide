@@ -1,6 +1,6 @@
 /*
  * Darkslide — js/lenta.js: the strip «лента» (#strip), the paper tiles (#tiles) and the film-frame
- * factory shared with the contact sheet (spec 5.1, 5.5, 6.1 rows 20 to 23). Owner: films.
+ * factory shared with the contact sheet. Owner: films.
  *
  * The strip is a native snap scroller with two 24 px guards over its side edges. Its order is set
  * when it is built (on entering the place, on a frame change, when the film changed from outside the
@@ -28,7 +28,7 @@
   var UI = FilmLab.ui = FilmLab.ui || {};
   var doc = root.document;
 
-  // spec 5.3: the four pencil rings, in the pixels of a 76 px frame. They are drawn at 90 % of that
+  // The four pencil rings, in the pixels of a 76 px frame. They are drawn at 90 % of that
   // size: at full size the lower stroke runs through the frame's label and strikes the name out.
   var RINGS = [
     'M 10 -1 C 34 -5, 62 -4, 77 1 C 83 4, 83 30, 82 52 C 81 72, 78 80, 60 81 C 38 83, 14 82, 3 78 C -4 74, -4 50, -3 28 C -2 10, 0 2, 16 -2',
@@ -144,7 +144,7 @@
     return b;
   }
 
-  // A look applied by the user's own tap: one step, and after the first one the hint «peek» of spec 7.2.
+  // A look applied by the user's own tap: one step, and after the first one the hint «peek».
   // own: the tap was on the strip itself, which then keeps its order (the mark moves).
   function apply(entry, own) {
     if (UI.state.applied() === entry) return false;
@@ -222,7 +222,7 @@
   function showing() { return UI.panel && UI.panel.mode && UI.panel.mode() === 'strip'; }
 
   // ---------------------------------------------------------------------------
-  // Paper tiles (spec 5.5)
+  // Paper tiles
   // ---------------------------------------------------------------------------
 
   function buildTiles(keep) {
@@ -277,7 +277,7 @@
         scroller = strip.appendChild(el('div', 'st-scroll'));
         strip.appendChild(el('div', 'st-guard guard is-left'));
         strip.appendChild(el('div', 'st-guard guard is-right'));
-        // the wheel scrolls the strip sideways (spec 5.1)
+        // the wheel scrolls the strip sideways
         scroller.addEventListener('wheel', function (e) {
           if (e.ctrlKey) return;
           e.preventDefault();

@@ -16,7 +16,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * The gestures on the photo, rows 1 to 6 of spec 6.1 (js/stage.js), and one more of the app's own: on a photo at fit one
+ * The gestures on the photo, those of js/stage.js and one more of the app's own: on a photo at fit one
  * finger is the instrument, sideways it turns the selected control ([Turn]), up and down it chooses one ([Choose]).
  * Which of the two is decided once, after 10 dp of travel. Positions are px of the window.
  */

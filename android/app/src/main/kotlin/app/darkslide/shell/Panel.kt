@@ -69,7 +69,7 @@ object Panel {
         UI.on("look") { renderMode() }
         UI.on<SelectEvent> { s ->
             renderMode()
-            // «Зерно» or «Ореол» selected: their second face is worth a word (spec 7.2)
+            // «Зерно» or «Ореол» selected: their second face is worth a word
             if (s.control == "grain" || s.control == "halation") Edge.hint("face." + s.control)
         }
         UI.on<HistoryEvent> { h -> if (h.kind == "undo" || h.kind == "redo") Edge.message(UI.undoLine(h.kind, h.step)) }

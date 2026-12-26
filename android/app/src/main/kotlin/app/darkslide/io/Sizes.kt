@@ -5,7 +5,7 @@ import kotlin.math.sqrt
 
 /** The long edge the screen works with. */
 const val PREVIEW_EDGE = 4096
-/** What is refused at opening (spec 9.2). */
+/** What is refused at opening. */
 const val MAX_PIXELS = 64_000_000L
 const val MAX_BYTES = 40L * 1024 * 1024
 /** What a file is reduced to when the phone has no memory for the whole photo. */

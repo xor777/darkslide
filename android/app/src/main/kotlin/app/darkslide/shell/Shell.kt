@@ -141,7 +141,7 @@ object Shell {
 }
 
 /**
- * The performance watch (UI.perf, spec 13): between the two edges of 'drag' every Perf.frame() of the stage is a
+ * The performance watch (UI.perf in js/app.js): between the two edges of 'drag' every Perf.frame() of the stage is a
  * sample: the time to the next frame of the display, or what the graphics chip took if that is longer. Ten in a row over 24 ms on average lower [tier] for the session.
  */
 object Perf {

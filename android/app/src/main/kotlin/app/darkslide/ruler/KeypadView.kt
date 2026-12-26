@@ -35,7 +35,7 @@ import app.darkslide.shell.rememberPress
 import app.darkslide.shell.settled
 
 /**
- * Three rows of twelve columns (spec 4.7): 1 2 3 4 5 ⌫ / 6 7 8 9 0 , / ± «Сброс» «Отмена» «Готово». On the phone the
+ * Three rows of twelve columns: 1 2 3 4 5 ⌫ / 6 7 8 9 0 , / ± «Сброс» «Отмена» «Готово». On the phone the
  * typed number has no other place, so a line of it stands above them.
  */
 @Composable

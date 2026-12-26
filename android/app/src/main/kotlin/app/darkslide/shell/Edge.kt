@@ -36,7 +36,7 @@ import app.darkslide.roll.Roll
 import app.darkslide.views.Kadry
 
 /**
- * The edge line «кромка», the one line that speaks (UI.edge, spec 7.2): four grades over the formula. Text is a string
+ * The edge line «кромка», the one line that speaks (UI.edge in js/panel.js): four grades over the formula. Text is a string
  * or the parts UI.undoLine and UI.stepLabel give.
  */
 object Edge {

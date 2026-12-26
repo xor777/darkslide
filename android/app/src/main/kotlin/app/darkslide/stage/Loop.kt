@@ -63,6 +63,6 @@ internal object Loop {
     }
 
     val STD: Easing = Ease.std
-    /** «Проявление», spec 6.4. */
+    /** The easing of «Проявление». */
     val DEVELOP: Easing = CubicBezierEasing(.5f, 0f, .15f, 1f)
 }

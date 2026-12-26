@@ -152,7 +152,7 @@ private fun TopRow(L: Layout, modifier: Modifier) {
     }
 }
 
-// ---- Wide (spec 2.5): the photo on the left, a column on the right
+// ---- Wide: the photo on the left, a column on the right
 
 @Composable
 private fun BoxScope.WidePage(L: Layout) {

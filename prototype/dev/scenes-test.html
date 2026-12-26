@@ -12,7 +12,7 @@
     scenes-test.html#night,preview,0.35,0.55,3
                                       one layer, centred on (0.35, 0.55) of the picture, 3x the fitted size
 
-  The preview composite is NOT the film engine. It is the formula from the brief,
+  The preview composite is NOT the film engine. It is a simple formula,
       linear  = srgb_to_linear(base) + srgb_to_linear(emissive) * emissiveGain
       display = srgb_encode(1 - exp(-1.6 * linear))          per channel
   plus a cheap stand-in glow (blurred copies of the emissive layer added with

@@ -32,7 +32,7 @@ class Photo(val bitmap: Bitmap, val reduced: Boolean, val w: Int, val h: Int)
 /** A file that is not opened, and why: "type", "broken", "heavy" or "big". [name]: its type, "TIFF". */
 class Refused(val why: String, val name: String? = null, cause: Throwable? = null) : IOException("refused: $why $name", cause)
 
-/** The photo for the screen, checked against the limits of spec 9.2; throws [Refused]. Blocking. */
+/** The photo for the screen, checked against [MAX_BYTES] and [MAX_PIXELS]; throws [Refused]. Blocking. */
 fun openPhoto(resolver: ContentResolver, uri: Uri): Photo {
     var file: String? = uri.lastPathSegment
     var bytes = -1L

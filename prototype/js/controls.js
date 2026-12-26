@@ -1,6 +1,6 @@
 /*
- * Darkslide — js/controls.js: the table of places and controls (spec section 3), the geometry
- * of the tape (spec 4.1) and the arithmetic of a frame.
+ * Darkslide — js/controls.js: the table of places and controls, the geometry
+ * of the tape and the arithmetic of a frame.
  *
  * Pure data and pure functions. Loads after engine.js, films.js and copy.js as a classic
  * script, and in Node; nothing here touches the DOM, the engine or the state.
@@ -17,11 +17,11 @@
  *             temp is «Тепло» or, for b/w film, «Фильтр»; grade is «Контраст» or «Градация».
  *             grainSize («Формат») is the second face of the cell grain, halationRadius
  *             («Радиус») the second face of the cell halation.
- *   shown value   what the user sees, in the units of spec section 3: strength 0…100,
+ *   shown value   what the user sees, in these units: strength 0…100,
  *             exposure −3…3 EV, temp, tint, chroma, grade −100…100, push, density, lamp −2…2,
  *             grain, halation, bloom, vignette 0…100, grainSize, halationRadius 0.5…2,
  *             paper: a paper id, film: a film id. Always rounded to the control's fine step.
- *   frame     the plain object of spec 8.1: { film, paperHand, ownId, strength, light, recipe,
+ *   frame     a plain object (js/state.js): { film, paperHand, ownId, strength, light, recipe,
  *             touched, sel }. 'film' arguments accept a film record or a film id.
  *
  * PUBLIC, under FilmLab.ui (UI):
@@ -97,7 +97,7 @@
  *                                         when a recipe value changed. paper: v is a paper id
  *                                         (the usual one, or null, lets go of the hand-picked one)
  *   UI.frameWith(frame, id, v) -> frame   a copy with that value
- *   UI.frameWithFilm(frame, filmId) -> frame   a copy after a film change (spec 8.2)
+ *   UI.frameWithFilm(frame, filmId) -> frame   a copy after a film change
  *   UI.frameWithOwn(frame, own) -> frame  a copy carrying an own recipe; the light stays
  *   UI.frameWithout(frame, kind, arg) -> frame   a copy for a hold: kind 'control' (arg: control
  *                                         id) or 'place' (arg: place id) at neutral values
@@ -122,7 +122,7 @@
   var FilmLab = root.FilmLab = root.FilmLab || {};
   var UI = FilmLab.ui = FilmLab.ui || {};
 
-  var LENGTH = 640;                  // every range is 640 px long (spec 4.1)
+  var LENGTH = 640;                  // every range is 640 px long
   var TYPES = ['negative', 'slide', 'bw'];
   var PLACE_IDS = ['film', 'light', 'dev', 'print', 'texture'];
   var LIGHT = ['exposure', 'temp', 'tint'];
@@ -203,12 +203,12 @@
   UI.formatStops = FORMAT_STOPS;
 
   // ===========================================================================
-  // The table of spec section 3
+  // The table of controls
   // ===========================================================================
   //
   // store, key, sign: where the shown value lives in a frame (frame[store][key] × sign).
   // engine, gain: the engine parameter and its factor (shown hundredths become 0…1).
-  // minor, major, numeral: graduations of the tape in coarse gear (spec 4.1).
+  // minor, major, numeral: graduations of the tape in coarse gear.
   // proba: step (v + k · step), set (fixed values), stops, seats or mul (v × 2^(k ÷ 4)).
 
   var CONTROLS = {
@@ -504,7 +504,7 @@
     }
     var stored = fix((c.sign || 1) * shown);
     if (frame.recipe[c.key] !== stored) { frame.recipe[c.key] = stored; frame.ownId = null; }
-    // touched exactly when the value was left away from the film's default (spec 8.2)
+    // touched exactly when the value was left away from the film's default
     if (GIVEN.indexOf(id) >= 0) {
       var touched = shown !== givenDefault(id, film);
       if (!!frame.touched[id] !== touched) { frame.touched[id] = touched; frame.ownId = null; }
@@ -574,7 +574,7 @@
     if (!available(id, film) || id === 'film') return false;
     if (id === 'paper') {
       // modified: the paper in force is not the film's usual one. A hand-picked paper that happens to be the
-      // usual paper of this film waits, as it waits on a film that does not list it (finding D5).
+      // usual paper of this film waits, as it waits on a film that does not list it.
       var inForce = paperOf(frame, film);
       return !!(inForce && inForce.id !== film.paper);
     }
@@ -706,7 +706,7 @@
   }
 
   // ===========================================================================
-  // The tape (spec 4.1)
+  // The tape
   // ===========================================================================
 
   var scaleCache = {};
@@ -784,7 +784,7 @@
       return (log ? '\u00D7' : '') + text;
     }
 
-    // Fine gear (finding D23): the ten times magnified tape shows 26 to 32 px of the scale per window, so a
+    // Fine gear: the ten times magnified tape shows 26 to 32 px of the scale per window, so a
     // fixed «every 5» often leaves it without a single number. A numeral stands on every multiple of the
     // smallest of 1, 2, 5 × 10ⁿ that keeps neighbours at least 56 px apart at that place of the tape.
     function fineEvery(v) {              // in hundredths

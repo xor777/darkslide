@@ -40,7 +40,7 @@
     return t * t * (3 - 2 * t);
   }
 
-  // mulberry32: tiny, fast, good enough for scattering windows and grass.
+  // mulberry32 by Tommy Ettinger (public domain): tiny, fast, good enough for scattering windows and grass.
   function makeRng(seed) {
     var s = seed >>> 0;
     function rng() {

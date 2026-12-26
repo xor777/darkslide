@@ -1,5 +1,5 @@
 /* Darkslide — css/films.css. Owner: films. The film frame, the strip «лента», the paper tiles, the
-   views «Все плёнки» and «Этикетка», the pencil ring (spec 5). Loads after css/app.css. */
+   views «Все плёнки» and «Этикетка», the pencil ring. Loads after css/app.css. */
 
 /* ---------------------------------------------------------------------------
    The film frame: a square picture, the zone of the applied bar, the label line.
@@ -18,7 +18,7 @@
 .fr-tab { position: absolute; left: 0; top: 0; height: 16px; line-height: 16px; padding: 0 3px;
           color: var(--ink); background: var(--veil); white-space: nowrap; }
 
-/* the pencil ring (spec 5.3): the only mark for "on the strip" */
+/* the pencil ring: the only mark for "on the strip" */
 .ring { position: absolute; inset: -10.53%; width: auto; height: auto; overflow: visible; pointer-events: none;
         opacity: 0; transition: opacity 120ms linear; }
 .ring path { fill: none; stroke: var(--safe); stroke-width: 2; vector-effect: non-scaling-stroke;
@@ -30,7 +30,7 @@
 @media (prefers-reduced-motion: reduce) { .ring, .ring path, .fr.is-ringed .ring path { transition: none; } }
 
 /* ---------------------------------------------------------------------------
-   The strip «лента» (spec 5.1): a native snap scroller under two 24 px guards
+   The strip «лента»: a native snap scroller under two 24 px guards
    --------------------------------------------------------------------------- */
 #strip { position: relative; }
 .st-scroll { display: flex; gap: 6px; height: 100%; box-sizing: border-box; min-width: 0;
@@ -56,7 +56,7 @@
 .st-guard.is-right { right: 0; }
 
 /* ---------------------------------------------------------------------------
-   Paper tiles (spec 5.5), in the tape's cell between «−» and «+»
+   Paper tiles, in the tape's cell between «−» and «+»
    --------------------------------------------------------------------------- */
 #tiles { align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
          touch-action: pan-x; overscroll-behavior: contain; scrollbar-width: none;
@@ -73,7 +73,7 @@
 .tile-notch { position: absolute; left: 50%; bottom: 1px; margin-left: -5px; color: var(--ink-3); }
 
 /* ---------------------------------------------------------------------------
-   «Все плёнки» (spec 5.2): five across, the row «Свои», the pinned footer
+   «Все плёнки»: five across, the row «Свои», the pinned footer
    --------------------------------------------------------------------------- */
 #v-films { --c: 76px; --s: 76px; }
 .cs-scroll { padding-top: 7px; box-sizing: border-box; }   /* 8 px with the sheet's 1 px top line */

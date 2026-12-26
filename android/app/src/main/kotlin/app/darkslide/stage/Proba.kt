@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 import app.darkslide.film.Proba as Places
 
 /**
- * The test strip «Проба» (js/proba.js; spec 4.8): five values of the selected control side by side on the photo itself,
+ * The test strip «Проба» (js/proba.js): five values of the selected control side by side on the photo itself,
  * each band its own part of the frame; for «Виньетка» five small whole prints. The engine draws the pieces aside
  * (renderView), so neither the screen nor its settings are touched, and a compare still in force cannot get in.
  */

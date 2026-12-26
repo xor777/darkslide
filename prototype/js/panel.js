@@ -1,6 +1,6 @@
 /*
  * Darkslide — js/panel.js: the edge line «кромка», «окно», the cells «ручки», the rail «места», and
- * which rows the panel shows (spec 2.2, 2.4, 3, 7). Owner: shell.
+ * which rows the panel shows. Owner: shell.
  *
  * The panel draws from the state's events and never computes a value: every text comes from
  * UI.state.read / .cell / .label / .formula. On a live 'value' it touches only the readout, the cell
@@ -11,7 +11,7 @@
  *                                      tap -> keypad, sideways drag -> fine gear, double tap -> reset)
  *   #band (#key-minus, #tape, #key-plus), #keypad     js/ruler.js
  *   #strip, #tiles                     js/lenta.js. #tiles lies INSIDE #band, in the same grid column
- *                                      as canvas#tape, so «−» and «+» stay beside it (spec 5.5)
+ *                                      as canvas#tape, so «−» and «+» stay beside it
  *
  * WHICH ROWS SHOW: #panel[data-mode]
  *   'strip'    the place «Плёнка» with the film selected: #strip takes the place of #band and #cells
@@ -27,7 +27,7 @@
  *   UI.panel.entry(text, range)        the readout while a number is typed: line 2 is text with a caret
  *                                      and, while text is '', the range in --ink-3; entry(null) ends it
  *
- *   UI.edge — the one line that speaks (spec 7.2). text is a string or a list of parts
+ *   UI.edge — the one line that speaks. text is a string or a list of parts
  *   [{ text } | { icon: 'arrow' }] (UI.undoLine and UI.stepLabel give such lists).
  *   UI.edge.note(text) -> boolean      2,6 s; replaces a note or hint; dropped under a message or failure
  *   UI.edge.hint(id) -> boolean        the hint 'hint.<id>' for 4 s, at most once ever, only while the
@@ -153,10 +153,10 @@
     shownGrade = want.grade;
   }
 
-  var HINT_READ = 1500;      // a hint counts as shown once it has stood this long (finding D12)
-  var DEAD_MS = 800;         // after a message with an action word has timed out, a tap where the word stood does nothing (D6)
+  var HINT_READ = 1500;      // a hint counts as shown once it has stood this long
+  var DEAD_MS = 800;         // after a message with an action word has timed out, a tap where the word stood does nothing
   var deadUntil = -1e9, deadX = 0;
-  var actDown = false;       // a press is on the action word: the line waits for it (D6)
+  var actDown = false;       // a press is on the action word: the line waits for it
 
   function setLine(next) {
     root.clearTimeout(lineTimer);
@@ -166,7 +166,7 @@
     line = next || null;
     if (line && line.ms) lineTimer = root.setTimeout(timeOut, line.ms);
     renderEdge(true);
-    call('sheets', 'say', line);           // phone: an open sheet covers this line, its head repeats it (D1)
+    call('sheets', 'say', line);           // phone: an open sheet covers this line, its head repeats it
   }
 
   function timeOut() {
@@ -211,7 +211,7 @@
     hint: function (id) {
       var seen = String(id).split('.')[0];           // «face» is one hint with several wordings
       if (line || !inited || UI.state.hintSeen(seen) || now() - lastHint < HINT_GAP) return false;
-      if (phoneSheet()) return false;                // under a sheet it would be spent unread (D1)
+      if (phoneSheet()) return false;                // under a sheet it would be spent unread
       if (UI.has && !UI.has('hint.' + id)) return false;
       lastHint = now();
       var h = make('hint', UI.t('hint.' + id), HINT_MS);
@@ -235,7 +235,7 @@
       if (all === true) { parked = null; if (line) setLine(null); return; }
       if (line && line.grade !== 'fail') setLine(null);
     },
-    // ADDED for the head of a phone sheet, which repeats the line: the tap on the action word, and the
+    // For the head of a phone sheet, which repeats the line: the tap on the action word, and the
     // tap on a message or failure (it dismisses)
     act: runAction,
     touch: function () {
@@ -268,7 +268,7 @@
       // after UI.press's own listeners (added first), so the tap has run before the line may leave
       D.act.addEventListener(type, function () { actDown = false; });
     });
-    // spec 7.2: the formula is live during every drag
+    // the formula is live during every drag
     ['band', 'readout', 'cells', 'rail'].forEach(function (id) {
       $(id).addEventListener('pointerdown', function () { UI.edge.clear(); }, true);
     });
@@ -308,7 +308,7 @@
     D.redo.innerHTML = UI.icon('redo');
     D.redo.setAttribute('aria-label', UI.t('aria.redo'));
 
-    // «Было» answers at pointerdown (finding D8): released within 250 ms, the original stays until
+    // «Было» answers at pointerdown: released within 250 ms, the original stays until
     // 700 ms after the pointerdown; held longer, until the release; a cancelled press ends it at once.
     var wasAt = 0;
     UI.press(D.was, {
@@ -407,7 +407,7 @@
   function bindCell(c) {
     UI.press(c.el, {
       tap: function () { if (c.id) UI.state.pick(c.id); },
-      // the frame without this control; the cell «Плёнка» shows the original (spec 6.3)
+      // the frame without this control; the cell «Плёнка» shows the original
       hold: function () {
         if (!c.shown) return;
         if (c.shown === 'film') call('stage', 'hold', 'was'); else call('stage', 'hold', 'control', c.shown);
@@ -438,7 +438,7 @@
       c.faces.hidden = !item.face;
       c.face0.classList.toggle('is-on', shown === item.id);
       c.face1.classList.toggle('is-on', shown !== item.id);
-      // a face that carries a modified value says so, also while it is turned away (finding D13)
+      // a face that carries a modified value says so, also while it is turned away
       c.face0.classList.toggle('is-mod', !!item.face && st.isModified(item.id));
       c.face1.classList.toggle('is-mod', !!item.face && st.isModified(item.face));
     }
@@ -467,7 +467,7 @@
       D.places[p.id] = { el: b, text: text };
       UI.press(b, {
         tap: function () { UI.state.select(p.id); },
-        // the frame without this place's corrections; «Плёнка» shows the original (spec 6.3)
+        // the frame without this place's corrections; «Плёнка» shows the original
         hold: function () {
           if (p.id === 'film') call('stage', 'hold', 'was'); else call('stage', 'hold', 'place', p.id);
         },
@@ -557,11 +557,11 @@
     renderWindow();
     renderCells();
     renderRail();
-    // «Зерно» or «Ореол» selected: their second face is worth a word (spec 7.2).
+    // «Зерно» or «Ореол» selected: their second face is worth a word.
     if (s && (s.control === 'grain' || s.control === 'halation')) UI.edge.hint('face.' + s.control);
   }
 
-  // «Вернуть» names one step: once the history has moved on, the word would take back something else (D6).
+  // «Вернуть» names one step: once the history has moved on, the word would take back something else.
   function dropAction() { if (line && line.grade === 'message' && line.action) setLine(null); }
 
   function onHistory(h) {
@@ -572,7 +572,7 @@
     }
   }
 
-  // Hints that follow a finished gesture (spec 7.2): each waits for its turn, one at a time.
+  // Hints that follow a finished gesture: each waits for its turn, one at a time.
   function onCommit() {
     dropAction();
     var wasDrag = dragOn || now() - dragEnd < 60;

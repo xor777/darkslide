@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/stage.js: the photo and everything that happens on it (spec 6, 2.6, 2.7, 12, 13).
+ * Darkslide — js/stage.js: the photo and everything that happens on it.
  *
  * The stage owns the engine. Nobody else sets its padding, view, compare or pixel ratio for good; a
  * module that borrows the engine for one task («Проба») puts back what it changed in that task.
@@ -9,19 +9,19 @@
  * is called. No frame is requested while nothing changes.
  *
  * Values in the engine. `truth` is what the state says (UI.toEngine of the current frame). Two things
- * may lay view-only values over it, never both: «Проявление» (6.4) and a hold (6.3). Both end by
+ * may lay view-only values over it, never both: «Проявление» and a hold. Both end by
  * putting `truth` back; neither touches the state or the history.
  *
- * Zoom (6.2). The engine's zoom is relative to the fit, and the fit changes with the padding. While
+ * Zoom. The engine's zoom is relative to the fit, and the fit changes with the padding. While
  * zoomed the stage keeps the view the user asked for together with the fit it was set at (`want`) and
  * re-derives the engine's zoom in every frame of a padding tween, so the picture keeps its scale on
- * screen when the interface hides or a sheet opens (critic finding E8).
+ * screen when the interface hides or a sheet opens.
  *
- * Gestures on #stage (6.1 rows 1 to 6) come from Pointer Events only: pointerup settles a gesture and
+ * Gestures on #stage come from Pointer Events only: pointerup settles a gesture and
  * forgets the pointer; pointercancel, or lostpointercapture of a pointer still known, cancels it. No
- * click, dblclick or mousedown is listened to (critic finding E4).
+ * click, dblclick or mousedown is listened to.
  *
- * PUBLIC, under FilmLab.ui.stage (names of build/ui/SHELL-READY.md section 9):
+ * PUBLIC, under FilmLab.ui.stage:
  *   init() -> boolean        false when the engine could not start (js/app.js then shows stage.nogl)
  *   engine                   the engine, or null
  *   sync()                   look, parameters and strength of the current frame into the engine, one frame
@@ -35,9 +35,9 @@
  *   was(ms)                  the original for ms
  *   zoomToggle(x, y)         fit <-> 1:1 about a point of the page (no point: the middle of the free rect)
  *   fit()                    back to fit
- *   holding                  ADDED: the kind of the hold in force, or null
- *   settle()                 ADDED: every view-only value out of the engine at once (before a module reads it)
- *   tag(text | null)         ADDED: the tag «ПРОБА: …» of the test strip, kept while the strip is open
+ *   holding                  the kind of the hold in force, or null
+ *   settle()                 every view-only value out of the engine at once (before a module reads it)
+ *   tag(text | null)         the tag «ПРОБА: …» of the test strip, kept while the strip is open
  * Bus events emitted: 'hidden' { on }, 'view' { zoom }, 'engine' { kind }, 'busy' { on, why } with why
  * 'develop' | 'tween' | 'hold' | 'open' | 'lost'.
  */
@@ -54,7 +54,7 @@
   var srcW = 1, srcH = 1;      // size of the picture the engine holds
   var sheet = null;            // the last 'sheet' event of an open view that wants the photo above it
   var ownSource = null;        // the source of the own photo, kept so that 'own' can be reopened
-  var current = null;          // the source object the engine holds (it is not copied, spec 12)
+  var current = null;          // the source object the engine holds (it is not copied)
   var currentId = null;        // the frame that source belongs to
   var opening = 0;             // animation frame of a pending source swap
   var hiddenNow = false;
@@ -64,7 +64,7 @@
   var zoomNow = 1;
 
   var EASE = bezier(0.2, 0.8, 0.2, 1);           // --ease
-  var DEVELOP = bezier(0.5, 0, 0.15, 1);         // spec 6.4
+  var DEVELOP = bezier(0.5, 0, 0.15, 1);         // of «Проявление»
   function linear(k) { return k; }
 
   function now() { return root.performance.now(); }
@@ -159,7 +159,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Padding per state (spec 2.6), its tween (2.7), the zoom that survives it
+  // Padding per state, its tween, the zoom that survives it
   // ---------------------------------------------------------------------------
 
   function padFor(name) {
@@ -207,7 +207,7 @@
     st.setProperty('--free-right', p.right + 'px');
     st.setProperty('--vis-top', (hidden || L.wide ? 0 : L.top) + 'px');
     st.setProperty('--vis-right', (!hidden && L.wide ? L.col : 0) + 'px');
-    // on the phone the tap strip above the panel is opaque field (finding E9): the histogram stands above it
+    // on the phone the tap strip above the panel is opaque field: the histogram stands above it
     st.setProperty('--vis-bottom', (hidden || L.wide ? 0 : Math.max(L.panel + L.gap, p.bottom)) + 'px');
     plates.p = p;
     plates.vis = { top: hidden || L.wide ? 0 : L.top, right: !hidden && L.wide ? L.col : 0,
@@ -262,7 +262,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // The hairline round the photo (spec 6.5, critic finding E22)
+  // The hairline round the photo
   // ---------------------------------------------------------------------------
 
   var hairKey = '', hairOn = false;
@@ -323,7 +323,7 @@
     if (scene) scene.release();          // the engine holds the layers now; the scene need not
   }
 
-  // A film never goes in without its paper (critic finding E5): UI.toEngine gives both.
+  // A film never goes in without its paper: UI.toEngine gives both.
   function toEngine(look) {
     engine.setLook({ film: look.film, paper: look.paper });
     engine.setParams(look.params);
@@ -369,7 +369,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // «Проявление» (spec 6.4; slides start one stop over, critic finding E10)
+  // «Проявление» (slides start one stop over)
   // ---------------------------------------------------------------------------
 
   var developing = null;       // the start values, while the frame develops
@@ -407,7 +407,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Compare and holds (spec 6.3)
+  // Compare and holds
   // ---------------------------------------------------------------------------
 
   var held = null;             // { kind, arg, target, mix } while something is held
@@ -436,7 +436,7 @@
   }
 
   // The tag says what is shown. For the five controls whose neutral is a value, not an absence, it
-  // names the value (critic finding D14).
+  // names the value.
   function holdTag(kind, arg) {
     var film = UI.state.film();
     if (kind === 'was') return UI.t('tag.was');
@@ -551,7 +551,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Zoom and pan (spec 6.2)
+  // Zoom and pan
   // ---------------------------------------------------------------------------
 
   function zoomed() { return zoomNow > 1.001; }
@@ -623,7 +623,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Hide and show (spec 2.7)
+  // Hide and show
   // ---------------------------------------------------------------------------
 
   function hide(on) {
@@ -645,7 +645,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Gestures on #stage (spec 6.1 rows 1 to 6)
+  // Gestures on #stage
   // ---------------------------------------------------------------------------
 
   var ptrs = {}, nPtr = 0;     // the pointers of the stage: id -> { x, y }
@@ -655,7 +655,7 @@
   function cancelled() { if (UI.check) UI.check.count('cancelled'); }
 
   // A tap on the photo waits only to see whether a second one follows it there. Whatever the user does
-  // next elsewhere drops it: the control pressed last wins (finding H1).
+  // next elsewhere drops it: the control pressed last wins.
   function dropTap() {
     root.clearTimeout(tapTimer);
     tapTimer = 0;
@@ -734,7 +734,7 @@
     if (g.kind === 'press') {
       var tx = x - g.x0, ty = y - g.y0, d2 = tx * tx + ty * ty;
       var canPan = zoomed() && g.guard;
-      // an engaged hold on a photo at fit ignores travel, like every hold of the page (finding D8a)
+      // an engaged hold on a photo at fit ignores travel, like every hold of the page
       if (g.held && !canPan) return;
       if ((d2 >= 36 && canPan && !g.held) || d2 >= 64) {
         root.clearTimeout(g.timer);
@@ -801,7 +801,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Opening a frame (spec 12, 8.2, 9.2; critic findings E7, E13)
+  // Opening a frame
   // ---------------------------------------------------------------------------
 
   function onFrame(f) {
@@ -904,7 +904,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // The engine's own news (spec 12; critic finding E17)
+  // The engine's own news
   // ---------------------------------------------------------------------------
 
   var lostTimer = 0;
@@ -943,7 +943,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // The drag pixel ratio (spec 13; critic findings E11, E21)
+  // The drag pixel ratio
   // ---------------------------------------------------------------------------
 
   var lowered = false;
@@ -968,7 +968,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // The histogram (spec 10; critic finding E16)
+  // The histogram
   // ---------------------------------------------------------------------------
 
   var histTimer = 0, tokens = null;
@@ -1149,7 +1149,7 @@
     release: release,
     settle: settle,
 
-    // ADDED for js/proba.js: the tag of the test strip, in the stage's own tag (null takes it away)
+    // For js/proba.js: the tag of the test strip, in the stage's own tag (null takes it away)
     tag: function (text) {
       probaTag = text ? String(text) : null;
       el.tagHold.classList.toggle('is-proba', !!probaTag);

@@ -91,7 +91,7 @@ class Role(val family: FontFamily, val weight: Int, val size: Float, val line: F
 
 private val EVEN = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
 
-/** The type roles of spec 2.1 and the slots of app.css that set their own line height or tracking. */
+/** The type roles of app.css, and its slots that set their own line height or tracking. */
 object Type {
     val word = Role(Fonts.text, 500, 15f, 20f)
     /** The title of a view. */

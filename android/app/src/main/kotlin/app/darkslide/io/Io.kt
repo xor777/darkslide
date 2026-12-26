@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 
-/** Opening and saving (js/io.js, spec 9). */
+/** Opening and saving (js/io.js). */
 object Io {
     /** Every word of the plate can be read: a state lasts at least this long. */
     private const val DWELL = 260L

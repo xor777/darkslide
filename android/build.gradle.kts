@@ -1,4 +1,5 @@
-// kotlin-reflect 2.3.21 is not in the offline cache; 2.3.0 is, and the plugins only need it at build time.
+// Holds kotlin-reflect, a build-time dependency of the Android plugin (which asks for 2.2.10), at 2.3.0;
+// the Kotlin plugin would raise it to 2.3.21.
 buildscript {
     configurations.classpath {
         resolutionStrategy.force("org.jetbrains.kotlin:kotlin-reflect:2.3.0")

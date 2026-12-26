@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/filmviews.js: the views «Все плёнки» (spec 5.2, 5.3) and «Этикетка» (spec 5.4).
+ * Darkslide — js/filmviews.js: the views «Все плёнки» and «Этикетка».
  * Owner: films. Both register themselves in js/sheets.js; frames come from UI.lenta.frame, pictures
  * from js/thumbs.js.
  *

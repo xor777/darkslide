@@ -9,7 +9,7 @@
 #stage > i.guard-left { left: 0; }
 #stage > i.guard-right { right: 0; }
 
-/* spec 6.5: 1 px outside the picture; js sets transform, width and height in the frame that draws */
+/* the hairline, 1 px outside the picture; js sets transform, width and height in the frame that draws */
 #hair {
   display: block; left: 0; top: 0; width: 0; height: 0; box-sizing: border-box;
   border: 1px solid var(--line); pointer-events: none;
@@ -17,7 +17,7 @@
 }
 #hair.is-on { opacity: 1; }
 
-/* spec 6.3: top left, 8 px in, code role, --ink on --veil, in 100 ms */
+/* the hold tag: top left, 8 px in, code role, --ink on --veil, in 100 ms */
 #tag-hold {
   display: block; left: 8px; top: 8px; padding: 4px 8px; white-space: nowrap;
   color: var(--ink); background: var(--veil); pointer-events: none;
@@ -26,7 +26,7 @@
 }
 #tag-hold.is-on { opacity: 1; }
 
-/* spec 6.2: top right, 8 px in; the button is the 48 px target, the span is the tag */
+/* the zoom tag: top right, 8 px in; the button is the 48 px target, the span is the tag */
 #tag-zoom {
   display: flex; align-items: flex-start; justify-content: flex-end;
   right: 8px; top: 8px; height: 48px; min-width: 48px; padding: 0;
@@ -37,7 +37,7 @@
 #tag-zoom.is-on { opacity: 1; visibility: visible; transition-delay: 0s; }
 #tag-zoom > span { display: block; padding: 4px 8px; white-space: nowrap; background: var(--veil); }
 
-/* spec 2.7: 6 px, centred 23 px above the bottom edge */
+/* the dot of the hidden interface: 6 px, centred 23 px above the bottom edge */
 #dot {
   display: block; left: 50%; bottom: 20px; width: 6px; height: 6px; margin-left: -3px;
   border-radius: 50%; background: var(--safe); pointer-events: none;
@@ -46,7 +46,7 @@
 #dot.is-on { opacity: 1; }
 #app.is-wide #dot { bottom: 9px; }    /* the photo ends 24 px above the edge there: the dot stands in that margin */
 
-/* spec 10: passive, bottom right of the photo at fit, else of the visible stage, 8 px in */
+/* the histogram: passive, bottom right of the photo at fit, else of the visible stage, 8 px in */
 #hist {
   right: 8px; bottom: 8px; width: 112px; height: 48px; pointer-events: none;
   background: var(--veil);            /* it may stand over a corner of the photo: the curves must stay readable */

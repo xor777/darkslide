@@ -2,9 +2,13 @@
  * FilmLab film library: the looks of the mockup of Darkslide.
  *
  * Twenty films and seven print media for js/engine.js. Every look is a hand-tuned approximation
- * («по мотивам»): the tone curves start from the makers' data sheets and from figures published
- * by open-source film projects (spektrafilm, Spektrafilm-android, Fotufilm); no profile data is
- * copied. The colour is set by eye on the three demo scenes. Nothing here is a measured profile.
+ * («по мотивам»). For the eleven colour negatives the start and the end of the straight part of the
+ * curve (toe, and toe + range / gamma) were computed from the green layer of the profiles of
+ * spektrafilm (Andrea Volpato, https://github.com/andreavolpato/spektrafilm, profiles under
+ * CC BY-SA 4.0). Portra 800 was made 5 % steeper afterwards, so its straight part now ends earlier
+ * than in the profile. Everything else was set by hand, from the makers' data sheets and by eye on
+ * the three demo scenes, or solved from what was set so (see below). No code and no profile tables
+ * of other projects are here, and nothing here is a measured profile.
  *
  * Loads after engine.js as a classic script, and in Node, and adds to FilmLab:
  *   films          array of film records, in catalogue order
@@ -44,7 +48,7 @@
  * mid grey), couple.sat (the mean chroma of a colour chart reaches the value wanted for the film)
  * and defaults.grain (the grain is as visible as wanted next to Portra 400 on its usual paper).
  * defaults.grain was not solved again when Tri-X and Vision 2383 were made harder afterwards:
- * the interface specification quotes CineStill's default («31 как у плёнки»). On a grey card the
+ * CineStill's default stays the 31 it was («31 как у плёнки»). On a grey card the
  * grain of Tri-X now prints 8 % stronger and that of the three cinema films 5 % stronger.
  * couple.sat and defaults.grain were not solved again either when the sens rows were set for red
  * lamps and Portra 800 was made 5 % steeper.

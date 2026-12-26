@@ -77,7 +77,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * «Все плёнки» (spec 5.2, 5.3): the row «Свои», the films five across, a pinned footer; and «Этикетка» (5.4).
+ * «Все плёнки»: the row «Свои», the films five across, a pinned footer; and «Этикетка».
  * «Вернуть» runs the inverse of what raised it, never undo(): the own recipes are not part of a frame's
  * history.
  */

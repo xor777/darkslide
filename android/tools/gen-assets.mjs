@@ -39,7 +39,7 @@ function sha(file) { return crypto.createHash('sha256').update(fs.readFileSync(f
 // ---- catalogue ----------------------------------------------------------------------------------
 
 function film(f) {
-  // everything but the texts of the card «Этикетка», which N0 does not show
+  // everything but the texts of the card «Этикетка»: :film has no use for them, :core gets them from gen-core-data.mjs
   const out = {};
   for (const k of Object.keys(f)) if (k !== 'label') out[k] = f[k];
   return out;

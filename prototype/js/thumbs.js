@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/thumbs.js: the thumbnail queue and cache (spec 5.6, 13). Owner: films.
+ * Darkslide — js/thumbs.js: the thumbnail queue and cache. Owner: films.
  *
  * Every film frame of the strip and of the contact sheet is a <canvas width="192" height="192">
  * that asks for its picture with want(). A picture is the current photo through that film (or own

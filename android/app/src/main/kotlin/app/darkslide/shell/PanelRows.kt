@@ -317,7 +317,7 @@ private fun RailRow(L: Layout, modifier: Modifier) {
             val on = place.id == open
             Box(
                 Modifier.weight(weights[i]).fillMaxHeight().press(p, selected = on,
-                    // the frame without this place's corrections; «Плёнка» shows the original (spec 6.3)
+                    // the frame without this place's corrections; «Плёнка» shows the original
                     hold = { if (place.id == "film") Stage.hold("was", felt = true) else Stage.hold("place", place.id, felt = true) },
                     release = { Stage.release() }) { State.select(place.id) },
                 contentAlignment = Alignment.Center,

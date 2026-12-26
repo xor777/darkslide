@@ -3,7 +3,7 @@ package app.darkslide.ruler
 import kotlin.math.abs
 
 /**
- * The flat spot («засечка») of spec 4.2, pure arithmetic. u is the tape's offset from the default, px of the 640 px
+ * The flat spot («засечка»), pure arithmetic. u is the tape's offset from the default, px of the 640 px
  * range; F the half width of the spot; s the unfolded coordinate the finger moves.
  */
 internal object Flat {
@@ -23,7 +23,7 @@ internal object Flat {
     fun travel(s: Double, t: Double, gear: Double, lo: Double, hi: Double) = (s + t / gear).coerceIn(lo, hi)
 }
 
-/** What the keypad's keys make of the typed text (spec 4.7). The minus is U+2212, as everywhere in the interface. */
+/** What the keypad's keys make of the typed text. The minus is U+2212, as everywhere in the interface. */
 internal object Typing {
     const val MINUS = '\u2212'
 

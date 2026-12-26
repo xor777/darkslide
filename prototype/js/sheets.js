@@ -1,6 +1,6 @@
 /*
  * Darkslide — js/sheets.js: the mechanics of sheets (phone) and of the column's views (wide), and the
- * registry the views enter themselves in (spec 10, 2.5). Owner: shell. No view lives here: «Все плёнки»
+ * registry the views enter themselves in. Owner: shell. No view lives here: «Все плёнки»
  * and «Этикетка» come from js/filmviews.js, «Кадр», «Рецепт», «История», «Ещё» from js/views.js.
  *
  * Phone: #mid is a bottom sheet, min(W, 520) wide, as high as its content and at most round(0,6 · H);
@@ -17,7 +17,7 @@
  *       scroll    false: the body does not scroll as a whole (class is-fixed: a flex column); the
  *                 view puts its pinned parts and one .v-scroll inside. Default true: the body scrolls
  *       pad       true: on the phone the photo is re-fitted above the sheet while this view is open
- *                 (spec 2.6: «Все плёнки», «Этикетка»)
+ *                 («Все плёнки», «Этикетка»)
  *       build(body, root)     called once, right before the view is first shown: fill the body
  *       onOpen(body, root)    every time the view comes on screen, before it is measured
  *       onClose()             every time it leaves
@@ -29,7 +29,7 @@
  *   room() -> px              the most a view may take now: round(0,6 · H) on the phone, the height of
  *                             #mid in the column
  *   say(line)                 js/panel.js reports the edge line; on the phone the standard head of the open
- *                             view shows a note, message or failure in place of its title (finding D1)
+ *                             view shows a note, message or failure in place of its title
  *   name                      the open view, or null. The resting «Все плёнки» of the column is not open
  *   shown                     the view on screen: name, or 'films' at rest in the column, or null
  *
@@ -109,7 +109,7 @@
     return parts[name];
   }
 
-  // Finding D1. On the phone an open sheet lies over the edge line, yet most of what that line has to say
+  // On the phone an open sheet lies over the edge line, yet most of what that line has to say
   // is caused inside sheets. While a view with the standard head is open, a note, message or failure of
   // the edge line stands in that head in place of the title (the action word before the close button);
   // the title returns when the line leaves. The edge line shows the same thing underneath.
@@ -195,7 +195,7 @@
       inited = true;
       app.style.setProperty('--sheet-max', room() + 'px');
       // The closing tap does nothing else: the catcher takes it whole. A press of 250 ms shows the original
-      // while held and closes nothing: a look at «как было» must not cost the open sheet (finding D8).
+      // while held and closes nothing: a look at «как было» must not cost the open sheet.
       UI.press(doc.getElementById('catch'), {
         solo: false, holdMs: 250,
         tap: function () { S.close(); },

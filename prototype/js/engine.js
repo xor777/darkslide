@@ -149,7 +149,7 @@
  *   context goes while they run: no black thumbnails, no export with a hole), exportAsync
  *   rejects, readHistogram returns zeros. Everything else is harmless then.
  *
- * As implemented. Where an earlier written brief says otherwise, this file is right:
+ * As implemented:
  *
  *   highlights    scene light is stretched by 1 + expand * 3 * (0.35 u^3 + 0.65 u^12), u from
  *                 0 at mid grey to 1 at display white, measured on luminance (a saturated
@@ -584,7 +584,7 @@ precision highp sampler2D;
 `;
 
   var GLSL_HASH = `
-// PCG-style 3D hash (Jarzynski and Olano, "Hash Functions for GPU Rendering", 2020).
+// pcg3d by Mark Jarzynski and Marc Olano ("Hash Functions for GPU Rendering", JCGT 2020), unchanged.
 // Integer arithmetic only: the same bits on every GPU, unlike the usual fract(sin(x)).
 uvec3 pcg3d(uvec3 v) {
   v = v * 1664525u + 1013904223u;
@@ -824,7 +824,8 @@ vec3 encodeSrgb(vec3 c) {
   return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, step(c, vec3(0.0031308)));
 }
 
-// Smooth (cubic B-spline) magnification from four bilinear taps. The halation target is
+// Smooth magnification: a bicubic B-spline from four bilinear taps (Sigg and Hadwiger, "Fast
+// Third-Order Texture Filtering", GPU Gems 2, 2005). The halation target is
 // only about 512 px wide; plain bilinear filtering would show its texels when zoomed in.
 vec3 glowSmooth(sampler2D tex, vec2 uv, vec2 size) {
   vec2 p = uv * size - 0.5;

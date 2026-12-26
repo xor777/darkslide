@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/proba.js: the test strip «Проба» (spec 4.8).
+ * Darkslide — js/proba.js: the test strip «Проба».
  *
  * Five values of the selected control side by side on the photo itself: five vertical bands, each its
  * own part of the frame; for «Виньетка», which only shows on a whole frame, five small whole prints.

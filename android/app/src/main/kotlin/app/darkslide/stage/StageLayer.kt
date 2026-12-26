@@ -75,7 +75,7 @@ internal fun StageLayer(L: Layout) {
             try { awaitPointerEventScope { while (true) Gestures.event(awaitPointerEvent()) } } finally { Gestures.gone() }
         }) {
         val hair by fading(Stage.hairOn, 120)
-        Canvas(Modifier.fillMaxSize()) {                     // 1 dp outside the photo (spec 6.5)
+        Canvas(Modifier.fillMaxSize()) {                     // 1 dp outside the photo
             if (hair == 0f) return@Canvas
             val r = Stage.hairRect
             val w = 1.dp.toPx()

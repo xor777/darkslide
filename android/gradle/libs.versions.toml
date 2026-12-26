@@ -1,4 +1,4 @@
-# Pinned to what the offline Gradle cache holds. Builds run with --offline.
+# Every plugin and library at one exact version; the Compose libraries take theirs from the BOM.
 [versions]
 agp = "9.2.1"
 kotlin = "2.3.21"

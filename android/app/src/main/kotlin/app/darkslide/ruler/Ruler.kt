@@ -72,7 +72,7 @@ interface Grip {
 enum class Felt { NOT, STEPS, STOPS }
 
 /**
- * The instrument (js/ruler.js): a tape under a fixed red hairline sets every number (spec 4). This file holds its
+ * The instrument (js/ruler.js): a tape under a fixed red hairline sets every number. This file holds its
  * state, the drag, the glides, the steps and the keypad's rules; Tape.kt draws the band, KeypadView.kt the keypad.
  *
  * With d the default, u = p(v) − p(d) and F the half width of the flat spot, the unfolded coordinate is s = u + F·sgn(u).
@@ -134,7 +134,7 @@ object Ruler {
     private fun invalidate() { redraw++ }
     private fun later(ms: Long) { main.postDelayed(::invalidate, ms) }
 
-    // ---- «Засечка» and the ends (spec 4.3): seen always, told to the hand (and by [Feel] to the ear) when it was on the glass
+    // ---- «Засечка» and the ends: seen always, told to the hand (and by [Feel] to the ear) when it was on the glass
 
     private fun notch(felt: Boolean = true) {
         hairUntil = now() + 90
@@ -254,7 +254,7 @@ object Ruler {
         settle(s.p(e.v))
     }
 
-    // ---- The drag (spec 4.2), whoever holds it: a finger on the tape or a [Grip]. One at a time.
+    // ---- The drag, whoever holds it: a finger on the tape or a [Grip]. One at a time.
 
     private class Drag(val id: String, val fine: Boolean, var s: Double, val lo: Double, val hi: Double, lines: List<Double>) {
         val f = if (fine) Flat.FINE else Flat.COARSE
@@ -470,7 +470,7 @@ object Ruler {
         turn?.let { finish(it, keep = false); Check.count("cancelled") }
     }
 
-    // ---- The keypad (spec 4.7)
+    // ---- The keypad
 
     private class Pad(val id: String, val scale: Scale, val range: RangeText, val ungrab: () -> Unit)
     private var pad: Pad? = null
@@ -545,7 +545,7 @@ object Ruler {
         return true
     }
 
-    // ---- Public: the slots of SHELL-NATIVE.md
+    // ---- Public: what the rest of the app calls
 
     fun init() {
         aim(false)

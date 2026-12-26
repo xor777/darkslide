@@ -246,7 +246,7 @@ fun Modifier.solid(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent() }
 }
 
-/** A finger on this row puts the edge line back to the formula (spec 7.2). */
+/** A finger on this row puts the edge line back to the formula. */
 fun Modifier.clearsEdge(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() }) Edge.clear()

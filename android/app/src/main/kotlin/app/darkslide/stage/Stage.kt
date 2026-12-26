@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
 data class ViewEvent(val zoom: Float)
 
 /**
- * The photo and everything that happens on it (js/stage.js; spec 6, 2.6, 2.7, 12, 13). It owns the engine: nobody else
+ * The photo and everything that happens on it (js/stage.js). It owns the engine: nobody else
  * sets its look, padding, view, compare or render scale. Lengths inside are px of the window, which the SurfaceView fills.
  *
  * [truth] is what the state says. Two things may lay view-only values over it, never both: «Проявление» and a hold.
@@ -201,7 +201,7 @@ object Stage {
         Perf.frame(engine.frameMs())
     }
 
-    // ---- Padding (spec 2.6), its tween (2.7), the zoom that survives it
+    // ---- Padding, its tween, the zoom that survives it
 
     private fun px(p: Edges): Padding = Page.layout.density.let { Padding(p.top * it, p.right * it, p.bottom * it, p.left * it) }
 
@@ -299,7 +299,7 @@ object Stage {
         follow()
     }
 
-    /** The hairline (spec 6.5): seen while the whole photo stands in the free rectangle. */
+    /** The hairline: seen while the whole photo stands in the free rectangle. */
     private fun hair() {
         val r = engine.imageRect()
         val p = padNow
@@ -553,7 +553,7 @@ object Stage {
     /** A line in the middle of the free rectangle, or none. */
     fun plate(text: String?) { plateText = text }
 
-    // ---- «Проявление» (spec 6.4)
+    // ---- «Проявление»
 
     private var developing: Params? = null
 
@@ -584,7 +584,7 @@ object Stage {
         histSoon()
     }
 
-    // ---- Compare and holds (spec 6.3)
+    // ---- Compare and holds
 
     private class Held(val kind: String, val arg: String, var target: EngineLook?) { var mix = 0f }
     private var held: Held? = null
@@ -735,7 +735,7 @@ object Stage {
         main.postDelayed(letGo, if (ms > 0) ms else 700)
     }
 
-    // ---- Zoom and pan (spec 6.2)
+    // ---- Zoom and pan
 
     /** The view asked for while zoomed; k: the fit it was set at. */
     private class Want(val zoom: Float, val cx: Float, val cy: Float, val k: Float)
@@ -892,7 +892,7 @@ object Stage {
         zoomTo(a.x, a.y, if (z < 1.25f) 2f else z)
     }
 
-    // ---- The render scale of a drag (spec 13)
+    // ---- The render scale of a drag
 
     private var dragging = false
     /** A lower scale asked for by the tests; else Perf decides. */
@@ -913,7 +913,7 @@ object Stage {
         Loop.request()
     }
 
-    // ---- The histogram (spec 10)
+    // ---- The histogram
 
     private var reading: Job? = null
     private val readHist = Runnable {

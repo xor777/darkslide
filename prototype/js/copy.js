@@ -2,9 +2,9 @@
  * Darkslide — js/copy.js: every word, number format and icon of the interface.
  *
  * Pure data and pure functions. Loads as a classic script after engine.js and films.js, and in
- * Node; nothing here touches the DOM. All visible text of the page comes from this file
- * (spec section 11): a module that needs a new string adds it to the deck below under a new
- * id, in the same voice («ты», imperative singular, short; never «мы»; no gendered past tense).
+ * Node; nothing here touches the DOM. All visible text of the page comes from this file:
+ * a module that needs a new string adds it to the deck below under a new id,
+ * in the same voice («ты», imperative singular, short; never «мы»; no gendered past tense).
  *
  * PUBLIC, under FilmLab.ui (UI):
  *
@@ -17,8 +17,8 @@
  *                                             fonts lack the glyph, set it to '\u00A0' before
  *                                             the first render: UI.t and UI.fmt follow it
  *   UI.copy.ids() -> string[]                 every id of the deck
- *   UI.copy.max(id) -> number | 0             the longest text the slot holds, in characters
- *                                             (the Max column of spec section 11); 0: no limit
+ *   UI.copy.max(id) -> number | 0             the longest text the slot holds, in characters;
+ *                                             0: no limit
  *
  *   Values are the SHOWN values of a control, in the units the user sees (see controls.js):
  *   density = −print, lamp = +print, paper = a paper id or record, film = a film id or record.
@@ -57,7 +57,7 @@
  *                                             (14 x 12), notch (10 x 6), mark (24 x 12, the
  *                                             maker's mark: uses var(--tick) and var(--safe)).
  *                                             An unknown name gives '' and one console.warn
- *   UI.curveGlyph(rank, n) -> string          the 20 x 16 curve of a paper tile (spec 5.5):
+ *   UI.curveGlyph(rank, n) -> string          the 20 x 16 curve of a paper tile:
  *                                             rank 0 is the softest of n papers
  *
  * Typography of the deck: minus U+2212, «×» U+00D7, «ё», «ёлочки»; U+202F before % and EV;
@@ -145,7 +145,7 @@
   put(18, { 'kp.range': 'от {min} до {max}' });
   put(5, { 'fine.tag': 'ТОНКО' });
   put(24, { 'tag.was': 'БЫЛО', 'tag.without': 'БЕЗ: {NAME}', 'tag.proba': 'ПРОБА: {CODE}', 'tag.zoom': '{n} %',
-            'tag.shown': '{NAME}: {VALUE}' });      // a hold on «Сила», «Формат», «Бумага» names what is shown (finding D14)
+            'tag.shown': '{NAME}: {VALUE}' });      // a hold on «Сила», «Формат», «Бумага» names what is shown
   put(22, { 'stage.restoring': 'Восстановление…', 'stage.opening': 'Открытие…', 'stage.drop': 'Отпусти файл' });
   put(70, { 'stage.nogl': 'Нужен WebGL' + NBSP + '2. Открой в свежем Chrome' });
 
@@ -230,7 +230,7 @@
     'label.fact.strength': 'Сила {n} %.',
     'label.fact.changed': '{name} {v} вместо {d}.',
     'label.fact.rest': 'Остальное — как у плёнки.',
-    'label.fact.rest.more': 'Остальные поправки — в рецепте.'      // while push, density, vignette … are changed (finding D26)
+    'label.fact.rest.more': 'Остальные поправки — в рецепте.'      // while push, density, vignette … are changed
   });
   // paper tiles: two words per paper; a paper without an entry shows its name alone
   put(18, {
@@ -542,7 +542,7 @@
     'keys-down': [14, 12, '<path d="M7.25 1.75v8.5M3.75 6.75l3.5 3.5 3.5-3.5"/>'],
     // the triangle under the default notch of the tape; also marks a film's usual paper
     notch: [10, 6, '<path d="M1.25 5.25L5 1.25l3.75 4z" stroke-width="1"/>'],
-    // the maker's mark: five graduations and the hairline (spec section 10)
+    // the maker's mark: five graduations and the hairline
     mark: [24, 12, '<g stroke="none"><rect x="2" y="6" width="1" height="6" fill="var(--tick)"/><rect x="6" y="6" width="1" height="6" fill="var(--tick)"/><rect x="10" y="6" width="1" height="6" fill="var(--tick)"/><rect x="14" y="6" width="1" height="6" fill="var(--tick)"/><rect x="18" y="6" width="1" height="6" fill="var(--tick)"/><rect x="12" y="0" width="1.5" height="12" fill="var(--safe)"/></g>']
   };
 

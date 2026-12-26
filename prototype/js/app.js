@@ -2,7 +2,7 @@
  * Darkslide — js/app.js: boot, layout mode, page-wide pointer hygiene, the keyboard, the performance
  * watch and the counters of «Проверка». Owner: shell. Loads last; everything here runs from UI.start.
  *
- * PUBLIC, under FilmLab.ui (UI). The reference for module authors is build/ui/SHELL-READY.md.
+ * PUBLIC, under FilmLab.ui (UI).
  *
  *   UI.start(hotData)        boots the page once: state, layout, then every module's init in script order,
  *                            each inside try/catch (one broken module never stops the others)
@@ -15,7 +15,7 @@
  *                            and returns true for the keys it took. Returns a function that lets go
  *   UI.onEscape(fn, order)   one link of the Escape chain; the highest order is asked first and the first
  *                            fn that returns true ends it. Orders: 40 drag, 30 keypad, 20 «Проба», 10 view
- *   UI.perf.frame(ms)        the stage reports a drawn frame of a drag (spec 13); .tier is the pixel ratio
+ *   UI.perf.frame(ms)        the stage reports a drawn frame of a drag; .tier is the pixel ratio
  *   UI.perf.report()         of the next drag (2, 1.5 or 1); .report() -> { frame, thumb, tier }
  *   UI.check.count(kind)     «Проверка»: 'cancelled' | 'undone' | 'savetouch'; .counts() -> the three numbers
  *
@@ -106,7 +106,7 @@
   }
 
   var hidden = false;
-  // Rows that have faded out must not take focus or taps (spec 2.7).
+  // Rows that have faded out must not take focus or taps.
   function syncInert() {
     var wide = UI.layout.wide;
     [['top', hidden], ['panel', hidden], ['keys', hidden], ['mid', hidden && wide]].forEach(function (p) {
@@ -127,13 +127,13 @@
   UI.pointers = { n: 0 };
   var downIds = {};                  // pointerId -> true
   var lastOtherDown = -1e9;          // the last pointerdown that was not on the save plate
-  var armed = false;                 // keys act only after the first click inside the page (spec 6.1)
+  var armed = false;                 // keys act only after the first click inside the page
 
   function setCount() {
     var n = Object.keys(downIds).length;
     if (n === UI.pointers.n) return;
     UI.pointers.n = n;
-    // a second pointer ends every press in progress (spec 6.6), before anyone else hears of it
+    // a second pointer ends every press in progress, before anyone else hears of it
     if (n > 1) pressing.slice().forEach(function (second) { second(); });
     UI.emit('pointers', { n: n });
   }
@@ -174,7 +174,7 @@
     root.addEventListener('blur', lost);
     doc.addEventListener('visibilitychange', function () { if (doc.visibilityState !== 'visible') lost(); });
 
-    // Spec 6.6: no system menu, no drag of page parts, no Safari page gestures; fields keep their own.
+    // No system menu, no drag of page parts, no Safari page gestures; fields keep their own.
     ['contextmenu', 'dragstart', 'gesturestart', 'gesturechange'].forEach(function (type) {
       app.addEventListener(type, function (e) { if (!isField(e.target)) e.preventDefault(); });
     });
@@ -183,7 +183,7 @@
   /*
    * UI.press(el, options) -> el
    *   One detector for every button: a tap is a press that went down on the element, moved less than
-   *   8 px and came up, with no other pointer down at any moment (spec 6.6). Options:
+   *   8 px and came up, with no other pointer down at any moment. Options:
    *     tap(e)                the tap. Also called for a click from the keyboard (Enter, Space on a
    *                           focused button) and from assistive technology
    *     hold(e), holdMs       the press lasted holdMs (default 350) without moving: hold(e) is called
@@ -246,7 +246,7 @@
     el.addEventListener('pointermove', function (e) {
       if (e.pointerId !== id) return;
       // Travel ends a press only before its hold has engaged: a thumb rolls further than 8 px during a
-      // two-second look, and the hold must not drop out under a finger that never left the glass (D8).
+      // two-second look, and the hold must not drop out under a finger that never left the glass.
       if (held && !o.scroll) return;
       var dx = e.clientX - x0, dy = e.clientY - y0;
       if (dx * dx + dy * dy >= slop * slop) end(e, 'moved');
@@ -264,7 +264,7 @@
   };
 
   // ===========================================================================
-  // Keyboard (spec 6.1, "Mouse and keys")
+  // Keyboard
   // ===========================================================================
   //
   //   H                     UI.stage.hide()               toggles the interface
@@ -406,7 +406,7 @@
   }
 
   // ===========================================================================
-  // Performance watch (spec 13, "Slow phones" and «Скорость»)
+  // Performance watch
   // ===========================================================================
   //
   // The stage calls UI.perf.frame() in every animation frame in which it drew the photo. Between the
@@ -466,7 +466,7 @@
   };
 
   // ===========================================================================
-  // «Проверка»: the three counters (spec 14)
+  // «Проверка»: the three counters
   // ===========================================================================
 
   var counts = { cancelled: 0, undone: 0, savetouch: 0 };
@@ -482,7 +482,7 @@
   };
 
   // ===========================================================================
-  // Fonts and the first paint (spec 14)
+  // Fonts and the first paint
   // ===========================================================================
   //
   // The stylesheet link in index.html is media="print", so neither the first frame nor these scripts
@@ -564,7 +564,7 @@
   var MODULES = ['stage', 'ruler', 'panel', 'lenta', 'thumbs', 'sheets', 'filmviews', 'views', 'proba', 'io'];
 
   function noEngine() {
-    // spec 12: the engine could not start; the page says so and offers nothing that would need it
+    // the engine could not start: the page says so and offers nothing that would need it
     app.classList.add('no-gl', 'inked');
     var plate = $('plate');
     plate.textContent = '';
@@ -601,7 +601,7 @@
 
     try { buildTop(); buildKeys(); } catch (e) { fail('top strip failed', e); }
 
-    // The first frame of the page is drawn inside this task by the stage's init (spec 12).
+    // The first frame of the page is drawn inside this task by the stage's init.
     for (var i = 0; i < MODULES.length; i++) {
       var name = MODULES[i], m = UI[name];
       try {
@@ -616,7 +616,8 @@
     watchLayout();
     watchFonts();
 
-    // Hot reload (spec 8.2): plain JSON, no pixels.
+    // Hot reload by the page host (a Claude artifact): it carries this snapshot, plain JSON without pixels, over to
+    // the new version of the page. From a local server there is no root.claude and this does nothing.
     try {
       var h = root.claude && root.claude.hot;
       if (h && typeof h.snapshot === 'function') h.snapshot(function () { return UI.state.dump(); });
@@ -630,7 +631,8 @@
     if (loaded.lostOwn && UI.edge) call('edge', 'note', UI.t('hot.own'));
   };
 
-  // The boot line of spec 8.2.
+  // The page host (a Claude artifact) starts the page with the snapshot of a hot reload. From a local server there
+  // is no root.claude, the first branch does nothing and the page starts at once.
   var hot = root.claude && root.claude.hot;
   if (hot && typeof hot.ready === 'function') hot.ready(UI.start);
   else UI.start((hot && hot.data) || {});

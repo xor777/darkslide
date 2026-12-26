@@ -14,7 +14,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * The click on the notch (spec 4.3): 12 ms of fading noise through a 2 kHz band-pass at −30 dB. Made once, kept in a
+ * The click on the notch: 12 ms of fading noise through a 2 kHz band-pass at −30 dB. Made once, kept in a
  * static track of the platform's mixer. It is a sound of the interface: it follows the system's volume and is silent when
  * the phone is. Everything runs on its own thread, so that a drag never waits for the mixer.
  */

@@ -1,5 +1,5 @@
 /*
- * Darkslide — js/io.js: saving the picture, opening a photo, the drop on the page (spec 9).
+ * Darkslide — js/io.js: saving the picture, opening a photo, the drop on the page.
  *
  * DOM it owns: #btn-save (the plate: button > span.plate > span.plate-t, plus span.plate-bar made here),
  * input#file-open, #drop.
@@ -7,7 +7,7 @@
  * Saving. The plate walks idle → «Печатаю…» (engine.exportAsync, a 2 px line growing with the progress)
  * → «Сжимаю…» (canvas.toBlob) → «Подтверди…» (only inside the publishing host: downloads.save) → «Готово».
  * Outside the host the file leaves through an <a download>. Every other end has its own line in the
- * edge line (the table of spec 9.1 with the platform's fourteen codes).
+ * edge line (outcome() below sorts the host's error codes).
  *
  * Opening. A File from #file-open or from a drop is checked (type, 40 MB, 64 Mp), reduced to at most
  * 4096 px on its long edge, turned as the file says, and handed to UI.state.openFrame('own', …); the
@@ -31,8 +31,8 @@
   var UI = FilmLab.ui = FilmLab.ui || {};
   var doc = root.document;
 
-  // The plate must be read: a state that the machine passes in 30 ms would only flash (spec 9.1 gives no
-  // time; on a phone the work itself lasts longer than this).
+  // The plate must be read: a state that the machine passes in 30 ms would only flash.
+  // On a phone the work itself lasts longer than this.
   var DWELL = 260;
   var DONE_MS = 1200, QUIET_MS = 1500;        // «Готово» stays 1,2 s; taps are ignored for 1,5 s
   var MAX_BYTES = 40 * 1024 * 1024, MAX_PIXELS = 64e6, MAX_EDGE = 4096;
@@ -370,9 +370,11 @@
       bar = btn.querySelector('.plate').appendChild(doc.createElement('span'));
       bar.className = 'plate-bar';
       setState('idle');
-      // UI.press gives row 26 of the gesture table: down on the plate, under 8 px of travel, no other pointer
+      // UI.press taps only on this: down on the plate, under 8 px of travel, no other pointer
       UI.press(btn, { tap: tapped });
 
+      // The page host (a Claude artifact) lets no page start a download and saves files itself, through its
+      // "downloads". From a local server there is no root.claude: this does nothing, the file leaves through <a download>.
       host = !!(root.claude && typeof root.claude.use === 'function');
       if (host) {
         try { dl = Promise.resolve(root.claude.use('downloads')).catch(function () { return null; }); }
