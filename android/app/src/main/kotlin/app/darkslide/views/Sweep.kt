@@ -71,6 +71,8 @@ internal object Sweep {
     private var y0 = 0f
     private var over = false
     private var travel: Turn.Travel? = null
+    /** This gesture has met an end of the strip: it is told once, also when the finger goes back a film and comes again. */
+    private var walled = false
     private val quiet = Runnable { if (travel == null) on = false }
 
     fun event(e: PointerEvent, slop: Float) {
@@ -108,8 +110,9 @@ internal object Sweep {
             val met = t.move((x - x0) / d) { dir -> if (Loaded.step(dir)) Signal.TOOTH to true else Signal.WALL to false }
             way = t.way
             if (met != null) {
-                Feel.play(met)
-                if (met == Signal.WALL) { endUntil = System.nanoTime() + 200_000_000; main.postDelayed({ redraw++ }, 210) }
+                val again = met == Signal.WALL && walled
+                if (!again) Feel.play(met)
+                if (met == Signal.WALL && !again) { walled = true; endUntil = System.nanoTime() + 200_000_000; main.postDelayed({ redraw++ }, 210) }
             }
             return true
         }
@@ -123,6 +126,7 @@ internal object Sweep {
         way = 0f
         endUntil = 0L
         travel = Turn.Travel()
+        walled = false
         Looks.moving = true
         main.removeCallbacks(quiet)
         on = true

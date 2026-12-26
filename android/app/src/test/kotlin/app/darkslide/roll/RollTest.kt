@@ -127,6 +127,8 @@ class RollTest {
         assertFalse("developed on", m.copy(look = "b").printed)
         assertFalse("never saved", Mark(look = null, print = null).printed)
         assertTrue("kept by an older version", Mark(saved = 1).printed)
+        assertEquals(Mark(saved = 2, film = "gold200", look = "a", print = "a"), m.made("a"))
+        assertFalse("a file of how it was developed before", m.made("b").printed)
     }
 
     @Test fun aFrameGoesOnUnderItsRealName() {
@@ -155,6 +157,19 @@ class RollTest {
         assertTrue(kept.all().isEmpty())
         s.setReadable(true)
         assertTrue("the copies outlive a folder that does not answer", kept.copy("k").exists())
+    }
+
+    @Test fun aPictureCutFromTheScreenByAnOlderVersionIsNone() {
+        kept.write("k", Mark(saved = 1), state)
+        File(dir, "c").mkdirs()
+        val old = File(dir, "c/" + fileOf("k") + ".jpg").apply { writeText("grain") }
+        assertFalse("it is made anew when it is asked for", kept.all().getValue("k").copy)
+        assertFalse(old.exists())
+        val stamp = kept.writeCopy("k") { it.write(1) }
+        assertEquals(Mark(1, copy = true, stamp = stamp), kept.all().getValue("k"))
+        kept.noCopy("k")
+        assertFalse("developed on: the picture is out of date", kept.all().getValue("k").copy)
+        assertEquals(state, kept.read("k"))
     }
 
     @Test fun damagedFilesAreNoFrames() {

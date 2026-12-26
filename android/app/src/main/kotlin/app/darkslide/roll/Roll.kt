@@ -20,11 +20,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.darkslide.HandoverActivity
+import app.darkslide.core.EngineLook
+import app.darkslide.core.Frame
 import app.darkslide.core.FrameEvent
 import app.darkslide.core.HistoryEvent
 import app.darkslide.core.Json
 import app.darkslide.core.State
 import app.darkslide.core.UI
+import app.darkslide.core.frameNormal
 import app.darkslide.core.t
 import app.darkslide.core.toEngine
 import app.darkslide.io.Io
@@ -39,8 +42,11 @@ import app.darkslide.views.Kadry
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -371,21 +377,20 @@ object Roll {
         val m = marks[s.key]
         if (m == null || gone) return
         if (lent(s.key) == null) { state = State.dumpOwn(); flush() }
-        if (!copied || !m.copy) copy(s)
+        if (!m.copy) copy(s, UI.toEngine(State.frame))
     }
 
-    /** A demo frame has come: the model speaks of that one already, the engine still holds the photo. */
+    /** A demo frame has come: the model speaks of that one already. */
     private fun left() {
         flush()
         val s = hand ?: return
-        if (!gone && marks[s.key].let { it != null && (!copied || !it.copy) }) copy(s)
+        if (!gone && marks[s.key]?.copy == false) copy(s, State.frames["own"]?.let(UI::toEngine))
     }
 
-    /** [came] is the own photo from now on. [lost]: it comes back after the end of the process, which may have come before its copy. */
-    internal fun arrive(came: Shot, lost: Boolean) {
+    /** [came] is the own photo from now on. */
+    internal fun arrive(came: Shot) {
         val shot = order[now(came)] ?: came
         state = null
-        copied = !lost
         gone = false
         owed = false
         hand = shot
@@ -409,53 +414,98 @@ object Roll {
     internal fun opened(shot: Shot) = bad.opened(shot.key)
 
     /**
-     * The frame a file is being made of, as it stands at the tap. [lent]: nothing was changed in it by hand; it counts as
-     * developed from the tap on, so the loaded recipe passes it by, but nothing is written, and the mark goes if no file comes.
+     * A frame a file is asked of, as it stands at the tap; [film] and [look]: how it was developed then. [lent]: nothing was
+     * changed in it by hand; it counts as developed from the tap on, so the loaded recipe passes it by, but nothing is written,
+     * and the mark goes if no file comes. [state]: what it is to keep then. [made]: whether the file came; null: not known yet.
      */
-    internal class Print(val shot: Shot, val film: String, val look: String) { var state: Any? = null; var lent = false }
-    private var print: Print? = null
-    private fun printOf(key: String) = print?.takeIf { now(it.shot) == key }
-    private fun lent(key: String) = printOf(key)?.takeIf { it.lent }
-    private fun lend(p: Print, key: String) {
+    internal class Print(val shot: Shot, val film: String, val look: String) { var state: Any? = null; var lent = false; var made: Boolean? = null }
+    private val prints = ArrayList<Print>()          // whose files are being made or waited for; a frame may have several
+    private fun printsOf(key: String) = prints.filter { now(it.shot) == key }
+    private fun lent(key: String) = printsOf(key).firstOrNull { it.lent }
+    private fun lend(p: Print, key: String, film: String, look: String, state: Any?) {
         p.lent = true
-        p.state = State.dumpOwn()
-        touched[key] = born(p.shot).copy(film = State.frame.film, look = sign())
+        p.state = state
+        touched[key] = born(p.shot).copy(film = film, look = look)
     }
+
     internal fun printing(): Print? = current?.let { s ->
         State.commit()
-        Print(s, State.frame.film, sign()).also { print = it; if (s.key !in marks && !gone) lend(it, s.key) }
+        Print(s, State.frame.film, sign()).also { prints.add(it); if (s.key !in marks && !gone) lend(it, s.key, it.film, it.look, State.dumpOwn()) }
     }
+
+    /** The same for a frame that is asked for and not in hand yet, and how it is developed: as it was left, or as [fresh]. */
+    internal suspend fun printing(s: Shot, fresh: Any?): Pair<Print, EngineLook>? {
+        val state = development(s) ?: mapOf("frame" to fresh)
+        val f = frameOf(state) ?: return null
+        val look = UI.toEngine(f)
+        val key = now(s)
+        return Print(s, f.film, sign(look)).also { prints.add(it); if (key !in marks) lend(it, key, it.film, it.look, state) } to look
+    }
+
     /** The file is there. The frame may have been left meanwhile. */
     internal fun printed(p: Print) {
+        p.made = true
         val key = now(p.shot)
-        if (print === p) print = null
+        prints.remove(p)
         val here = current?.key == key
         if (here && gone) return
         val m = marks[key] ?: return                 // its development was thrown away meanwhile
-        val next = m.copy(saved = m.saved + 1, print = p.look)
+        val next = m.made(p.look)
         touched[key] = next
-        if (p.lent) files { kept.write(key, next, p.state) } else files { kept.mark(key, next) }
-        if (here) copy(p.shot)
+        if (p.lent) { p.lent = false; files { kept.write(key, next, p.state) } } else files { kept.mark(key, next) }
+        if (!m.copy) copy(p.shot, if (here) UI.toEngine(State.frame) else null)
     }
+
     /** No file will come. */
     internal fun stopped(p: Print) {
-        if (print !== p) return
-        if (p.lent) drop(now(p.shot))
-        print = null
+        p.made = false
+        if (!prints.remove(p) || !p.lent) return
+        p.lent = false
+        val key = now(p.shot)
+        // another file of the same frame is waited for still
+        val other = printsOf(key).firstOrNull()
+        if (other != null) { other.lent = true; other.state = p.state } else drop(key)
+    }
+
+    /**
+     * The file that did not come is asked for once more. A frame that is untouched (again) keeps what the first tap saw, as it
+     * would have if the file had come then; if it is in hand and follows another loaded recipe by now, the stage goes back to that.
+     */
+    internal fun again(p: Print) {
+        val key = now(p.shot)
+        val here = hand?.key == key
+        if (here) State.commit()                     // a step on its way is a change by hand
+        p.made = null
+        prints.add(p)
+        val f = frameOf(p.state)
+        if (key in marks || f == null || here && gone) return
+        lend(p, key, f.film, sign(UI.toEngine(f)), p.state)
+        if (!here) return
+        if (State.frameId != "own") { owed = true; due = p.state } else if (sign() != marks[key]?.look) stand(p.state, State.frame)
+    }
+
+    /** The own photo on the stage is developed as [state] says; no step of its history. [open]: whose place and control stay open, else its own. */
+    private fun stand(state: Any?, open: Frame? = null) {
+        val source = Io.source ?: return
+        val m = state as? Map<*, *> ?: return
+        quiet = true
+        State.reviveOwn(if (open == null) m else m + ("frame" to (m["frame"] as Map<*, *>) + ("sel" to open.sel.toJson())), source)
+        quiet = false
     }
 
     // ---- Keeping
 
     private var state: Any? = null                   // of the frame in hand, not yet written
-    private var copied = true                        // the copy shows the frame in hand as it is
-    private var owed = false                         // forgotten behind a demo frame: begins anew when it comes back
+    private var owed = false                         // forgotten behind a demo frame: begins anew when it comes back,
+    private var due: Any? = null                     // or as this says, if it is developed again by then
     private var quiet = false
     private val write = Runnable { flush() }
 
     private fun born(s: Shot) = Mark(id = s.id, seen = index.takeIf { s.listed })
     /** How the frame on the stage is developed: the same sign, the same picture. */
-    private fun sign(): String = UI.toEngine(State.frame).run { "${film?.id} ${paper?.id} $strength $params" }.let { Integer.toHexString(it.hashCode()) }
+    private fun sign(l: EngineLook = UI.toEngine(State.frame)): String = l.run { "${film?.id} ${paper?.id} $strength $params" }.let { Integer.toHexString(it.hashCode()) }
     private fun filmOf(state: Any?): String? = ((state as? Map<*, *>)?.get("frame") as? Map<*, *>)?.get("film") as? String
+    private fun frameOf(state: Any?): Frame? = UI.frameNormal((state as? Map<*, *>)?.get("frame"))
 
     /** A step was written, undone, redone or jumped to: the frame is touched. Written soon, before the model writes itself. */
     private fun noted() {
@@ -464,15 +514,15 @@ object Roll {
         val m = marks[s.key]
         if (State.history().steps.size < 2 && (m == null || m.saved == 0)) {              // a run came back to where it began
             state = null
-            val p = printOf(s.key)
+            val still = printsOf(s.key)
             if (m != null) drop(s.key)
-            if (p != null) { print = p; lend(p, s.key) }     // its file is still coming
+            if (still.isNotEmpty()) { prints.addAll(still); lend(still[0], s.key, State.frame.film, sign(), State.dumpOwn()) }     // its file is still coming
             return
         }
-        printOf(s.key)?.lent = false
-        touched[s.key] = (m ?: born(s)).copy(film = State.frame.film, look = sign())
+        printsOf(s.key).forEach { it.lent = false }
+        touched[s.key] = (m ?: born(s)).copy(film = State.frame.film, look = sign(), copy = false)
+        if (making.remove(s.key) != null || m?.copy == true) files { kept.noCopy(s.key) }
         state = State.dumpOwn()
-        copied = false
         main.removeCallbacks(write)
         main.postDelayed(write, 250)
     }
@@ -492,85 +542,108 @@ object Roll {
         Shell.scope.launch(disk) { runCatching(run).onFailure { Shell.fail("the roll was not written", it) } }
     }
 
-    /** The developed copy of the frame on the stage is made if it is not up to date; [got] gets the picture. False: nothing to make. */
-    internal fun freshen(got: (Bitmap) -> Unit): Boolean {
+    /** The small developed picture of the frame on the stage is made if it is not there. */
+    internal fun freshen() {
         State.commit()
-        val s = current ?: return false
-        val m = marks[s.key] ?: return false
-        if (gone || copied && m.copy) return false
-        copy(s, got)
-        return true
+        val s = current ?: return
+        if (!gone && marks[s.key]?.copy == false) copy(s, UI.toEngine(State.frame))
     }
 
-    private fun copy(s: Shot, got: (Bitmap) -> Unit = {}) {
-        copied = true
-        Stage.copy(Gallery.SMALL) { picture ->
-            got(picture)
-            if (now(s) !in marks) return@copy
-            Shell.scope.launch {
-                val key = now(s)
-                val stamp = withContext(disk) {
-                    runCatching { kept.writeCopy(key) { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) } }.onFailure { Shell.fail("no copy of the frame", it) }.getOrNull()
-                } ?: return@launch
-                val m = marks[key] ?: return@launch
+    /** The small developed pictures under way, the newest of each frame. */
+    private val making = HashMap<String, Deferred<Bitmap?>>()
+
+    /**
+     * Makes the kept small picture of a developed frame as [Looks] draws the untouched ones: the photo's thumbnail through the
+     * frame's own look, without grain, so the whole roll has one texture. [look]: how it is developed now; null: as it is kept.
+     */
+    private fun copy(s: Shot, look: EngineLook?): Deferred<Bitmap?> {
+        val t0 = SystemClock.elapsedRealtimeNanos()
+        lateinit var job: Deferred<Bitmap?>
+        fun newest(key: String) = making[key] === job && key in marks
+        job = Shell.scope.async(start = CoroutineStart.LAZY) {
+            var picture: Bitmap? = null
+            try {
+                val l = look ?: frameOf(development(s))?.let(UI::toEngine) ?: return@async null
+                picture = Stage.engine.renderSmall(listOf(l.small(thumbnail(s, false) ?: return@async null)), Gallery.SMALL).first() ?: return@async null
+                val drawn = SystemClock.elapsedRealtimeNanos()
+                var key = now(s)
+                if (!newest(key)) return@async picture
+                val stamp = withContext(disk) { kept.writeCopy(key) { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) } }
+                key = now(s)
+                if (!newest(key)) return@async picture
                 cache.put("$key|$stamp", picture)
-                touched[key] = m.copy(copy = true, stamp = stamp)
+                touched[key] = marks.getValue(key).copy(copy = true, stamp = stamp)
+                if (Io.timing) Log.i("darkslide", "roll: the small picture of ${s.name}: drawn after %.1f ms, kept after %.1f ms".format((drawn - t0) / 1e6, (SystemClock.elapsedRealtimeNanos() - t0) / 1e6))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Shell.fail("no small picture of the frame", e)        // the context was lost, or no room: made when it is next asked for
+            } finally {
+                making.values.remove(job)
             }
+            picture
         }
+        making[now(s)] = job
+        job.start()
+        return job
     }
 
     // ---- Forgetting
 
     private fun drop(key: String) {
-        printOf(key)?.let { it.lent = false; print = null }
+        printsOf(key).forEach { it.lent = false; prints.remove(it) }
+        making.remove(key)
         val m = touched.remove(key)
         if (m != null) cache.remove("$key|${m.stamp}")
         files { kept.remove(key) }
     }
 
-    /** Throws the development of a frame away: state, history and copy. The one in hand begins anew with the loaded recipe. */
+    /** Throws the development of a frame away: state, history and picture. The one in hand begins anew with the loaded recipe. */
     fun forget(shot: Shot) {
         if (shot.key == hand?.key) {
-            if (State.frameId == "own") anew() else owed = true
+            if (State.frameId == "own") anew() else { owed = true; due = null }
             main.removeCallbacks(write)
             state = null
-            copied = true
         }
         drop(shot.key)
     }
 
-    /** What [forget] threw away, to be put back by [restore]. */
-    internal class Thrown(val shot: Shot, val mark: Mark, val state: Any, val copy: ByteArray?)
+    /** What [forget] threw away, to be put back by [restore]. [prints]: the files asked of it that were still to come; [lent]: nothing but these had developed it. */
+    internal class Thrown(val shot: Shot, val mark: Mark, val state: Any, val prints: List<Print>, val lent: Boolean)
 
     /** Like [forget], but it can be taken back. Null: there was nothing to throw away. */
     internal suspend fun throwAway(shot: Shot): Thrown? {
         val here = current?.key == shot.key
         if (here) State.commit()
         if (hand?.key == shot.key) flush()
-        val m = marks[shot.key] ?: return null
+        if (shot.key !in marks) return null
         val live = if (here) State.dumpOwn() else null
         val was = lent(shot.key)?.state
-        val (kept, copy) = withContext(disk) { (live ?: was ?: kept.read(shot.key)) to runCatching { kept.copy(shot.key).readBytes() }.getOrNull() }
+        val kept = live ?: was ?: withContext(disk) { kept.read(shot.key) }
+        val m = marks[shot.key] ?: return null       // as it is now: a file may have come meanwhile
+        val asked = printsOf(shot.key)
+        val lent = asked.any { it.lent }
         forget(shot)
-        return Thrown(shot, m, kept ?: return null, copy)
+        return Thrown(shot, m, kept ?: return null, asked, lent)
     }
 
     internal fun restore(t: Thrown) {
         val key = t.shot.key
         if (key in marks) return                     // developed anew meanwhile
-        touched[key] = t.mark.copy(copy = false)
-        files { kept.write(key, t.mark, t.state) }
-        if (t.copy != null) Shell.scope.launch {
-            val stamp = withContext(disk) { runCatching { kept.writeCopy(key) { it.write(t.copy) } }.getOrNull() } ?: return@launch
-            touched[key]?.let { touched[key] = it.copy(copy = true, stamp = stamp) }
+        val coming = t.prints.filter { it.made == null }
+        val made = t.prints.filter { it.made == true }
+        if (t.lent && coming.isEmpty() && made.isEmpty()) return        // its file did not come: it is untouched
+        prints.addAll(coming)
+        if (t.lent && made.isEmpty()) lend(coming[0], key, t.mark.film ?: coming[0].film, t.mark.look ?: coming[0].look, t.state)
+        else {
+            val m = made.fold(t.mark.copy(copy = false)) { m, p -> m.made(p.look) }
+            touched[key] = m
+            files { kept.write(key, m, t.state) }
         }
         if (hand?.key != key) return
+        if (State.frameId != "own") { owed = true; due = t.state; return }
         owed = false
-        val source = Io.source ?: return
-        if (State.frameId != "own") return
-        quiet = true
-        State.reviveOwn(t.state, source)
-        quiet = false
+        stand(t.state)
     }
 
     fun forgetAll() {
@@ -587,7 +660,12 @@ object Roll {
     }
 
     /** Io heard that the own photo came back from behind a demo frame. */
-    internal fun back() { if (owed) { owed = false; anew() } }
+    internal fun back() {
+        if (!owed) return
+        owed = false
+        if (due != null && hand?.key in marks) stand(due, State.frame) else anew()
+        due = null
+    }
 
     // ---- Pictures of the list
 
@@ -596,17 +674,19 @@ object Roll {
     private val cache = object : LruCache<String, Bitmap>(48 shl 20) { override fun sizeOf(key: String, b: Bitmap) = b.allocationByteCount }
 
     /** What [picture] would give if it is at hand already. */
-    fun ready(shot: Shot): Bitmap? = cache[name(shot)]
-    private fun name(shot: Shot) = marks[shot.key].let { if (it != null && it.copy) "${shot.key}|${it.stamp}" else shot.key }
+    fun ready(shot: Shot): Bitmap? = marks[shot.key].let { m -> if (m == null) cache[shot.key] else if (m.copy) cache["${shot.key}|${m.stamp}"] else null }
 
-    /** The small picture of a frame, at most 512 px: as developed when it was touched, else the system's. Cancel it when it is out of sight. */
+    /** The small picture of a frame, at most 512 px: as developed when it was touched, made if it is not there; else the system's. Cancel it when it is out of sight. */
     suspend fun picture(shot: Shot): Bitmap? {
-        val name = name(shot)
-        cache[name]?.let { return it }
-        fun read() = BitmapFactory.decodeFile(kept.copy(shot.key).path)
-        // not there: perhaps it is just being renamed, and that is over when the disk's turn comes
-        val copy = if (name == shot.key) null else withContext(Dispatchers.IO) { read() } ?: withContext(disk) { read() }
-        return (copy ?: thumbnail(shot, false))?.also { if (copy != null) cache.put(name, it) }
+        val m = marks[shot.key] ?: return thumbnail(shot, false)
+        if (m.copy) {
+            val name = "${shot.key}|${m.stamp}"
+            cache[name]?.let { return it }
+            fun read() = BitmapFactory.decodeFile(kept.copy(shot.key).path)
+            // not there: perhaps it is just being renamed, and that is over when the disk's turn comes
+            (withContext(Dispatchers.IO) { read() } ?: withContext(disk) { read() })?.let { cache.put(name, it); return it }
+        }
+        return (making[shot.key] ?: copy(shot, null)).await() ?: thumbnail(shot, false)
     }
 
     /** The undeveloped small picture. [now]: the frame is being opened. */

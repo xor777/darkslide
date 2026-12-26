@@ -37,12 +37,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** The order for a small picture of [b] through this look; grain is never in it. */
+internal fun EngineLook.small(b: Bitmap) = Small(b, film?.id.orEmpty(), paper?.id, toParams(), strength.toFloat())
+
 /**
  * Untouched frames through the loaded recipe, small: the system's thumbnail, developed by the engine. Main thread.
  *
  * Queue: [PER_CALL] pictures a call, one call at a time, in the order asked; one whose askers have all gone is not drawn. It
- * waits, and a call under way ends after the picture it is at, while a value is turned, a print, the test strip or a frame
- * change is on; beside the sheet also while one finger is down (two pull the film and want the neighbour) or the photo moves.
+ * waits, and a call under way ends after the picture it is at, while a value is turned, the test strip or a frame change is
+ * on, not while a file is made: its tiles let the pictures through; beside the sheet also while one finger is down (two pull the film and want the neighbour) or the photo moves.
  * With nothing asked for, the two neighbours of the frame in hand are drawn ahead.
  */
 object Looks {
@@ -124,7 +127,7 @@ object Looks {
                 while (asks.isNotEmpty() && !held()) {
                     val list = asks.values.toList().let { all -> all.filter { it.edge == all[0].edge }.take(PER_CALL) }
                     drawing = list
-                    val out = Stage.engine.renderSmall(list.map { it.small(it.look) }, list[0].edge)
+                    val out = Stage.engine.renderSmall(list.map { it.look.small(it.small) }, list[0].edge)
                     drawing = emptyList()
                     if (Io.timing) time(list, asks.size == list.size)
                     for ((ask, b) in list.zip(out)) {
@@ -156,8 +159,6 @@ object Looks {
         Shell.scope.launch { Stage.drawn(); Log.i("darkslide", "looks: $said, seen after ${SystemClock.uptimeMillis() - t0} ms") }
     }
 
-    private fun Ask.small(l: EngineLook) = Small(small, l.film?.id.orEmpty(), l.paper?.id, l.toParams(), l.strength.toFloat())
-
     // ---- The neighbours
 
     private var next: Job? = null
@@ -182,7 +183,7 @@ object Looks {
         if (turned || FIRST.any { it in holds }) return true
         return !moving && !Kadry.on && (Pointers.n == 1 || holds.isNotEmpty())
     }
-    private val FIRST = listOf("frame", "export", "proba", "open", "lost")
+    private val FIRST = listOf("frame", "proba", "open", "lost")
 
     private val again = Runnable { go() }
     private fun hold(why: String, ms: Long) {
@@ -195,7 +196,7 @@ object Looks {
     internal fun init() {
         UI.on("drag") { d -> turned = (d as DragEvent).on; if (turned) halt() else go() }
         UI.on("pointers") { if (held()) halt() else main.postDelayed(again, if (Pointers.n == 0) 120 else 0) }
-        UI.on("busy") { b -> b as BusyEvent; if (b.on) hold(b.why, if (b.why == "export") 120_000 else if (b.why == "tween") 1000 else 10_000) else free(b.why) }
+        UI.on("busy") { b -> b as BusyEvent; if (b.why == "export") return@on; if (b.on) hold(b.why, if (b.why == "tween") 1000 else 10_000) else free(b.why) }
         // the stage may have said 'source' already: then there is nothing left to wait for
         UI.on<FrameEvent> { if (SystemClock.uptimeMillis() - sourceAt > 50) hold("frame", 1500) }
         UI.on("source") { sourceAt = SystemClock.uptimeMillis(); free("frame"); go() }

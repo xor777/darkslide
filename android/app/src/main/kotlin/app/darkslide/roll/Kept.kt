@@ -15,16 +15,19 @@ data class Mark(val saved: Int = 0, val id: Long? = null, val seen: String? = nu
     val film: String? = null, val look: String? = null, val print: String? = null) {
     /** The last file shows the frame as it is developed now. */
     val printed get() = saved > 0 && look == print
+    /** One more file was made of it, developed as [print] says. */
+    fun made(print: String) = copy(saved = saved + 1, print = print)
 }
 
 /**
- * The developments of the frames: [states] holds a file for each touched frame, [copies] its small developed picture.
+ * The developments of the frames: [states] holds a file for each touched frame, [copies] its small developed picture. That is
+ * there only while it shows the frame as it is developed; one that an older version cut from the screen, grain and all, is none.
  * A file has two lines: who it is, and State.dumpOwn(). Both are written beside the old one and take its place whole.
  * No Android here. Every call blocks; the caller keeps them on one thread.
  */
 class Kept(private val states: File, private val copies: File) {
     private fun state(key: String) = File(states, fileOf(key) + ".json")
-    fun copy(key: String) = File(copies, fileOf(key) + ".jpg")
+    fun copy(key: String) = File(copies, fileOf(key) + SMALL)
 
     /** Every frame that is kept. A file that is none goes away; one that does not let itself be read now is passed over and stays. */
     fun all(): Map<String, Mark> {
@@ -32,7 +35,7 @@ class Kept(private val states: File, private val copies: File) {
         val names = HashSet<String>()                // of the copies that stay
         for (f in (states.listFiles() ?: return out)) {
             val line = if (!f.name.endsWith(".json")) null else try { f.bufferedReader().use { it.readLine() } } catch (e: IOException) {
-                names.add(f.nameWithoutExtension + ".jpg")
+                names.add(f.nameWithoutExtension + SMALL)
                 continue
             }
             val head = line?.let(::object_)
@@ -89,7 +92,8 @@ class Kept(private val states: File, private val copies: File) {
         return true
     }
 
-    fun remove(key: String) { state(key).delete(); copy(key).delete() }
+    fun remove(key: String) { state(key).delete(); noCopy(key) }
+    fun noCopy(key: String) { copy(key).delete() }
 
     private fun put(file: File, write: (FileOutputStream) -> Unit) {
         file.parentFile?.mkdirs()
@@ -99,4 +103,6 @@ class Kept(private val states: File, private val copies: File) {
             if (!next.renameTo(file)) throw IOException("cannot write ${file.name}")
         } finally { next.delete() }
     }
+
+    private companion object { const val SMALL = ".small.jpg" }
 }

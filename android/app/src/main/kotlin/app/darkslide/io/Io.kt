@@ -70,6 +70,7 @@ import app.darkslide.shell.ink
 import app.darkslide.shell.main
 import app.darkslide.shell.press
 import app.darkslide.shell.rememberPress
+import app.darkslide.shell.sceneSource
 import app.darkslide.shell.setAll
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
@@ -86,6 +87,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -95,11 +97,8 @@ import kotlinx.coroutines.withContext
 object Io {
     /** Every word of the plate can be read: a state lasts at least this long. */
     private const val DWELL = 260L
-    /** «Готово» stays for 1,2 s; taps are ignored for 1,5 s. */
+    /** «Готово» stays for 1,2 s, less when the next file is waiting. */
     private const val DONE_MS = 1200L
-    private const val QUIET_MS = 1500L
-    /** The second tap of a double tap neither stops what the first one began nor begins what it stopped. */
-    private const val TWICE_MS = 500L
     /** A note that stood for less than this, the way of the drawer included, was not read. */
     private const val UNREAD_MS = 1500L
 
@@ -116,15 +115,20 @@ object Io {
     /** The own photo as the engine has it. */
     internal val source: FrameSource? get() = own?.source
 
-    /** One export. [gate]: 0 it may be stopped, 1 the file is being made visible, 2 stopped. */
-    private class Run(val print: Roll.Print?) { val gate = AtomicInteger(0); var job: Job? = null; val off get() = gate.get() == 2 }
+    /** The file being made. [gate]: 0 it may be stopped, 1 the file is being made visible, 2 stopped. */
+    private class Run(val slip: Slip) { val gate = AtomicInteger(0); var job: Job? = null; val off get() = gate.get() == 2 }
     private var run: Run? = null
-    private var turned = -10_000L                    // when a tap last started or stopped a run
-    private var doneAt = -10_000L
+    private val saves = Saves()
+    private var worker: Job? = null
+    /** What a process that died in the middle of a save left behind is gone. */
+    private lateinit var tidied: Job
+    private val missed = ArrayList<Slip>()           // did not become files: «Ещё раз» in the edge line takes them all
 
     private var seen = false                         // the activity is in front
-    private var unsaid: String? = null               // the note of a save that ended out of sight
+    private val unsaid = ArrayDeque<String>()        // the notes of finished files that were not shown yet
+    private var telling: Job? = null
     private var said: Pair<String, Long>? = null     // the last one that was shown, and when
+    private var ours: Edge.Line? = null              // what the edge line said last of a save
 
     private var opening: Job? = null
     private var reviving = false
@@ -138,17 +142,23 @@ object Io {
     private var asked = -10_000L
 
     private val prefs get() = Shell.app.getSharedPreferences("io", Context.MODE_PRIVATE)
-    private val packed get() = File(Shell.app.cacheDir, "save.tmp")
     private fun now() = SystemClock.uptimeMillis()
 
-    /** Says that the file is there; out of sight, of the app or of the interface alone, it waits for the return. */
-    private fun saved(text: String) { unsaid = text; say() }
+    /** Says that the file is there, once for each; out of sight, of the app or of the interface alone, it waits for the return, and under a message for its end. */
+    private fun saved(text: String) { unsaid.add(text); say() }
     private fun say() {
-        val text = unsaid ?: return
-        if (!seen || Drawer.away > 0f) return
-        unsaid = null
-        if (Edge.note(text)) said = text to now()
+        if (telling?.isActive == true) return
+        telling = Shell.scope.launch {
+            while (unsaid.isNotEmpty() && seen && Drawer.away == 0f) {
+                if (!Edge.note(unsaid.first())) { snapshotFlow { Edge.line }.first { it == null || it.grade < Edge.Grade.MESSAGE }; continue }
+                ours = Edge.line
+                said = unsaid.removeFirst() to now()
+                delay(UNREAD_MS)                     // the next one does not take its place unread
+            }
+        }
     }
+    /** What the line says of a save outlives the frame; the rest is over with it. */
+    private fun clear() { if (Edge.line.let { it == null || it !== ours }) Edge.clear(true) }
 
     private val sight = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityStarted(a: Activity) = Unit
@@ -162,7 +172,7 @@ object Io {
 
     fun init() {
         Shell.app.registerActivityLifecycleCallbacks(sight)
-        Shell.scope.launch(Dispatchers.IO) { if (run == null) packed.delete() }      // left by a process that died
+        tidied = Shell.scope.launch(Dispatchers.IO) { tidy(Shell.app) }
         Loaded.init()
         Looks.init()
         // an untouched frame in hand goes with the loaded recipe; under the sheet not before that is left, by a tap or without
@@ -192,14 +202,12 @@ object Io {
         }
         UI.on("away") { if (it == 0f) say() }
         // the interface went away before the note could be read: once more on the return
-        UI.on("hidden") { if (it == true) said?.let { (text, t) -> if (now() - t < UNREAD_MS) unsaid = text; said = null } }
+        UI.on("hidden") { if (it == true) { said?.let { (text, t) -> if (now() - t < UNREAD_MS) unsaid.addFirst(text) }; said = null } }
         UI.on<FrameEvent> {
-            // another frame stops a running print; a picture that is already being packed is whole
-            if (plate == Plate.PRINT && stop()) Edge.note(UI.t("save.stopped"))
             if (it.id != "own" && (reviving || aim != null)) { reviving = false; aim = null; opening?.cancel(); quick() }      // the user has moved on
             if (it.id == "own" && it.source == null) { Roll.back(); follow() }
             if (it.id == "own" && own?.thin == true && opening?.isActive != true) sharpen()
-            if (badOpen) { badOpen = false; Edge.clear(true) }
+            if (badOpen) { badOpen = false; clear() }
         }
     }
 
@@ -279,7 +287,7 @@ object Io {
         loadedAt = t0
         opening?.cancel()
         badOpen = false
-        Edge.clear(true)                             // a new attempt: what the line said of the last one is over
+        clear()                                      // a new attempt: what the line said of the last one is over
         reviving = lost != null
         aim = shot
         main.removeCallbacks(slow)
@@ -299,8 +307,10 @@ object Io {
                 }
                 val small = async { Roll.thumbnail(shot, true) }
                 val thumb = select<Bitmap?> { photo.onAwait { null }; small.onAwait { it } }?.takeIf { alike(it.width, it.height, shot.w, shot.h) }
+                // «Ещё раз» may have given it a development while the old one was read
+                suspend fun state() = left.await() ?: if (lost == null && shot.key in Roll.marks) Roll.development(shot) else null
                 if (thumb != null) {
-                    val state = left.await()
+                    val state = state()
                     begun = true
                     begin(Own(shot, FrameSource(thumb, shot.w, shot.h), reduced = true, facts = null, thin = true), state, lost?.sel)
                     time("first picture of ${shot.name}", t0)
@@ -310,7 +320,7 @@ object Io {
                 small.cancel()
                 val fine = Own(shot, FrameSource(picture.bitmap, picture.w, picture.h), picture.reduced, facts)
                 if (!begun) {
-                    val state = left.await()
+                    val state = state()
                     begun = true
                     begin(fine, state, lost?.sel)
                     Roll.prefetch()
@@ -340,12 +350,11 @@ object Io {
 
     /** [state] null: an untouched frame. [sel]: what is selected in it, else what is now. */
     private fun begin(next: Own, state: Any?, sel: Any? = null) {
-        val lost = reviving
         reviving = false
         aim = null
         Roll.leave()
         own = next
-        Roll.arrive(next.shot, lost)
+        Roll.arrive(next.shot)
         if (state == null || !State.reviveOwn(state, next.source)) fresh(next.source, sel)
         quick()
     }
@@ -416,144 +425,191 @@ object Io {
 
     // ---- Saving
 
-    /** Ctrl+S: starts an export or stops the running one; ignored while a finger is down. */
+    /** Ctrl+S: the frame in hand is saved, or its running save is stopped; ignored while a finger is down. */
     fun save() { if (Pointers.n == 0) tapped() }
 
-    /** Stops a running export without a word. */
+    /** Stops the file being made without a word; the ones that wait go on. */
     fun cancel() { if (stop() && !Kadry.on) follow() }
 
     private fun tapped() {
-        val t = now()
-        if (t - turned < TWICE_MS) return
-        when (plate) {
-            Plate.PRINT, Plate.PACK -> if (stop()) { turned = t; Edge.note(UI.t("save.stopped")); follow() }
-            Plate.DONE -> Unit
-            Plate.IDLE -> if (t - doneAt >= QUIET_MS) { turned = t; start() }
+        val asked = aim                              // it is seen already, small, and will stand on the stage in a moment
+        val key = asked?.key ?: if (State.frameId == "own") own?.shot?.key ?: return else State.frameId
+        when (saves.tap(key, now())) {
+            Tap.NOTHING -> Unit
+            Tap.STOP -> if (stop()) { Edge.note(UI.t("save.stopped")); follow() }
+            Tap.TAKE -> if (asked != null) ahead(asked) else take()
         }
     }
 
-    /** NativeDeck's save.nohost says that there is no room left. */
-    private fun failed(e: Throwable? = null) = Edge.fail(UI.t(if (noRoom(e)) "save.nohost" else "save.fail"), UI.t("act.retry")) { turned = -10_000L; tapped() }
+    private fun take() {
+        if (now() - Shell.otherTouch < 1000) Check.count("savetouch")
+        if (Proba.isOpen) Proba.close()
+        Stage.release()
+        badOpen = false
+        val photo = own.takeIf { State.frameId == "own" }
+        val print = Roll.printing()
+        take(Slip(photo?.shot?.key ?: State.frameId, photo?.shot?.uri, UI.toEngine(State.frame), State.settings.exportEdge, State.settings.exportType == "png",
+            photo?.facts, photo?.thin == false, print), Stage.engine.run { !isLost() && hasSource() })
+    }
 
-    private fun noRoom(e: Throwable?) = generateSequence(e) { it.cause }.take(8).any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
+    /** The frame that was asked for and does not stand on the stage yet. */
+    private fun ahead(shot: Shot) {
+        val edge = State.settings.exportEdge
+        val png = State.settings.exportType == "png"
+        val fresh = Loaded.fresh()
+        Shell.scope.launch {
+            val (print, look) = Roll.printing(shot, fresh) ?: return@launch failed(null)
+            take(Slip(shot.key, shot.uri, look, edge, png, print = print), !Stage.engine.isLost())
+        }
+    }
+
+    private fun take(s: Slip, may: Boolean) {
+        // this frame's earlier failure is over; another one's still offers its «Ещё раз»
+        missed.removeAll { it.key == s.key }
+        if (missed.isEmpty() && Edge.line.let { it != null && it === ours && it.grade == Edge.Grade.FAIL }) ours = null
+        clear()
+        if (!may) return failed(s)
+        if (saves.take(s)) work() else s.print?.let(Roll::stopped)
+    }
+
+    /** One file after another: the next photo is not decoded before the last one is gone. */
+    private fun work() {
+        if (worker?.isActive == true) return
+        worker = Shell.scope.launch {
+            tidied.join()
+            while (true) {
+                val r = Run(saves.next() ?: break)
+                run = r
+                main.removeCallbacks(toIdle)
+                progress = 0f
+                plate = Plate.PRINT
+                UI.emit("busy", BusyEvent(true, "export"))
+                val job = launch(start = CoroutineStart.LAZY) { make(r) }
+                r.job = job
+                job.join()
+                if (plate == Plate.DONE && saves.left > 0) delay(DWELL)
+            }
+        }
+    }
 
     /** False when there is nothing to stop, or when the file is already there. */
     private fun stop(): Boolean {
         val r = run ?: return false
         if (!r.gate.compareAndSet(0, 2)) return false
-        run = null
-        plate = Plate.IDLE
+        over(false)
         r.job?.cancel()
-        r.print?.let(Roll::stopped)
-        UI.emit("busy", BusyEvent(false, "export"))
+        r.slip.print?.let(Roll::stopped)
         return true
     }
 
-    private fun start() {
-        val engine = Stage.engine
-        if (engine.isLost() || !engine.hasSource()) return failed()
-        if (now() - Shell.otherTouch < 1000) Check.count("savetouch")
-        if (Proba.isOpen) Proba.close()
-        Stage.release()
-        main.removeCallbacks(toIdle)
-        badOpen = false
-        unsaid = null
-        Edge.clear(true)
-
-        // everything the file depends on, as it stands at the tap
-        val look = UI.toEngine(State.frame)
-        val film = State.film().id
-        val paper = State.paper()?.id
-        val edge = State.settings.exportEdge
-        val png = State.settings.exportType == "png"
-        val photo = own.takeIf { State.frameId == "own" }
-        val resolver = Shell.app.contentResolver
-        val r = Run(Roll.printing())
-        run = r
+    /** The running file is there, was stopped or will not come. */
+    private fun over(made: Boolean) {
+        saves.over(now(), made)
+        run = null
         progress = 0f
-        plate = Plate.PRINT
-        UI.emit("busy", BusyEvent(true, "export"))
-        r.job = Shell.scope.launch {
-            val file = File(Shell.app.cacheDir, "save${r.hashCode()}.tmp")
-            var full: Photo? = null
-            var facts = photo?.facts
-            try {
-                val t0 = now()
-                if (photo != null && (photo.thin || !previewIsEnough(photo.reduced, edge))) {
-                    full = withContext(Dispatchers.IO) { whole(photo.uri) }
-                    if (full == null && photo.thin) throw FileNotFoundException("only the thumbnail of ${photo.shot.name} is there")
-                    if (photo.thin) facts = withContext(Dispatchers.IO) { readFacts(resolver, photo.uri) }
-                }
-                val picture = coroutineScope {
-                    // the engine takes its values at the call: the tap's, then at once what the screen had
-                    val was = engine.getLook()
-                    val params = engine.getParams()
-                    val strength = engine.getStrength()
-                    engine.setAll(look)
-                    val job = async(start = CoroutineStart.UNDISPATCHED) {
-                        engine.export(edge, full?.let { Source(it.bitmap) }) { if (run === r) progress = it }
-                    }
-                    engine.setLook(was.filmId, was.paperId)
-                    engine.setParams(params)
-                    engine.setStrength(strength)
-                    job.await()
-                }
-                full?.bitmap?.recycle()
-                full = null
-                val t1 = now()
-                delay(t0 + DWELL - t1)
-                plate = Plate.PACK
-                val t2 = now()
-                val w = picture.width
-                val h = picture.height
-                val number = withContext(Dispatchers.IO) {
-                    pack(file, picture, png, facts) { r.off }
-                    picture.recycle()
-                    nextNumber(State.settings.exportSeq, savedNames(resolver))
-                }
-                val name = fileName(film, paper, number, png)
-                delay(t2 + DWELL - now())
-                val bytes = file.length()
-                withContext(Dispatchers.IO) { publish(resolver, file, name, png, facts?.taken, facts?.zoned == true) { r.gate.compareAndSet(0, 1) } }
-                Log.i("darkslide", "saved $name: $w x $h, $bytes bytes; print ${t1 - t0} ms, all ${now() - t0} ms")
-                State.setting("exportSeq", number)
-                r.print?.let(Roll::printed)
-                run = null
-                plate = Plate.DONE
-                doneAt = now()
-                main.postDelayed(toIdle, DONE_MS)
-                UI.emit("busy", BusyEvent(false, "export"))
-                saved(UI.t("save.ok", "w" to w, "h" to h, "type" to if (png) "PNG" else "JPEG"))
-            } catch (e: Throwable) {                 // OutOfMemoryError included
-                if (r.off) return@launch             // stopped: said and tidied there
-                if (run === r) {
-                    run = null
-                    plate = Plate.IDLE
-                    r.print?.let(Roll::stopped)
-                    UI.emit("busy", BusyEvent(false, "export"))
-                    if (!Kadry.on) follow()
-                }
-                Shell.fail("the picture was not saved", e)
-                failed(e)
-            } finally {
-                full?.bitmap?.recycle()
-                file.delete()
+        plate = if (made) Plate.DONE else if (saves.left > 0) Plate.PRINT else Plate.IDLE
+        if (made) main.postDelayed(toIdle, DONE_MS)
+        UI.emit("busy", BusyEvent(false, "export"))
+    }
+
+    /** NativeDeck's save.nohost says that there is no room left. «Ещё раз» makes the files the taps asked for, wherever the hand is by then. */
+    private fun failed(s: Slip?, e: Throwable? = null) {
+        s?.print?.let(Roll::stopped)
+        if (Edge.line.let { it == null || it !== ours }) missed.clear()
+        s?.let(missed::add)
+        Edge.fail(UI.t(if (noRoom(e)) "save.nohost" else "save.fail"), UI.t("act.retry")) {
+            val again = missed.toList()
+            missed.clear()
+            for (m in again) { m.print?.let(Roll::again); if (!saves.take(m)) m.print?.let(Roll::stopped) }
+            if (again.isEmpty()) tapped() else work()
+        }
+        ours = Edge.line
+    }
+
+    private fun noRoom(e: Throwable?) = generateSequence(e) { it.cause }.take(8).any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
+
+    private suspend fun make(r: Run) {
+        val s = r.slip
+        val resolver = Shell.app.contentResolver
+        val file = File(Shell.app.cacheDir, "save${r.hashCode()}.tmp")
+        try {
+            val t0 = now()
+            val (picture, facts) = print(r)
+            val t1 = now()
+            delay(t0 + DWELL - t1)
+            plate = Plate.PACK
+            val t2 = now()
+            val w = picture.width
+            val h = picture.height
+            val number = withContext(Dispatchers.IO) {
+                try { pack(file, picture, s.png, facts) { r.off } } finally { picture.recycle() }
+                nextNumber(State.settings.exportSeq, savedNames(resolver))
             }
+            val name = fileName(s.look.film?.id.orEmpty(), s.look.paper?.id, number, s.png)
+            delay(t2 + DWELL - now())
+            val bytes = file.length()
+            withContext(Dispatchers.IO) { publish(resolver, file, name, s.png, facts?.taken, facts?.zoned == true) { r.gate.compareAndSet(0, 1) } }
+            Log.i("darkslide", "saved $name: $w x $h, $bytes bytes; print ${t1 - t0} ms, all ${now() - t0} ms; of ${s.key}, ${saves.left} waiting")
+            State.setting("exportSeq", number)
+            s.print?.let(Roll::printed)
+            over(true)
+            saved(UI.t("save.ok", "w" to w, "h" to h, "type" to if (s.png) "PNG" else "JPEG"))
+        } catch (e: Throwable) {                     // OutOfMemoryError included
+            if (r.off) return                        // stopped: said and tidied there
+            if (run === r) over(false)
+            Shell.fail("the picture of ${s.key} was not saved", e)
+            failed(s, e)
+            if (!Kadry.on) follow()
+        } finally {
+            file.delete()
+        }
+    }
+
+    /**
+     * The picture for the file, from a source of its own: the engine's current one goes with the frame in hand. The screen's
+     * copy of the photo serves where it holds every pixel that is needed; else the photo is decoded, and is gone when this returns.
+     */
+    private suspend fun print(r: Run): Pair<Bitmap, PhotoFacts?> {
+        val s = r.slip
+        val engine = Stage.engine
+        val screen = own?.takeIf { it.shot.key == s.key && !it.thin }
+        var mine: Source? = null                     // decoded for this file alone
+        try {
+            if (s.uri == null) withContext(Dispatchers.IO) { mine = sceneSource(s.key) }
+            else if (screen == null || !previewIsEnough(screen.reduced, s.edge)) withContext(Dispatchers.IO) {
+                mine = whole(Uri.parse(s.uri), if (s.edge in 1..PREVIEW_EDGE) PREVIEW_EDGE else Int.MAX_VALUE)?.let { Source(it.bitmap) }
+            }
+            val source = mine ?: screen?.let { Source(it.source.base as Bitmap) } ?: throw FileNotFoundException("nothing is there of ${s.key}")
+            val facts = if (s.told || s.uri == null) s.facts else withContext(Dispatchers.IO) { readFacts(Shell.app.contentResolver, Uri.parse(s.uri)) }
+            // the engine takes its values at the call: the tap's, then at once what the screen had
+            return coroutineScope {
+                val was = engine.getLook()
+                val params = engine.getParams()
+                val strength = engine.getStrength()
+                engine.setAll(s.look)
+                val job = async(start = CoroutineStart.UNDISPATCHED) { engine.export(s.edge, source) { if (run === r) progress = it } }
+                engine.setLook(was.filmId, was.paperId)
+                engine.setParams(params)
+                engine.setStrength(strength)
+                job.await()
+            } to facts
+        } finally {
+            mine?.run { base.recycle(); emissive?.recycle() }
         }
     }
 
     private val toIdle = Runnable { if (plate == Plate.DONE) plate = Plate.IDLE }
 
-    /** The photo at its full size for the file; null when its address no longer answers: then the screen's copy is saved. */
-    private fun whole(uri: Uri): Photo? {
+    /** The photo for the file, its long side at most [edge]; null when its address no longer answers: then the screen's copy is saved, if there is one. */
+    private fun whole(uri: Uri, edge: Int): Photo? {
         val free = ActivityManager.MemoryInfo().also { Shell.app.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.availMem
         return try {
             // the photo, the file's picture and the GPU's copy take four bytes a pixel each
-            decode(Shell.app.contentResolver, uri, maxPixels = maxOf(SAFE_PIXELS, free / 16))
+            decode(Shell.app.contentResolver, uri, edge, maxPixels = maxOf(SAFE_PIXELS, free / 16))
         } catch (e: IOException) {
-            Shell.fail("the photo is not there any more: the file is made from the screen's copy", e); null
+            Shell.fail("the photo is not there any more", e); null
         } catch (e: SecurityException) {
-            Shell.fail("the photo may not be read any more: the file is made from the screen's copy", e); null
+            Shell.fail("the photo may not be read any more", e); null
         }
     }
 

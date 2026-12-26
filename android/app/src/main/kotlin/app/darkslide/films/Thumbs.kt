@@ -29,8 +29,8 @@ import kotlinx.coroutines.launch
  * The current photo through every film, as applying it would print it (js/thumbs.js). An entry (a film id or "own:<n>")
  * has one picture, which the strip and the sheet share.
  *
- * Queue: two pictures per call, one call at a time, never while a finger is down (and 120 ms after), a drag, a tween,
- * an export or a frame change is on, and after the pictures of other photos (roll/Looks.kt). Frames on screen first (strip, then sheet), then the rest of the strip ahead of
+ * Queue: two pictures per call, one call at a time, never while a finger is down (and 120 ms after), a drag, a tween
+ * or a frame change is on (a file is made between them, tile by tile), and after the pictures of other photos (roll/Looks.kt). Frames on screen first (strip, then sheet), then the rest of the strip ahead of
  * time; within that by the radius of the halation, the photo's own first, so the glow is rebuilt once per radius.
  * An old picture stays until the new one is ready. The keys are signatures: only what changed is drawn.
  */
@@ -79,7 +79,7 @@ object Thumbs {
         }
         UI.on("drag") { d -> if ((d as DragEvent).on) pause("drag") else resume("drag") }
         // a tween that is cut short may never say that it ended
-        UI.on("busy") { b -> b as BusyEvent; if (b.on) pause("busy:" + b.why, if (b.why == "tween") 1000 else null) else resume("busy:" + b.why) }
+        UI.on("busy") { b -> b as BusyEvent; if (b.why == "export") return@on; if (b.on) pause("busy:" + b.why, if (b.why == "tween") 1000 else null) else resume("busy:" + b.why) }
         UI.on<FrameEvent> { f ->
             cache.clear()
             turn++

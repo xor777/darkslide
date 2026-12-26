@@ -1,7 +1,9 @@
 package app.darkslide.io
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ColorSpace
@@ -9,7 +11,10 @@ import android.graphics.ImageDecoder
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.net.Uri
+import android.os.Bundle
 import android.os.Environment
+import android.os.Process
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
@@ -141,3 +146,24 @@ fun savedNames(resolver: ContentResolver): List<String> = resolver.query(
     MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), arrayOf(MediaStore.Images.Media.DISPLAY_NAME),
     "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf("$FOLDER/"), null,
 )?.use { c -> buildList { while (c.moveToNext()) c.getString(0)?.let(::add) } } ?: emptyList()
+
+/**
+ * Takes away what a process left behind that died while it saved: its packed files, and the one that others do not see yet
+ * because it was not whole. Before the first save of this process. Blocking.
+ */
+fun tidy(app: Context) {
+    val born = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
+    // «temp…tmp» is ExifInterface's own copy of a file it writes into
+    app.cacheDir.listFiles { f -> f.lastModified() < born && (f.name.startsWith("save") && f.name.endsWith(".tmp") || f.name.startsWith("temp") && f.name.endsWith("tmp")) }
+        .orEmpty().forEach { Log.i("darkslide", "left by a save that did not end: ${it.name}"); it.delete() }
+    runCatching {
+        val all = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val pending = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.OWNER_PACKAGE_NAME} = ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$FOLDER/", app.packageName))
+        }
+        val ids = app.contentResolver.query(all, arrayOf(MediaStore.Images.Media._ID), pending, null)?.use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }.orEmpty()
+        for (id in ids) { Log.i("darkslide", "left by a save that did not end: the unfinished file $id"); app.contentResolver.delete(ContentUris.withAppendedId(all, id), null, null) }
+    }.onFailure { Log.w("darkslide", "unfinished files were not looked for", it) }
+}

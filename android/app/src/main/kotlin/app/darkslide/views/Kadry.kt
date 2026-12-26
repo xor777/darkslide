@@ -38,13 +38,14 @@ import app.darkslide.shell.Shell
 import app.darkslide.stage.Proba
 import app.darkslide.stage.Stage
 import java.time.LocalDate
-import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * The sheet of all frames, «Кадры»: a screen of its own over everything (KadryView.kt draws it). Between it and the editor
@@ -129,19 +130,24 @@ object Kadry {
     /** The frame that was asked for stands on the stage, or will not come. */
     internal val arrived get() = Io.aim == null && Stage.plateText == null
 
-    /** The photo as the editor shows it now, small. The developed copy of its frame is brought up to date by the way. */
+    /** The photo as the editor shows it now, small: what travels. A demo frame keeps it, without grain; the kept picture of an own frame is brought up to date by the way. */
     internal suspend fun photograph(): Bitmap? {
-        Roll.current?.let { s ->
-            if (s.key in Roll.marks) {
-                val fresh = suspendCancellableCoroutine<Bitmap?> { go -> if (!Roll.freshen { if (go.isActive) go.resume(it) }) go.resume(null) }
-                return fresh ?: Roll.picture(s)
-            }
-        }
+        Roll.freshen()
         val id = State.frameId
         val e = Stage.engine
         if (!e.hasSource() || e.isLost()) return null
         Stage.sync()                                 // no hold and no «Проявление» in it
-        return try { e.export(Gallery.SMALL).also { if (id != "own") Demos.took(id, it) } }
+        val demo = id != "own"
+        return try {
+            coroutineScope {
+                val params = e.getParams()
+                if (demo) e.setParams(params.copy(grain = 0f))
+                // undispatched: the values are read before the screen's go back in
+                val job = async(start = CoroutineStart.UNDISPATCHED) { e.export(Gallery.SMALL) }
+                e.setParams(params)
+                job.await()
+            }.also { if (demo) Demos.took(id, it) }
+        }
         catch (x: CancellationException) { throw x }
         catch (x: Exception) { Shell.fail("no picture of the frame", x); null }
     }

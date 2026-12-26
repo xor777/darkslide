@@ -170,8 +170,8 @@ object Stage {
         UI.on("away") { follow() }
         UI.on("sheet") { onSheet(it as SheetEvent) }
         UI.on("drag") { onDrag(it as DragEvent) }
-        // io and proba read the engine right after saying so: no hold or «Проявление» may be in it then
-        UI.on("busy") { it as BusyEvent; if (it.on && (it.why == "export" || it.why == "proba")) settle(); if (it.why == "open") waiting(it.on) }
+        // proba reads the engine right after saying so: no hold or «Проявление» may be in it then. A file has a look and a source of its own
+        UI.on("busy") { it as BusyEvent; if (it.on && it.why == "proba") settle(); if (it.why == "open") waiting(it.on) }
         UI.on("commit") { histSoon() }
         UI.on("pointers") { if (it == 0) histSoon() else endDevelop() }
         UI.on<SettingEvent> { if (it.key == "histogram") histSoon() }
@@ -410,25 +410,6 @@ object Stage {
         histSoon()
     }
 
-    /** The own photo as developed, its long side [edge] px; nothing comes when it is not in the engine. The values are those of the call, without a hold. */
-    internal fun copy(edge: Int, got: (Bitmap) -> Unit) {
-        val look = truth
-        if (look == null || currentId != "own" || !engine.hasSource() || engine.isLost()) return
-        val was = engine.getLook()
-        val params = engine.getParams()
-        val strength = engine.getStrength()
-        engine.setAll(look)
-        // undispatched: the source and the look are read before the next ones go in
-        Shell.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try { got(engine.export(edge)) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Shell.fail("no copy of the frame", e) }
-        }
-        engine.setLook(was.filmId, was.paperId)
-        engine.setParams(params)
-        engine.setStrength(strength)
-    }
-
     // ---- What the film under two fingers needs ([Pull])
 
     /** Frame [id] is on the stage, its picture and its values in the engine. */
@@ -466,12 +447,13 @@ object Stage {
         return b.takeIf { done }?.also { it.prepareToDraw() }
     }
 
-    /** Another picture through [look], its long side at most 512 px. */
+    /** Another picture through [look], its long side at most 512 px, without grain like every small picture. */
     internal suspend fun small(src: Source, look: EngineLook): Bitmap {
         val was = engine.getLook()
         val params = engine.getParams()
         val strength = engine.getStrength()
         engine.setAll(look)
+        engine.setParams(look.toParams().copy(grain = 0f))
         // undispatched: the look is read before the one in force goes back in
         val job = Shell.scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { engine.export(512, src) } }
         engine.setLook(was.filmId, was.paperId)
