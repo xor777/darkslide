@@ -10,6 +10,9 @@
  * the three demo scenes, or solved from what was set so (see below). No code and no profile tables
  * of other projects are here, and nothing here is a measured profile.
  *
+ * Licence: this file and the catalogue generated from it are under CC BY-SA 4.0
+ * (https://creativecommons.org/licenses/by-sa/4.0/); the rest of the project is under the MIT licence.
+ *
  * Loads after engine.js as a classic script, and in Node, and adds to FilmLab:
  *   films          array of film records, in catalogue order
  *   papers         array of print-medium records
