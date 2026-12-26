@@ -279,6 +279,8 @@ object Kadry {
     /** The line that stood in the editor when the sheet opened: it is not said again. */
     internal var heard: Any? = null
         private set
+    /** The line [old] was said anew in other words as [now]: if the sheet has heard it, that is no news here. */
+    internal fun reworded(old: Any, now: Any?) { if (heard === old) heard = now }
 
     /** The hint «film» is shown. Compose state. */
     internal var hint by mutableStateOf(false)

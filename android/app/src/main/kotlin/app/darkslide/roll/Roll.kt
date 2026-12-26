@@ -405,6 +405,10 @@ object Roll {
     }
 
     internal suspend fun development(shot: Shot): Any? = now(shot).let { key -> lent(key)?.state ?: withContext(disk) { kept.read(key) } }
+    /** The frame has a development: its own, or one lent for a file that is waited for. */
+    internal fun developed(shot: Shot) = now(shot) in touched
+    /** Its development is a lent one: it goes if that file does not come. */
+    internal fun borrowed(shot: Shot) = lent(now(shot)) != null
 
     internal fun failed(shot: Shot, e: Throwable) {
         // a decoder that could not read says nothing of the file

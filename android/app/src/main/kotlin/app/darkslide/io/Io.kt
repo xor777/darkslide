@@ -61,6 +61,7 @@ import app.darkslide.shell.Debug
 import app.darkslide.shell.Drawer
 import app.darkslide.shell.Edge
 import app.darkslide.shell.Layout
+import app.darkslide.shell.Live
 import app.darkslide.shell.Pointers
 import app.darkslide.shell.ReadyEvent
 import app.darkslide.shell.Shell
@@ -128,7 +129,9 @@ object Io {
     private var worker: Job? = null
     /** What a process that died in the middle of a save left behind is gone. */
     private lateinit var tidied: Job
-    private val missed = ArrayList<Slip>()           // did not become files: «Ещё раз» in the edge line takes them all
+    /** A file that did not come: what was asked for, and whether room was what lacked. */
+    private class Miss(val slip: Slip, val room: Boolean)
+    private val missed = ArrayList<Miss>()           // did not become files: «Ещё раз» in the edge line takes them all
 
     private var seen = false                         // the activity is in front
     private val unsaid = ArrayDeque<String>()        // the notes of finished files that were not shown yet
@@ -183,6 +186,10 @@ object Io {
         Looks.init()
         // an untouched frame in hand goes with the loaded recipe; under the sheet not before that is left, by a tap or without
         Shell.scope.launch { snapshotFlow { Loaded.stamp to Kadry.on }.collect { if (!it.second && Pointers.n == 0) follow() } }
+        // the failure line names a frame as it is seen from the one in hand, by its number in the view in sight
+        Shell.scope.launch {
+            snapshotFlow { Live.marks; inHand() to missed.lastOrNull()?.slip?.print?.let(Roll::number) }.collect { reword() }
+        }
         // tests: "io save", "io cancel", "io open <uri>", "io frame <id>"
         Debug.on("io") { a ->
             when (a.firstOrNull()) {
@@ -306,6 +313,7 @@ object Io {
             try {
                 if (shot.bytes > MAX_BYTES) throw Refused("heavy", typeName(shot.mime, shot.name))
                 if (shot.w.toLong() * shot.h > MAX_PIXELS) throw Refused("big", typeName(shot.mime, shot.name))
+                val borrowed = lost == null && Roll.borrowed(shot)
                 val left = async { lost?.hot?.takeIf(::worked) ?: Roll.development(shot) ?: lost?.stored?.takeIf(::worked) }
                 val photo = async {
                     if (hasty) delay(120)
@@ -313,8 +321,14 @@ object Io {
                 }
                 val small = async { Roll.thumbnail(shot, true) }
                 val thumb = select<Bitmap?> { photo.onAwait { null }; small.onAwait { it } }?.takeIf { alike(it.width, it.height, shot.w, shot.h) }
-                // «Ещё раз» may have given it a development while the old one was read
-                suspend fun state() = left.await() ?: if (lost == null && shot.key in Roll.marks) Roll.development(shot) else null
+                suspend fun state(): Any? {
+                    val was = left.await()
+                    if (lost != null) return was
+                    // «Ещё раз» may have given it a development while the old one was read
+                    if (was == null) return if (Roll.developed(shot)) Roll.development(shot) else null
+                    // a lent one is gone with the file that was called back meanwhile: the frame is untouched again
+                    return was.takeUnless { borrowed && !Roll.developed(shot) }
+                }
                 if (thumb != null) {
                     val state = state()
                     begun = true
@@ -483,9 +497,10 @@ object Io {
 
     private fun take(s: Slip, may: Boolean) {
         // this frame's earlier failure is over; another one's still offers its «Ещё раз»
-        missed.removeAll { it.key == s.key }
+        missed.removeAll { it.slip.key == s.key }
         if (missed.isEmpty() && Edge.line.let { it != null && it === ours && it.grade == Edge.Grade.FAIL }) ours = null
         clear()
+        reword()
         if (!may) return failed(s)
         if (saves.take(s)) work() else s.print?.let(Roll::stopped)
         turn++
@@ -537,20 +552,39 @@ object Io {
     /** NativeDeck's save.nohost says that there is no room left. «Ещё раз» makes the files the taps asked for, wherever the hand is by then. */
     private fun failed(s: Slip?, e: Throwable? = null) {
         s?.print?.let(Roll::stopped)
-        if (Edge.line.let { it == null || it !== ours }) missed.clear()
-        s?.let(missed::add)
-        Edge.fail(why(s, e), UI.t("act.retry")) {
-            val again = missed.toList()
+        if (Edge.line.let { it == null || it !== ours || it.grade != Edge.Grade.FAIL }) missed.clear()      // the failure was dismissed
+        val room = noRoom(e)
+        s?.let { missed.add(Miss(it, room)) }
+        tell(why(s, room))
+    }
+
+    /** The failure line and its «Ещё раз». */
+    private fun tell(words: String) {
+        Edge.fail(words, UI.t("act.retry")) {
+            val again = missed.map { it.slip }
             missed.clear()
             for (m in again) { m.print?.let(Roll::again); if (!saves.take(m)) m.print?.let(Roll::stopped) }
+            turn++                                   // work() says nothing while another file is being made
             if (again.isEmpty()) tapped() else work()
         }
         ours = Edge.line
     }
 
+    /** The line speaks of the last file that is still missing, as it is seen from the frame now in hand. */
+    private fun reword() {
+        val last = missed.lastOrNull() ?: return
+        val line = Edge.line?.takeIf { it === ours && it.grade == Edge.Grade.FAIL } ?: return
+        // a frame that is neither in hand nor in the view in sight has no number to be called by
+        if (!last.room && last.slip.key != inHand() && last.slip.print?.let(Roll::number) == null) return
+        val words = why(last.slip, last.room)
+        if (line.parts.singleOrNull()?.text == words) return
+        tell(words)
+        Kadry.reworded(line, Edge.line)
+    }
+
     /** What the line says of a file that did not come; of a frame that is not in hand, also which one it was. */
-    private fun why(s: Slip?, e: Throwable?): String {
-        if (noRoom(e)) return UI.t("save.nohost")
+    private fun why(s: Slip?, room: Boolean): String {
+        if (room) return UI.t("save.nohost")
         val n = s?.print?.takeIf { s.key != inHand() }?.let(Roll::number)
         return if (n == null) UI.t("save.fail") else UI.t("save.fail.of", "n" to n)
     }

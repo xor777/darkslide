@@ -84,6 +84,9 @@ internal fun rational(bytes: ByteArray, value: Double): Pair<Int, Int>? {
     return null
 }
 
+@Suppress("UNUSED_PARAMETER")
+private fun copyName(dir: File, name: String) = name.startsWith("temp") && name.endsWith("tmp")
+
 /** Writes [facts] into a finished JPEG or PNG of [w] × [h]. Blocking. */
 fun writeFacts(file: File, facts: PhotoFacts?, w: Int, h: Int) {
     val e = ExifInterface(file)
@@ -95,7 +98,10 @@ fun writeFacts(file: File, facts: PhotoFacts?, w: Int, h: Int) {
     e.setAttribute(ExifInterface.TAG_COLOR_SPACE, ExifInterface.COLOR_SPACE_S_RGB.toString())
     e.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, w.toString())
     e.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, h.toString())
-    e.saveAttributes()
+    val tmp = File(System.getProperty("java.io.tmpdir") ?: ".")
+    val before = tmp.list(::copyName).orEmpty().toSet()
+    // it copies the file to «temp…tmp» first and leaves that copy behind when room runs out
+    try { e.saveAttributes() } catch (x: Throwable) { tmp.listFiles { d, n -> copyName(d, n) && n !in before }?.forEach { it.delete() }; throw x }
     facts?.exposure?.let { (n, d) -> patchExposure(file, n, d) }
 }
 
