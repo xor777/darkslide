@@ -201,6 +201,7 @@ internal object KadryView {
                     }
                 }
                 Menu()
+                TimeTape.Layer(items)
             }
             if (empty && sight.slice != Slice.DONE) Box(Modifier.height(Kadry.WORDS.dp)) else Words(sight.slice)
             Box(Modifier.height(Kadry.foot(L).dp))
@@ -214,9 +215,7 @@ internal object KadryView {
         val sight = Roll.sight
         val at by remember(items) { derivedStateOf {
             val s = Kadry.list
-            val first = items.getOrNull(s.firstVisibleItemIndex)
-            // a heading takes over as it comes under the head: it is never read twice, nor cut
-            if (first is Kadry.Head && s.firstVisibleItemScrollOffset < SWAP * L.density) items.getOrNull(s.firstVisibleItemIndex - 1) else first ?: items.lastOrNull()
+            items.getOrNull(headed(items, s.firstVisibleItemIndex, s.firstVisibleItemScrollOffset))
         } }
         val line = Edge.line?.takeIf { it !== Kadry.heard && it.grade != Edge.Grade.HINT }
         Row(Modifier.padding(top = L.inset.top.dp).fillMaxWidth().height(Kadry.TOP.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +243,7 @@ internal object KadryView {
     @Composable
     private fun BlockName(b: Block?) {
         if (b == null) Heading(UI.t("roll.demo"), null)
-        else if (b.film != null) Heading(FilmLab.filmById(b.film)?.short.orEmpty().uppercase(), b.shots.size, FILM)
+        else if (b.film != null) Heading(film(b.film), b.shots.size, FILM)
         else Heading(remember(b, Kadry.today) { heading(b, Kadry.today, ZoneId.systemDefault()) { UI.t(it) } }, b.shots.size)
     }
 
@@ -255,6 +254,10 @@ internal object KadryView {
             if (count != null) Txt("$count", Type.value.bound(), T.ink3, Modifier.alignByBaseline())
         }
     }
+
+    /** The item the head of the screen names, when the list stands [offset] px into its item [first]. A heading takes over as it comes under the head: it is never read twice, nor cut. */
+    internal fun headed(items: List<Kadry.Item>, first: Int, offset: Int): Int =
+        if (items.getOrNull(first) is Kadry.Head && offset < SWAP * Page.layout.density) first - 1 else min(first, items.size - 1)
 
     @Composable
     private fun HeadLine(h: Kadry.Head) =
@@ -308,7 +311,8 @@ internal object KadryView {
     }
 
     /** A film's name over its frames, as its edge has it. */
-    private val FILM = Role(Fonts.mono, 500, 14f, 20f)
+    internal val FILM = Role(Fonts.mono, 500, 14f, 20f)
+    internal fun film(id: String) = FilmLab.filmById(id)?.short.orEmpty().uppercase()
 
     // a film's name stands whole under a narrow frame too
     private val PRINTS = listOf(11f, 10f, 9f).map { Role(Fonts.mono, 400, it, 14f) }
@@ -372,13 +376,17 @@ internal object KadryView {
         }
     }
 
+    /** What is under the last frame of a sheet with own photos, dp: the quiet button, or air. */
+    internal const val QUIET = 48f
+    internal const val END = 8f
+
     /** Under the last frame: without own photos what will be here and the door to them; with picked ones alone the door, quiet. */
     @Composable
     private fun Foot(empty: Boolean) {
         val access = Roll.access
         if (!empty) {
             if (access == Access.NONE) Quiet(UI.t("roll.all")) { Roll.ask() }
-            else Box(Modifier.height(8.dp))
+            else Box(Modifier.height(END.dp))
             return
         }
         if (Roll.read != access) return                          // the photos are being listed
@@ -395,7 +403,7 @@ internal object KadryView {
     @Composable
     private fun Quiet(text: String, tap: () -> Unit) {
         val p = rememberPress()
-        Box(Modifier.fillMaxWidth().height(48.dp).press(p, scroll = true, tap = tap), contentAlignment = Alignment.Center) { Txt(text, Type.word.free(), p.ink()) }
+        Box(Modifier.fillMaxWidth().height(QUIET.dp).press(p, scroll = true, tap = tap), contentAlignment = Alignment.Center) { Txt(text, Type.word.free(), p.ink()) }
     }
 
     /** The one bright button of a screen. */

@@ -39,6 +39,7 @@ import app.darkslide.shell.Shell
 import app.darkslide.shell.main
 import app.darkslide.stage.Stage
 import app.darkslide.views.Kadry
+import app.darkslide.views.TimeTape
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.CancellationException
@@ -698,7 +699,10 @@ object Roll {
 
     /** The undeveloped small picture. [now]: the frame is being opened. */
     internal suspend fun thumbnail(shot: Shot, now: Boolean): Bitmap? =
-        cache[shot.key] ?: Gallery.thumbnail(resolver, Uri.parse(shot.uri), now)?.also { cache.put(shot.key, it) }
+        cache[shot.key] ?: run {
+            if (!now) TimeTape.linger()
+            Gallery.thumbnail(resolver, Uri.parse(shot.uri), now)?.also { cache.put(shot.key, it) }
+        }
 
     /** The neighbours' small pictures, so that a step shows something at once. */
     internal fun prefetch() {

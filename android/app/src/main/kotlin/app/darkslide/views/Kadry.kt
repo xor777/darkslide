@@ -249,6 +249,9 @@ object Kadry {
     }
     private fun centre(items: List<Item>, i: Int) = list.requestScrollToItem(i, -((room() - (items[i] as Row).line.height) / 2).coerceAtLeast(0))
 
+    /** The tape moves the list: its item [i] at the top, [offset] px of it gone. */
+    internal fun stand(i: Int, offset: Int) { turns = null; list.requestScrollToItem(i, offset) }
+
     /** The phone was turned: the cell the sheet stays about, and where the list stood at the width before. Null once it was moved. */
     private class Turns(val key: String, val sight: Sight, val width: Int, val index: Int, val offset: Int)
     private var turns: Turns? = null

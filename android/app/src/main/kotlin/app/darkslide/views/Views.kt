@@ -21,6 +21,7 @@ object Views {
         Sheets.register("more", View(head = false, scroll = false, onOpen = MoreView::opened, onClose = MoreView::closed) { MoreView.Body(this) })
         MoreView.init()
         Kadry.init()
+        TimeTape.init()
         // "card how|fonts", "recipe copy|paste|apply", "own close", with the view open
         Debug.on("card") { MoreView.open(it.firstOrNull()) }
         Debug.on("recipe") { when (it.firstOrNull()) { "copy" -> RecipeView.copy(); "paste" -> RecipeView.paste(); "apply" -> RecipeView.apply() } }
