@@ -45,6 +45,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -73,7 +74,12 @@ object Kadry {
         aim()
         share = 1f
         val photo = from ?: Stage.engine.imageRect().let { Rect(it.left, it.top, it.right, it.bottom) }
-        flight = Flight(false, handKey(), null, photo, picture)
+        val shot = Roll.current
+        // a frame nobody developed lies on the sheet as it was shot
+        val id = State.frameId
+        val plain = if (shot != null) { if (shot.key in Roll.marks) null else suspend { Roll.picture(shot) } }
+            else if (id in Demos.developed) null else suspend { snapshotFlow { Demos.picture(id) }.first { it != null } }
+        flight = Flight(false, handKey(), null, photo, picture, plain)
     }
 
     /** Away without a journey: the editor is there. */
@@ -81,16 +87,25 @@ object Kadry {
         if (!on) return
         on = false
         held = null
-        hint = false
         flight = Flight(true, null, null, null)
     }
 
     // ---- The journey
 
-    /** [out]: to the editor. [key]: of the cell. [photo]: its place in the editor, px. The picture and the cell of a way in are found when the sheet has been laid out. */
-    internal class Flight(val out: Boolean, val key: String?, val cell: Rect?, val photo: Rect?, picture: Bitmap? = null) {
+    /**
+     * [out]: to the editor. [key]: of the cell. [photo]: its place in the editor, px. The picture and the cell of a way in are
+     * found when the sheet has been laid out. [other]: gives what the picture turns into on the way, for a frame nobody
+     * developed: out the same through the loaded recipe, asked for at once, in the frame as it was shot.
+     */
+    internal class Flight(val out: Boolean, val key: String?, val cell: Rect?, val photo: Rect?, picture: Bitmap? = null, other: (suspend () -> Bitmap?)? = null) {
         var picture by mutableStateOf(picture)
         var cellAt by mutableStateOf(cell)
+        val coming = other?.let { Shell.scope.async(start = CoroutineStart.UNDISPATCHED) { it() } }
+        /** What [coming] gave, and how far the picture has turned into it, 0 to 1. */
+        var other by mutableStateOf<Bitmap?>(null)
+        var turned by mutableFloatStateOf(0f)
+        /** How much of the picture still covers the photo, which has come; 1 before. */
+        var cover by mutableFloatStateOf(1f)
     }
     internal var flight by mutableStateOf<Flight?>(null)
     /** A picture is on its way from its cell to the editor, or stands there until the photo has come. */
@@ -99,18 +114,17 @@ object Kadry {
     internal var share by mutableFloatStateOf(0f)
 
     /** A tap on a cell. */
-    internal fun go(shot: Shot) = go(shot.key, Looks.ready(shot).takeIf { shot.key !in Roll.marks } ?: Roll.ready(shot), shot.w, shot.h) { Roll.open(shot) }
-    internal fun demo(id: String) = Demos.size(id).let { go(DEMO + id, Demos.picture(id), it.width, it.height) { State.openFrame(id) } }
+    internal fun go(shot: Shot) = go(shot.key, Roll.ready(shot), shot.w, shot.h, if (shot.key in Roll.marks) null else suspend { Looks.of(shot) }) { Roll.open(shot) }
+    internal fun demo(id: String) = Demos.size(id).let { go(DEMO + id, Demos.picture(id), it.width, it.height, if (id in Demos.developed) null else suspend { Demos.look(id) }) { State.openFrame(id) } }
 
-    private fun go(key: String, picture: Bitmap?, w: Int, h: Int, open: () -> Unit) {
+    private fun go(key: String, picture: Bitmap?, w: Int, h: Int, look: (suspend () -> Bitmap?)?, open: () -> Unit) {
         if (!on || flight != null) return
         val same = handKey() == key
         on = false
         held = null
-        hint = false
         val ratio = if (w > 0 && h > 0) w.toFloat() / h else picture?.let { it.width.toFloat() / it.height }
         val photo = if (same) Stage.engine.imageRect().let { Rect(it.left, it.top, it.right, it.bottom) } else ratio?.let(::place)
-        flight = Flight(true, key, rect(key), photo, picture)
+        flight = Flight(true, key, rect(key), photo, picture, look.takeIf { picture != null })
         open()
     }
 
@@ -130,7 +144,7 @@ object Kadry {
     /** The frame that was asked for stands on the stage, or will not come. */
     internal val arrived get() = Io.aim == null && Stage.plateText == null
 
-    /** The photo as the editor shows it now, small: what travels. A demo frame keeps it, without grain; the kept picture of an own frame is brought up to date by the way. */
+    /** The photo as the editor shows it now, small: what travels. A demo frame keeps it if it is developed, without grain; the kept picture of an own frame is brought up to date by the way. */
     internal suspend fun photograph(): Bitmap? {
         Roll.freshen()
         val id = State.frameId
@@ -273,24 +287,11 @@ object Kadry {
 
     // ---- What the sheet knows and does
 
-    /** The view has frames that follow the loaded film. */
-    internal val follows get() = on && Roll.sight.let { s -> s.slice != Slice.DONE && s.list.any { it.key !in Roll.marks } }
-
     /** The line that stood in the editor when the sheet opened: it is not said again. */
     internal var heard: Any? = null
         private set
     /** The line [old] was said anew in other words as [now]: if the sheet has heard it, that is no news here. */
     internal fun reworded(old: Any, now: Any?) { if (heard === old) heard = now }
-
-    /** The hint «film» is shown. Compose state. */
-    internal var hint by mutableStateOf(false)
-        private set
-    internal fun tell() {
-        if (hint || State.hintSeen("film") || !follows) return
-        State.hintDone("film")
-        hint = true
-    }
-    internal fun told() { hint = false }
 
     /** Nothing on the roll, and the phone's photos are closed to the app. Compose state. */
     internal val door get() = Roll.access == Access.NONE && Roll.list.isEmpty()
@@ -335,6 +336,7 @@ object Kadry {
     // ----
 
     internal fun init() {
+        Demos.init()
         UI.on("layout") { turned() }
         Shell.scope.launch { snapshotFlow { list.isScrollInProgress }.collect { if (it) turns = null } }
         Shell.app.registerReceiver(object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = day() }, IntentFilter().apply {
@@ -345,7 +347,7 @@ object Kadry {
         Back.on(50, { on && held != null }) { held = null }
         Back.on(0, { !on }) { open() }                   // the last link: with nothing else open, the way back is the sheet
         // kadry · kadry close · kadry view camera|all|done · kadry to <n, from the oldest>|end · kadry tap <n>|<demo id>
-        // kadry finger <dp> [ms] · kadry hold <n> · kadry foot: one line to the log
+        // kadry hold <n> · kadry foot: one line to the log
         Debug.on("kadry") { a ->
             fun shot() = a.getOrNull(1)?.toIntOrNull()?.let(Roll.shown::getOrNull)
             when (a.firstOrNull()) {
@@ -355,7 +357,6 @@ object Kadry {
                 "to" -> { turns = null; items().let { all -> list.requestScrollToItem(shot()?.let { s -> all.indexOfFirst { it is Row && it.cells.any { c -> c.key == s.key } } } ?: (all.size - 1)) } }
                 "tap" -> shot()?.let(::go) ?: demo(a[1])
                 "hold" -> shot()?.let(::hold)
-                "finger" -> Sweep.pretend(a[1].toFloat(), a.getOrNull(2)?.toLongOrNull() ?: 300)
                 "foot" -> Log.i("darkslide", "kadry on $on door $door ${Roll.access} refused ${Roll.refused} | ${Roll.sight.slice} ${Roll.shown.size} in ${Roll.sight.blocks.size} | rows ${items().size}" +
                     " | first ${list.firstVisibleItemIndex} | hand ${handKey()} at ${rect(handKey())} | flight ${flight != null}")
             }

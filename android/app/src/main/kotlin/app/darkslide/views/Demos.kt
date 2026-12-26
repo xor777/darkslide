@@ -1,27 +1,39 @@
 package app.darkslide.views
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.darkslide.core.FilmLab
+import app.darkslide.core.HistoryEvent
+import app.darkslide.core.Ids
 import app.darkslide.core.Size
 import app.darkslide.core.State
+import app.darkslide.core.UI
+import app.darkslide.core.frameCopy
+import app.darkslide.core.toEngine
 import app.darkslide.roll.Gallery
+import app.darkslide.roll.small
 import app.darkslide.shell.Shell
 import app.darkslide.shell.sceneSource
+import app.darkslide.stage.Stage
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.max
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The demo frames on the sheet: their sizes and small pictures, as they looked when the sheet last opened over them. */
+/** The demo frames on the sheet: their sizes and small pictures. Like the photos: as it was shot until it was changed by hand, then as developed when the sheet last opened over it. */
 internal object Demos {
     // js/scenes.js; SceneRecord has no size
     private val SIZES = mapOf("night" to Size(1200, 1600), "golden" to Size(1620, 1080), "target" to Size(1200, 1500))
-    /** The leader of a film, for the ones that were not opened yet. */
+    /** The leader of a film, for the ones nobody developed. */
     private val NUMBERS = listOf("00", "0", "0А")
 
     val ids: List<String> get() = FilmLab.scenes.orEmpty().map { it.id }
@@ -29,17 +41,44 @@ internal object Demos {
     /** The full size of a frame, px. */
     fun size(id: String): Size = (if (id == "own") State.ownPhoto() else SIZES[id]) ?: Size(1200, 1600)
 
-    /** A demo frame that was opened wears its film's name, like any developed frame. */
-    fun edge(id: String): String = State.frames[id]?.let { FilmLab.filmById(it.film)?.short?.uppercase() } ?: NUMBERS.getOrElse(ids.indexOf(id)) { "" }
+    fun edge(id: String): String = State.frames[id]?.takeIf { _ -> id in developed }?.let { FilmLab.filmById(it.film)?.short?.uppercase() } ?: NUMBERS.getOrElse(ids.indexOf(id)) { "" }
 
-    /** Compose state. */
+    /** The ones that were changed by hand. Compose state. */
+    var developed by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    fun init() {
+        val prefs = Shell.app.getSharedPreferences("roll", Context.MODE_PRIVATE)
+        val before = prefs.getStringSet("demos", null).orEmpty().toSet()
+        developed = before
+        UI.on<HistoryEvent> {
+            val id = State.frameId
+            if (id == "own") return@on
+            // the history begins with the process: a run that came back to its beginning undoes only what was done since
+            val now = if (it.n > 1) developed + id else if (id in before) developed else developed - id
+            if (now != developed) { developed = now; prefs.edit().putStringSet("demos", now).apply() }
+        }
+    }
+
+    /** As they were shot, and as developed. Compose state. */
+    private val plain = mutableStateMapOf<String, Bitmap>()
     private val pictures = mutableStateMapOf<String, Bitmap>()
-    fun picture(id: String): Bitmap? = pictures[id]
+    fun picture(id: String): Bitmap? = pictures[id].takeIf { id in developed } ?: plain[id]
+
+    /** The picture of one nobody developed as the editor will show it: a frame that was never opened begins with the recipe in hand and neutral light. */
+    suspend fun look(id: String): Bitmap? {
+        val b = plain[id] ?: return null
+        val f = State.frames[id] ?: UI.frameCopy(State.frame).also { f -> Ids.light.forEach { f.light[it] = 0.0 } }
+        return try { Stage.engine.renderSmall(listOf(UI.toEngine(f).small(b)), Gallery.SMALL).first() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Shell.fail("no picture of the demo frame", e); null }
+    }
 
     private fun file(id: String) = File(Shell.app.noBackupFilesDir, "demo/$id.jpg")
 
     /** The frame as it is developed now; kept for the next start. */
     fun took(id: String, b: Bitmap) {
+        if (id !in developed) return
         pictures[id] = b
         Shell.scope.launch(Dispatchers.IO) {
             runCatching {
@@ -57,10 +96,8 @@ internal object Demos {
         if (painting?.isActive == true) return
         painting = Shell.scope.launch {
             for (id in ids) {
-                if (id in pictures) continue
-                val opened = State.frames[id] != null
-                val b = withContext(Dispatchers.IO) { if (opened) BitmapFactory.decodeFile(file(id).path) ?: scene(id) else scene(id) }
-                if (b != null && id !in pictures) pictures[id] = b
+                if (id in developed && id !in pictures) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file(id).path) }?.let { if (id !in pictures) pictures[id] = it }
+                if (id !in plain) withContext(Dispatchers.IO) { scene(id) }?.let { plain[id] = it }
             }
         }
     }

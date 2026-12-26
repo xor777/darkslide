@@ -1,7 +1,6 @@
 package app.darkslide.roll
 
 import android.content.Context
-import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -18,19 +17,17 @@ import app.darkslide.core.UI
 import app.darkslide.core.formula
 import app.darkslide.core.frameCopy
 import app.darkslide.core.frameNormal
-import app.darkslide.core.frameWithFilm
 import app.darkslide.core.frameWithOwn
 import app.darkslide.core.toEngine
-import app.darkslide.films.Lenta
 import app.darkslide.shell.Debug
 import app.darkslide.shell.Shell
 
 /**
- * The loaded recipe: the recipe (everything but light) last changed by hand, on a frame or on the sheet. An untouched frame is
- * shown through it everywhere. Looking at a frame never loads its recipe. Kept across the end of the process. Main thread.
+ * The loaded recipe: the recipe (everything but light) last changed by hand. The editor shows an untouched frame through it;
+ * the sheet does not. Looking at a frame never loads its recipe. Kept across the end of the process. Main thread.
  */
 object Loaded {
-    /** Changes whenever the loaded recipe does, and when pictures drawn at half size may be asked for again (Compose state): whoever shows it reads this. */
+    /** Changes whenever the loaded recipe does (Compose state): whoever shows it reads this. */
     var stamp by mutableIntStateOf(0)
         private set
     private var hand = Hand(State.frame)
@@ -49,37 +46,12 @@ object Loaded {
             hand.arrived(State.frame, State.history().i, State.history().steps.size)      // a name came or went: no step of the hand
             if (hand.named(State.own(), it.id.takeIf { _ -> it.kind != "deleted" })) changed()
         }
-        // "loaded", "loaded step 1|-1"
-        Debug.on("loaded") { a ->
-            if (a.firstOrNull() == "step" && !step(a.getOrNull(1)?.toInt() ?: 1)) Log.i("darkslide", "loaded: the end of the strip")
-            Log.i("darkslide", "loaded ${name()} | ${at() + 1} of ${strip().size} ${entry()} | stamp $stamp | ${Json.stringify(recipeOf(hand.frame))}")
-        }
+        // "loaded"
+        Debug.on("loaded") { Log.i("darkslide", "loaded ${UI.formula(hand.frame).text.uppercase()} | stamp $stamp | ${Json.stringify(recipeOf(hand.frame))}") }
     }
 
     private fun keep() = prefs.edit().putString("loaded", Json.stringify(recipeOf(hand.frame))).apply()
-    private fun changed() { keep(); again() }
-    /** The pictures through it are to be asked for once more. */
-    internal fun again() { changedAt = SystemClock.uptimeMillis(); stamp++ }
-    /** When that was last so, uptime ms: for the measurements. */
-    internal var changedAt = 0L
-        private set
-
-    private fun entry(): String = hand.frame.let { f -> f.ownId?.let { "own:$it" } ?: f.film }
-
-    /** The entries of the film strip (a film id or "own:<n>"), and the place of the loaded one: -1 when it is none of them. */
-    fun strip(): List<String> = Lenta.list
-    fun at(): Int = strip().indexOf(entry())
-
-    /** As the edge line writes a recipe: «PORTRA 400 › ENDURA». */
-    fun name(): String = UI.formula(hand.frame).text.uppercase()
-
-    /** By hand, from the sheet: the next (1) or the previous (-1) entry of the strip is loaded. False at an end: nothing changes. */
-    fun step(dir: Int): Boolean {
-        val next = strip().getOrNull(at() + dir)?.takeIf { at() >= 0 } ?: return false
-        hand.load(if (next.startsWith("own:")) UI.frameWithOwn(hand.frame, Lenta.own(next)) else UI.frameWithFilm(hand.frame, next))
-        changed()
-        return true
-    }
+    private fun changed() { keep(); stamp++ }
 
     /**
      * The model's frame of an untouched photo: the loaded recipe with neutral light, for State.reviveOwn(mapOf("frame" to it), source).
@@ -112,8 +84,6 @@ internal class Hand(first: Frame) {
 
     private fun neutral(f: Frame): Frame = UI.frameCopy(f).also { c -> for (k in c.light.toMap().keys) c.light[k] = 0.0 }
 
-    fun load(f: Frame) { frame = neutral(f) }
-
     /** Another frame is in hand, or this one was given another name: nothing is loaded. */
     fun arrived(f: Frame, i: Int, n: Int) { seen = recipeOf(f); this.i = i; this.n = n; trail.clear() }
 
@@ -137,7 +107,7 @@ internal class Hand(first: Frame) {
         }
         trail.addLast(was)
         if (trail.size > 100) trail.removeFirst()
-        load(f)
+        frame = neutral(f)
         return recipeOf(frame) != recipeOf(was.loaded)
     }
 

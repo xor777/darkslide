@@ -2,6 +2,8 @@ package app.darkslide.views
 
 import android.graphics.Bitmap
 import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,14 +62,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.darkslide.core.FilmLab
-import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.t
 import app.darkslide.io.Io
 import app.darkslide.roll.Access
 import app.darkslide.roll.Block
-import app.darkslide.roll.Loaded
-import app.darkslide.roll.Looks
 import app.darkslide.roll.Roll
 import app.darkslide.roll.Shot
 import app.darkslide.roll.Slice
@@ -95,14 +95,16 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What «Кадры» looks like (views/Kadry.kt). */
 internal object KadryView {
     private const val WAY = 220
     private const val FADE = 160
+    /** A picture turns into the other one in this time: over before it lands, if that was at hand. */
+    private const val TURN = 140
     /** So far under the head, dp, a heading gives its words to it. */
     private const val SWAP = 8f
     private val PAPER = Color(0xFFF4F1EA)
@@ -112,17 +114,17 @@ internal object KadryView {
     fun Layer() {
         val f = Kadry.flight
         if (!Kadry.on && f == null) return
-        LaunchedEffect(f) { if (f != null) fly(f) }
+        LaunchedEffect(f) { if (f != null) try { fly(f) } finally { f.coming?.cancel() } }
         Box(Modifier.fillMaxSize().solid()) {
             Canvas(Modifier.fillMaxSize()) {
                 // under the travelling picture the photo itself is out of sight; the rows of the editor come and go with the sheet
-                if (f?.picture == null || f.photo == null || f.cellAt == null) return@Canvas
+                if (f?.picture == null || f.photo == null || f.cellAt == null || f.cover < 1f) return@Canvas
                 val e = Stage.free
                 val d = density
                 drawRect(T.field, Offset(e.left * d, e.top * d), Size(size.width - (e.left + e.right) * d, size.height - (e.top + e.bottom) * d))
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Kadry.flight == null) 1f else 1f - Kadry.share }) { Sheet() }
-            if (f != null) Canvas(Modifier.fillMaxSize()) {
+            if (f != null) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = f.cover }) {
                 val b = f.picture ?: return@Canvas
                 val to = f.photo ?: return@Canvas
                 val r = lerp(f.cellAt ?: return@Canvas, to, Kadry.share)
@@ -131,27 +133,43 @@ internal object KadryView {
                 val stage = Rect(e.left * density, e.top * density, size.width - e.right * density, size.height - e.bottom * density)
                 // an enlarged photo goes under the rows of the editor
                 val seen = if (to.left >= stage.left - 1 && to.top >= stage.top - 1 && to.right <= stage.right + 1 && to.bottom <= stage.bottom + 1) all else lerp(all, stage, Kadry.share)
-                clipRect(seen.left, seen.top, seen.right, seen.bottom) { picture(b.asImageBitmap(), r.left, r.top, r.width, r.height) }
+                clipRect(seen.left, seen.top, seen.right, seen.bottom) {
+                    picture(b.asImageBitmap(), r.left, r.top, r.width, r.height)
+                    f.other?.let { picture(it.asImageBitmap(), r.left, r.top, r.width, r.height, f.turned) }
+                }
             }
         }
     }
 
-    private suspend fun fly(f: Kadry.Flight) {
-        suspend fun way(to: Float, ms: Int) {
-            if (Loop.still) Kadry.share = to
-            else AnimationState(Kadry.share).animateTo(to, tween(ms, easing = Ease.std)) { Kadry.share = value }
+    private suspend fun fly(f: Kadry.Flight) = coroutineScope {
+        suspend fun glide(from: Float, to: Float, ms: Int, easing: Easing, set: (Float) -> Unit) {
+            if (Loop.still) set(to) else AnimationState(from).animateTo(to, tween(ms, easing = easing)) { set(value) }
         }
+        suspend fun way(to: Float, ms: Int) = glide(Kadry.share, to, ms, Ease.std) { Kadry.share = it }
+        fun turn() = f.coming?.let { launch {
+            val b = it.await() ?: return@launch
+            f.other = b
+            glide(0f, 1f, TURN, LinearEasing) { f.turned = it }
+        } }
         if (f.out) {
+            val turn = turn()
             way(1f, if (f.picture == null) FADE else WAY)
             // the picture stands in for the photo until that is there
             withTimeoutOrNull(1500) { snapshotFlow { Kadry.arrived }.first { it } ; if (f.picture != null) { Stage.sync(); Stage.drawn() } }
-        } else coroutineScope {
+            if (turn != null) {
+                if (f.other != null) turn.join()
+                else { turn.cancel(); glide(1f, 0f, TURN, LinearEasing) { f.cover = it } }       // the photo brings the look
+            }
+        } else {
             val photo = async(start = CoroutineStart.UNDISPATCHED) { Kadry.photograph() }
             withFrameNanos { }
             withFrameNanos { }                                   // the list has been laid out
             f.cellAt = Kadry.rect(f.key)
             if (f.picture == null && f.cellAt != null && f.photo?.isEmpty == false) f.picture = withTimeoutOrNull(250) { photo.await() }
+            val turn = turn()
             way(0f, if (f.picture == null) FADE else WAY)
+            if (f.picture != null) withTimeoutOrNull(250) { turn?.join() }
+            turn?.cancel()
         }
         if (Kadry.flight === f) { Kadry.flight = null; Kadry.share = 0f }
     }
@@ -169,11 +187,11 @@ internal object KadryView {
         val before = remember { arrayOf(state) }
         LaunchedEffect(state) { if (before[0] != state && !empty) Kadry.aim(anew = true); before[0] = state }
         if (sight.slice == Slice.DONE) LaunchedEffect(Unit) { snapshotFlow { Roll.marks.mapValues { it.value.film } }.collect { if (Kadry.on) Roll.sift() } }
-        LaunchedEffect(Kadry.on && Kadry.follows) { delay(700); if (Kadry.on) { Kadry.tell(); if (Kadry.hint) { delay(4000); Kadry.told() } } }
         Column(Modifier.fillMaxSize().background(T.field).padding(start = L.inset.left.dp, end = L.inset.right.dp)) {
             Top(items)
             Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                LazyColumn(Modifier.fillMaxSize().sweep(), Kadry.list) {
+                // the finger that opened the menu moves nothing any more
+                LazyColumn(Modifier.fillMaxSize(), Kadry.list, userScrollEnabled = Kadry.held == null) {
                     items(items, { it.key }, { it::class }) {
                         when (it) {
                             is Kadry.Head -> HeadLine(it)
@@ -182,7 +200,6 @@ internal object KadryView {
                         }
                     }
                 }
-                Sweep.Band(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Sweep.BAND.dp))
                 Menu()
             }
             if (empty && sight.slice != Slice.DONE) Box(Modifier.height(Kadry.WORDS.dp)) else Words(sight.slice)
@@ -190,7 +207,7 @@ internal object KadryView {
         }
     }
 
-    /** The heading of the shoot in sight; under it the loaded recipe, a hint in its place, or what the app has to say. */
+    /** The heading of the shoot in sight; under it what the app has to say. */
     @Composable
     private fun Top(items: List<Kadry.Item>) {
         val L = Page.layout
@@ -206,13 +223,11 @@ internal object KadryView {
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 if (sight.list.isEmpty()) Heading(UI.t(if (sight.slice == Slice.DONE) "roll.view.done" else "roll.title"), null)
                 else if (at === Kadry.Foot) BlockName(sight.blocks.lastOrNull()) else BlockName(at?.block)
-                if (line != null) Row(Modifier.press(rememberPress(), inert = line.grade < Edge.Grade.MESSAGE) { Edge.tap() }.padding(end = 12.dp).fadeEnd().semantics { liveRegion = LiveRegionMode.Polite }) {
+                // over photos the place of that line is kept: the heading stands still
+                val slot = if (sight.slice != Slice.DONE && sight.list.isNotEmpty()) Modifier.height(14.dp).wrapContentHeight(unbounded = true) else Modifier
+                if (line != null) Row(slot.press(rememberPress(), inert = line.grade < Edge.Grade.MESSAGE) { Edge.tap() }.padding(end = 12.dp).fadeEnd().semantics { liveRegion = LiveRegionMode.Polite }) {
                     for (part in line.parts) Txt(part.text.orEmpty(), Type.msg.fixed(), if (line.grade >= Edge.Grade.MESSAGE) T.ink else T.ink2)
-                } else if (Kadry.hint) Txt(UI.t("hint.film"), Type.msg.fixed(), T.ink2, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                else if (sight.slice != Slice.DONE && sight.list.isNotEmpty()) {
-                    Loaded.stamp
-                    Row(Modifier.padding(end = 12.dp).fadeEnd()) { Txt(settled(Loaded.stamp) { Loaded.name() }, Type.formula.fixed(), T.ink2) }
-                }
+                } else Box(slot)
             }
             if (line?.action != null) {
                 val a = rememberPress()
@@ -270,20 +285,9 @@ internal object KadryView {
         val p = rememberPress()
         val mark = Roll.marks[shot.key]
         val hand = settled { Kadry.handKey() } == shot.key
-        val stamp = if (mark == null) Loaded.stamp else 0
-        val rests = if (mark == null) Sweep.rests else 0
-        // the old picture stays until the new one is there; what waits for it leaves with the cell
-        var picture by remember { mutableStateOf((if (mark == null) Looks.ready(shot) else null) ?: Roll.ready(shot)) }
-        val own = remember { booleanArrayOf(false) }
-        LaunchedEffect(shot, mark == null, mark?.stamp, stamp, rests) {
-            if (mark != null) { own[0] = true; Roll.picture(shot)?.let { picture = it } }
-            else {
-                val now = Looks.ready(shot)
-                if (now != null) picture = now else if (picture == null || own[0]) picture = Roll.picture(shot)      // its development was thrown away
-                own[0] = false
-                Looks.of(shot)?.let { picture = it }
-            }
-        }
+        // as it was shot, or as developed; the old picture stays until the new one is there; what waits for it leaves with the cell
+        var picture by remember { mutableStateOf(Roll.ready(shot)) }
+        LaunchedEffect(shot, mark == null, mark?.stamp) { Roll.picture(shot)?.let { picture = it } }
         val text = if (mark == null) "$number" else if (slice == Slice.DONE) edgeDate(shot.at, Kadry.today, ZoneId.systemDefault()) else FilmLab.filmById(mark.film)?.short?.uppercase() ?: "$number"
         Box(Modifier.press(p, shot.name, selected = hand, scroll = true, hold = { Kadry.hold(shot) }) { Kadry.go(shot) }
             .drawBehind { frame(picture, shot.key, mark?.printed == true, hand) }) {
@@ -296,10 +300,10 @@ internal object KadryView {
         val p = rememberPress()
         val hand = settled { Kadry.handKey() } == Kadry.DEMO + id
         val text = settled { Demos.edge(id) }
-        val opened = settled { State.frames[id] != null }
+        val developed = id in Demos.developed
         Box(Modifier.press(p, FilmLab.scenes.orEmpty().firstOrNull { it.id == id }?.name, selected = hand, scroll = true) { Kadry.demo(id) }
             .drawBehind { frame(Demos.picture(id), Kadry.DEMO + id, false, hand) }) {
-            EdgeText(text, if (hand) T.safe else if (opened) T.ink else T.ink3, wide, Modifier.align(Alignment.BottomStart))
+            EdgeText(text, if (hand) T.safe else if (developed) T.ink else T.ink3, wide, Modifier.align(Alignment.BottomStart))
         }
     }
 
@@ -347,10 +351,10 @@ internal object KadryView {
         if (hand) drawRect(T.safe, Offset(0f, h + (1.5f * density).roundToInt()), Size(size.width, (1.5f * density).roundToInt().toFloat()))
     }
 
-    private fun DrawScope.picture(b: ImageBitmap, x: Float, y: Float, w: Float, h: Float) {
+    private fun DrawScope.picture(b: ImageBitmap, x: Float, y: Float, w: Float, h: Float, alpha: Float = 1f) {
         val x0 = x.roundToInt()
         val y0 = y.roundToInt()
-        drawImage(b, dstOffset = IntOffset(x0, y0), dstSize = IntSize((x + w).roundToInt() - x0, (y + h).roundToInt() - y0), filterQuality = FilterQuality.Medium)
+        drawImage(b, dstOffset = IntOffset(x0, y0), dstSize = IntSize((x + w).roundToInt() - x0, (y + h).roundToInt() - y0), alpha = alpha, filterQuality = FilterQuality.Medium)
     }
 
     // ---- Words and buttons

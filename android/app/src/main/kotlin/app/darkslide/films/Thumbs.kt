@@ -147,7 +147,7 @@ object Thumbs {
         val engine = engine() ?: return later(150)          // at boot the photo is not there yet
         val list = pending()
         if (list.isEmpty()) return
-        if (Looks.busy) return later(40)                    // pictures of the sheet or of a neighbour are waited for
+        if (Looks.busy) return later(40)                    // a picture on its way from the sheet or of a neighbour is waited for
         if (runCount == 0) runFrom = SystemClock.uptimeMillis()
         drawing = true
         val now = turn
