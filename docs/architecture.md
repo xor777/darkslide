@@ -104,8 +104,18 @@ Android-библиотека. Остальной код обращается к 
 | `node android/tools/gen-assets.mjs --scene` | изменился `scenes.js` | то же и картинки сцен |
 | `node android/tools/gen-core-data.mjs` | изменились `copy.js`, `films.js`, `engine.js`, имена сцен | `DeckData.kt`, `CatalogueData.kt` |
 | `node android/tools/gen-model-vectors.mjs` | изменились `copy.js`, `controls.js`, `recipe.js`, `state.js`, `films.js`, `engine.js` | `model-vectors.json.gz` |
+| `node android/tools/gen-spectral.mjs` | изменились профили spektrafilm или сам генератор | профили плёнок и бумаг: `spectral.bin` с лицензией и списком изменений в `film/src/main/assets/film`, те же байты в `prototype/js/spectral-data.js` |
+| `node android/tools/gen-spectral-vectors.mjs` | изменились `spectral.js` или `spectral.bin` | `spectral-vectors.bin.gz` |
 
 Векторы записывают последними, после `gen-core-data.mjs`. Для `--scene` нужен Chrome: сцены рисует страница макета, её открывает `android/tools/drive.js`. Если Chrome стоит не там, где обычно на macOS, задай путь к нему в `CHROME_BIN`. После `--scene` можно назвать сцены через запятую: `night,golden,target`. Контрольные суммы исходников, из которых сделаны данные движка, лежат в `assets/film/SOURCES.txt`.
+
+Для `gen-spectral.mjs` нужны скачанные данные, в репозитории их нет: [build.md](build.md#профили-плёнок).
+
+## Плёнка по измеренным профилям
+
+`prototype/js/spectral.js` считает плёнку и бумагу по профилям spektrafilm: свет, экспозиция трёх слоёв, плотность красителей плёнки, экспозиция и плотность бумаги, цвет на экране. Точный расчёт складывает длины волн, быстрый читает заранее посчитанные таблицы, как это сделает шейдер. Приложение и макет пока рисуют по-старому и этот файл не подключают.
+
+Таблицы, нейтральный серый и законы ручек повторены на Kotlin: `SpectralTables.kt` и `SpectralLook.kt` в `:film`. Меняют их вместе с `spectral.js` и записывают векторы заново; `spectral-test.js` скажет, если векторы отстали. Готовые таблицы держит `TableCache.kt`.
 
 ## Где рождаются тексты
 
@@ -134,7 +144,7 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory prototype
 | `:film` | каталог, математика вида, совпадение чисел с движком макета |
 | `:app` | раскладка, панель, шкалы, сигналы, размеры и имена файлов, список фото, лента времени, лицензии |
 
-Все идут на обычной Java, без устройства. Как запустить — в [build.md](build.md). У модели макета свои проверки: `node prototype/dev/model-test.js`.
+Все идут на обычной Java, без устройства. Как запустить — в [build.md](build.md). У модели макета свои проверки: `node prototype/dev/model-test.js`. Расчёт по профилям проверяет `node prototype/dev/spectral-test.js`: точный сравнивается с записанными ответами отдельного переноса spektrafilm, `prototype/dev/fixtures`, а таблицы — с точным.
 
 ## Отладочные команды
 

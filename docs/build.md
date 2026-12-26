@@ -30,6 +30,28 @@
 
 Если менялось что-то в `prototype/js`, сначала запусти генераторы: [architecture.md](architecture.md#генераторы).
 
+Модель макета и расчёт по профилям проверяются отдельно, из корня репозитория:
+
+```sh
+node prototype/dev/model-test.js
+node prototype/dev/spectral-test.js
+```
+
+Вторая проверка заодно смотрит, не отстали ли векторы, с которыми сравнивается код на Kotlin.
+
+## Профили плёнок
+
+`spectral.bin` и `spectral-data.js` лежат в репозитории готовыми, для сборки и проверок скачивать ничего не нужно. Собрать их заново:
+
+```sh
+node android/tools/gen-spectral.mjs <папка с данными> --colour <colour-tables.json>
+```
+
+- Папка с данными — `src/spektrafilm/data` из [spektrafilm](https://github.com/andreavolpato/spektrafilm), коммит `3bb2c2d2801ff68b92019cf1dbcbb133d60832bc`, и в ней файл лицензии `license/SPEKTRAFILM_LICENSE.txt`. По умолчанию `docs/design/spektrafilm-data`.
+- `colour-tables.json` — таблицы наблюдателя и источников света, выписанные из colour-science 0.4.7. Лежит в репозитории: `android/tools/colour-tables.json`, этот путь берётся по умолчанию.
+
+Генератор сверяет каждый файл со списком `android/tools/gen-spectral.sha256` и останавливается на первом отличии. Из одних и тех же файлов на одной и той же версии Node выходят одни и те же байты. С теми же двумя путями, `--data` и `--colour`, `spectral-test.js` проверит и это.
+
 ## Эмулятор
 
 Скрипты в `android/tools` работают с виртуальным устройством (AVD) по имени `darkslide_api35`. Создай его один раз:

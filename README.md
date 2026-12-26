@@ -75,7 +75,7 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory prototype
 
 ## Лицензия
 
-Код — [GPL-3.0](LICENSE), только эта версия: движок следует модели [spektrafilm](https://github.com/andreavolpato/spektrafilm), а она под той же лицензией. Каталог плёнок, то есть `prototype/js/films.js` и файлы, которые собирают из него генераторы, — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ru): часть его чисел посчитана по профилям spektrafilm. У шрифтов и библиотек лицензии свои, они перечислены в [THIRD-PARTY.md](THIRD-PARTY.md).
+Код — [GPL-3.0](LICENSE), только эта версия: движок следует модели [spektrafilm](https://github.com/andreavolpato/spektrafilm), а она под той же лицензией. Каталог плёнок, то есть `prototype/js/films.js` и файлы, которые собирают из него генераторы, — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ru): часть его чисел посчитана по профилям spektrafilm. Под ней же данные самих профилей, `spectral.bin` и `spectral-data.js`. У шрифтов и библиотек лицензии свои, они перечислены в [THIRD-PARTY.md](THIRD-PARTY.md).
 
 © 2026 Dmitry Ukhanov
 
