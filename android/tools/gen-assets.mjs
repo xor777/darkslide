@@ -188,6 +188,9 @@ if (args.indexOf('--scene') >= 0) {
 
 // ---- sources ------------------------------------------------------------------------------------
 
-const read = ['js/engine.js', 'js/films.js', 'js/scenes.js'];
-fs.writeFileSync(path.join(outDir, 'SOURCES.txt'),
-  read.map(function (f) { return sha(path.join(proto, f)) + '  prototype/' + f; }).join('\n') + '\n');
+// The lines under '# spectral.bin' belong to gen-spectral.mjs and stay as they are.
+
+const read = ['js/engine.js', 'js/films.js', 'js/scenes.js'], list = path.join(outDir, 'SOURCES.txt');
+const before = fs.existsSync(list) ? fs.readFileSync(list, 'utf8') : '', spectral = before.indexOf('# spectral.bin');
+fs.writeFileSync(list, read.map(function (f) { return sha(path.join(proto, f)) + '  prototype/' + f; }).join('\n') + '\n'
+  + (spectral < 0 ? '' : '\n' + before.slice(spectral)));
