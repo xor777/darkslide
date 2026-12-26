@@ -9,11 +9,12 @@ import org.junit.Test
 class LicenceTest {
     @Test fun nothingIsLost() {
         fun words(s: String) = s.split(Regex("\\s+")).filter { w -> w.isNotEmpty() && !(w.length > 9 && w.all { it == '-' }) }
-        for (name in listOf("golos_text_OFL.txt", "martian_mono_OFL.txt")) {
+        for (name in MoreView.FONTS + MoreView.LIBRARIES) {
             val text = File("src/main/assets/licences/$name").readText()
             val paras = MoreView.paragraphs(text)
             assertEquals(words(text), words(paras.joinToString("\n")))
-            assertTrue(paras.any { it.startsWith("DISCLAIMER\nTHE FONT SOFTWARE IS") && it.count { c -> c == '\n' } == 1 })
+            if (name in MoreView.FONTS) assertTrue(paras.any { it.startsWith("DISCLAIMER\nTHE FONT SOFTWARE IS") && it.count { c -> c == '\n' } == 1 })
+            else assertEquals("Apache License Version 2.0, January 2004 http://www.apache.org/licenses/", paras.first())
         }
     }
 }

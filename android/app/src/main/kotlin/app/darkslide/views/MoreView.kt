@@ -41,7 +41,9 @@ import kotlinx.coroutines.delay
 
 /** «Ещё»: the actions on the frame, the settings, the texts. */
 internal object MoreView {
-    private val LICENCES = listOf("golos_text_OFL.txt", "martian_mono_OFL.txt")
+    /** The licence texts in the order of the card: of the fonts, then of the libraries. */
+    internal val FONTS = listOf("golos_text_OFL.txt", "martian_mono_OFL.txt")
+    internal const val LIBRARIES = "apache-2.0.txt"
 
     private val list = Place()
     private val page = Place()
@@ -141,8 +143,11 @@ internal object MoreView {
     private fun Card(name: String) {
         Spacer(Modifier.height(12.dp))
         if (name == "fonts") {
-            for (file in LICENCES) Licence(file)
-            Txt(UI.t("licences.names"), Type.label.even(), T.ink2, wrap = true)
+            // what is said in a line comes first; the texts themselves are long
+            for (key in listOf("licences.own", "licences.names", "licences.libs")) Txt(UI.t(key), Type.label.even(), T.ink2, Modifier.padding(bottom = 8.dp), wrap = true)
+            Box(Modifier.padding(top = 4.dp, bottom = 12.dp).fillMaxWidth().height(1.dp).background(T.line))
+            for (file in FONTS) Licence(file)
+            Licence(LIBRARIES)
         } else UI.paras("how.text").forEachIndexed { i, text ->
             if (i > 0) Spacer(Modifier.height(8.dp))
             if (text.isNotEmpty()) Txt(text, Type.body.even(), T.ink2, wrap = true)
