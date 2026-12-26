@@ -125,6 +125,13 @@ body { background: var(--field); caret-color: var(--safe); }
 <script src="js/engine.js"></script>
 <script src="js/scenes.js"></script>
 <script src="js/films.js"></script>
+<!-- index.html#model=profile: films and papers from measured profiles, where there are any. A switch for development:
+     without it none of the three files is asked for. Written here, they run before the scripts that follow. -->
+<script>
+if (/(^#|&)model=profile(&|$)/.test(location.hash)) {
+  ['spectral-data', 'spectral', 'profiles'].forEach(function (name) { document.write('<script src="js/' + name + '.js"><\/script>'); });
+}
+</script>
 <script src="js/copy.js"></script>
 <script src="js/controls.js"></script>
 <script src="js/recipe.js"></script>

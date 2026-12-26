@@ -54,7 +54,8 @@
     return {
       entry: { film: r.film, paper: r.paper, params: p },
       radius: p.halationRadius,
-      key: UI.state.frameId + '|' + r.film.id + '|' + (r.paper ? r.paper.id : '') + '|' + JSON.stringify(p)
+      // the model: js/profiles.js may change it while the page lives
+      key: [UI.state.frameId, r.film.id, r.film.model, r.paper && r.paper.id, r.paper && r.paper.model, JSON.stringify(p)].join('|')
     };
   }
 

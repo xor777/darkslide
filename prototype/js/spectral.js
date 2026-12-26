@@ -16,7 +16,7 @@
  *
  *   FilmLab.spectral
  *     pack()                       the pack, read once; read(bytes) reads one given as Uint8Array
- *     look(options) -> look        { film, paper, filter, black, cast, reference, expose, printNodes, fractions }, see look()
+ *     look(options) -> look        { film, paper, filter, black, cast, reference, expose, printNodes, fractions, keep }, see look()
  *       look.exact(params) -> chain     look.tables(params) -> chain
  *       chain(E) -> [r, g, b]      linear sRGB of a colour E of linear sRGB (0.18 is mid grey), not clipped
  *       chain.trace(x) -> stages   the same from the layers' log exposure x, with what lies between
@@ -25,6 +25,8 @@
  *     controls(film, params)       what push, saturation, grade and print density mean for a film
  *     halation(cls, h, own)        light scattered back per layer for the control's value h and the film's own value
  *     filmStrip, printCube, paperStrip, viewCube, chromaTable    the builders of the tables
+ *     exposureTexture, chromaTexture    the two tables of the pack, as a texture takes them
+ *     EXPO, STRIP, STRIP_LO, ... CAM    sizes, axes and the knee's viewing conditions: js/engine.js hands them to its shader
  *     centred                      moves the nodes of a table so that what is read between them errs less
  *     exposure, solve, knee, encode, decode, toHalf, fromHalf    the pieces, for tests and for the generator
  *
@@ -48,6 +50,7 @@
   var HUES = 720, LIGHTS = 64, J_LO = 1, J_HI = 110;
   var PRINT_NODES = 25, PRINT_LO = -0.1, PRINT_OVER = 1.05;
   var GREY = 0.18, STOP = 0.30103, TINY = 1e-10;
+  var CLEAR = 0.4;                                 // from this mean density on a slide takes the whole spread of saturation
   var LUMA = [0.2126, 0.7152, 0.0722];
   var WHITE_CODE = 250;                            // clear paper on the screen, of 255
 
@@ -436,18 +439,18 @@
   // ===========================================================================
 
   /**
-   * What the controls mean for this film: { curves, fold, amount, spread, grade, print }. params: push in stops, chroma
-   * (saturation) and grade from -1 to 1, print in stops (plus is lighter), each 0 when it is missing.
+   * What the controls mean for this film: { push, chroma, curves, fold, amount, spread, grade, print }. params: push in
+   * stops, chroma (saturation) and grade from -1 to 1, print in stops (plus is lighter), each 0 when it is missing.
    *
    * Saturation is the amount of couplers. Above 0 it goes up to 1.45 or to 0.9 of where the inner curve folds; what the
    * couplers cannot give, the paper stage gives by spreading the layers around their mean.
    */
   function controls(film, params) {
     function read(k) { return Math.fround(params && params[k] || 0); }
-    var c = read('chroma'), curves = developed(film, read('push')), fold = foldOf(film, curves);
+    var c = read('chroma'), push = read('push'), curves = developed(film, push), fold = foldOf(film, curves);
     var room = clamp(0.9 * fold - 1, 0, 0.45);
     return {
-      curves: curves, fold: fold, amount: c < 0 ? 1 + c : 1 + c * room,
+      push: push, chroma: c, curves: curves, fold: fold, amount: c < 0 ? 1 + c : 1 + c * room,
       spread: film.positive ? Math.pow(2, 0.25 * c) : c > 0 ? Math.pow(2, 0.25 * c * (1 + 2 * (1 - room / 0.45))) : 1,
       grade: Math.pow(2, 0.5 * read('grade')), print: read('print')
     };
@@ -590,6 +593,19 @@
     return cube(nodes || medium.viewNodes || 33, [0, 0, 0], medium.dmax, medium.dyes, medium.band, viewWeights(medium));
   }
 
+  /** The film's exposure table out of the pack, in the shape of the other tables: square roots over (u, v), see exposure(). */
+  function exposureTexture(film) {
+    var from = film.exposure, half = new Uint16Array(EXPO * EXPO * 4);
+    for (var i = 0; i < EXPO * EXPO; i++) {
+      for (var c = 0; c < 3; c++) half[i * 4 + c] = from[i * 3 + c];
+      half[i * 4 + 3] = 0x3C00;
+    }
+    return { width: EXPO, height: EXPO, depth: 1, half: half };
+  }
+
+  /** The largest chroma out of the pack: one value to a texel. Hue lies along x and goes round. */
+  function chromaTexture(P) { return { width: HUES, height: LIGHTS, depth: 1, channels: 1, half: P.chroma }; }
+
   // ---- how a texture is read --------------------------------------------------------------------
 
   /** A texture's filter knows 256 steps between two texels. */
@@ -707,6 +723,8 @@
    *                  fractions, the one part of the exact chain that is not a sum over wavelengths
    *   printNodes, viewNodes, fractions    sizes of the cubes; steps of a texture's filter, default 256, 0 for none
    *   pack           a pack to use in place of the page's own
+   *   keep           (name, make) -> table: where the tables are kept. name says what a table is made from: the same name,
+   *                  the same table. Default: every look makes its own
    */
   function look(options) {
     var P = options.pack || pack(), film = P.films[options.film], paper = options.paper ? P.papers[options.paper] : null;
@@ -715,6 +733,7 @@
     if (!paper !== film.positive) throw new Error('spectral: a slide is seen directly, a negative needs a paper');
     var medium = paper || film, filter = (options.filter || [0, 0]).map(Math.fround), reference = !!options.reference;
     var steps = options.fractions === undefined ? 256 : options.fractions;
+    var keep = options.keep || function (name, make) { return make(); };
     function exactly(f) { return f; }
     function filtered(f) { return steps ? Math.round(f * steps) / steps : f; }
 
@@ -769,7 +788,7 @@
           d = s.paper(u.map(function (v, c) { return yg[c] + k.grade * (m + k.spread * (v - m) - STOP * k.print); }));
         } else {
           // the spread fades out towards clear film: the highlights would take a tint
-          var t = clamp(sum3(D) / 3 / 0.4, 0, 1), w = 1 + (k.spread - 1) * t * t * (3 - 2 * t);
+          var t = clamp(sum3(D) / 3 / CLEAR, 0, 1), w = 1 + (k.spread - 1) * t * t * (3 - 2 * t);
           u = [D[0] - yg[0], D[1] - yg[1], D[2] - yg[2]]; m = sum3(u) / 3;
           d = u.map(function (v, c) { return clamp(yg[c] + m + w * (v - m), 0, film.dmax[c]); });
         }
@@ -803,22 +822,30 @@
       },
 
       tables: function (params) {
-        if (!tableStages) {
-          var tV = viewCube(medium, options.viewNodes), tN = paper && printCube(P, film, paper, filter, options.printNodes);
-          var tP = paper && paperStrip(paper), light = cubeReader(tV, filtered), chroma = new Float64Array(P.chroma.length);
-          for (var i = 0; i < chroma.length; i++) chroma[i] = fromHalf(P.chroma[i]);
+        // a store is asked anew for every chain: it may have let go of a table since
+        var kept = tableStages && !options.keep ? tableStages.tables : {
+          view: keep(['view', medium.name, options.viewNodes].join(' '), function () { return viewCube(medium, options.viewNodes); }),
+          print: paper && keep(['print', film.name, paper.name, filter, options.printNodes].join(' '), function () {
+            return printCube(P, film, paper, filter, options.printNodes);
+          }),
+          paper: paper && keep('paper ' + paper.name, function () { return paperStrip(paper); })
+        };
+        if (!tableStages || tableStages.tables.view !== kept.view || tableStages.tables.print !== kept.print || tableStages.tables.paper !== kept.paper) {
+          var light = cubeReader(kept.view, filtered);
+          P.largest = P.largest || Float64Array.from(P.chroma, fromHalf);
           tableStages = {
-            tables: { print: tN, paper: tP, view: tV },
-            expose: exposure(film, filtered), print: paper && cubeReader(tN, filtered),
-            paper: paper && stripReader(tP, 0, PAPER_LO, PAPER_HI, filtered),
+            tables: kept,
+            expose: exposure(film, filtered), print: paper && cubeReader(kept.print, filtered),
+            paper: paper && stripReader(kept.paper, 0, PAPER_LO, PAPER_HI, filtered),
             see: function (d) { return mul(matrix, light(d).map(pow10)); },
-            chroma: chroma, fraction: filtered, from: CAM.from
+            chroma: P.largest, fraction: filtered, from: CAM.from
           };
         }
-        var k = controls(film, params), tS = filmStrip(film, k.curves, k.amount), M = film.couplers;
+        var k = controls(film, params), M = film.couplers;
+        var tS = keep(['film', film.name, k.push, k.chroma].join(' '), function () { return filmStrip(film, k.curves, k.amount); });
         var outer = stripReader(tS, 0, STRIP_LO, STRIP_HI, filtered), inner = stripReader(tS, 1, STRIP_LO, STRIP_HI, filtered);
         var dmax = tops(k.curves);
-        k.tables = { film: tS, print: tableStages.tables.print, paper: tableStages.tables.paper, view: tableStages.tables.view };
+        k.tables = { film: tS, print: kept.print, paper: kept.paper, view: kept.view };
         k.develop = function (x) {
           var s = outer(x).map(function (v, c) { return silverOf(film, dmax, v, c) * k.amount; });
           return inner([0, 1, 2].map(function (c) { return x[c] - s[0] * M[0][c] - s[1] * M[1][c] - s[2] * M[2][c]; }));
@@ -833,7 +860,9 @@
     HALATION: HALATION, HALATION_TOP: HALATION_TOP, BLACK_CODE: BLACK_CODE, WHITE_CODE: WHITE_CODE,
     pack: pack, read: read, look: look, controls: controls, halation: halation,
     filmStrip: filmStrip, printCube: printCube, paperStrip: paperStrip, viewCube: viewCube, chromaTable: chromaTable,
-    centred: centred, STRIP_LO: STRIP_LO, STRIP_HI: STRIP_HI,
+    exposureTexture: exposureTexture, chromaTexture: chromaTexture, centred: centred,
+    STRIP: STRIP, STRIP_LO: STRIP_LO, STRIP_HI: STRIP_HI, PAPER_LO: PAPER_LO, PAPER_HI: PAPER_HI, PRINT_LO: PRINT_LO, J_LO: J_LO, J_HI: J_HI,
+    STOP: STOP, TINY: TINY, CLEAR: CLEAR, LUMA: LUMA, CAM: CAM,
     exposure: exposure, solve: solve, knee: knee, encode: encode, decode: decode, toHalf: toHalf, fromHalf: fromHalf,
     erf: erf, mul: mul, matMul: matMul, inverse: inverse
   };

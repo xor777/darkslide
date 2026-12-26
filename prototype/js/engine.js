@@ -15,10 +15,15 @@
  *   display    sRGB encoding, dither, cross-fade with the untouched original (look
  *              strength, and the compare view)
  *
+ * Film and print come in two models. 'hand', the one of every film unless its record says otherwise, is the
+ * curves and matrices below. A record with model: 'profile' (js/profiles.js) is developed from the measured
+ * profile it names: its curves, dyes, paper and light are the tables of js/spectral.js, and a shader of its
+ * own reads them (FS_DEVELOP_TABLES). Source, camera, the shape of the glow and the display are shared.
+ *
  * Structure of this file:
  *   1. the model    plain JavaScript maths, the reference for the shader (FilmLab.model)
  *   2. test looks   three reference films and two papers (FilmLab.TEST_LOOKS)
- *   3. shaders      GLSL ES 3.00
+ *   3. shaders      GLSL ES 3.00; those named TABLES belong to films from measured profiles
  *   4. the engine   FilmLab.createEngine(canvas, options)
  *
  * Classic script, no dependencies. It also loads in Node (nothing touches window,
@@ -31,6 +36,8 @@
  *   FilmLab.DEFAULT_PARAMS                               the parameters and their defaults
  *   FilmLab.TEST_LOOKS                                   { films: [neg, slide, bw], papers: [colour, bwPaper] }
  *   FilmLab.model                                        the per-pixel maths in JavaScript (see section 1)
+ *   FilmLab.REV                                          rises when the same settings give another picture or another
+ *                                                        table; what is stored from a rendering carries it (engine.rev)
  *
  * The engine's calls, with what one call costs. The times were measured on a laptop (Apple
  * M4 Pro, Chrome, a canvas of 1200 x 900 CSS px at pixel ratio 2, pictures of 4096 x 2731
@@ -81,7 +88,8 @@
  *                                the background is drawn, call setSource again)
  *   isLost() -> boolean          true while the context is lost
  *   info() -> { glowTargets, glowSize, mipmaps, maxTextureSize, renderer, backingStore,
- *               pixelRatio, pixelRatioCap }
+ *               pixelRatio, pixelRatioCap, tables }
+ *   rev                          FilmLab.REV
  *   dispose()                    frees everything; the engine is unusable afterwards
  *
  * Drawing. Nothing is read back, the call returns before the GPU has finished.
@@ -180,6 +188,13 @@
  *                 a band of 3 to 5 % of the frame glows less (it passes for a larger area)
  *   8-bit glow    GPUs without float render targets store the glow as sqrt(v / range) in 8
  *                 bits, before exposure and white balance, filtered as light by hand
+ *   profile films the glow targets hold the exposure of the film's three layers, not light: a sum of light is
+ *                 exposed as the sum of its exposures, a blurred colour is not. Thumbnails, where one glow
+ *                 serves many films, and 8-bit targets hold light, and the develop pass exposes what it reads.
+ *                 A film's tables are made when it is first drawn, in the same call, and the page waits for them:
+ *                 about 10 ms for a slide or on another paper, 30 ms on cinema print film, 5 ms on a paper that was
+ *                 in use, 25 ms for the first of these films, whose shaders are compiled then; later 1.5 ms for each
+ *                 new value of push or saturation and nothing for the other controls
  *   mipmaps       if a GPU's generateMipmap averages sRGB code values instead of light
  *                 (tested at start-up), the reduced copies are rendered level by level.
  *                 Both give the same copy where a level is exactly half the one above
@@ -195,6 +210,10 @@
   // ===========================================================================
   // 1. The model
   // ===========================================================================
+
+  // Rises when the same settings give another picture or another table. It is part of the keys of the tables, and belongs
+  // to whatever is stored from a rendering for a later visit; what lives no longer than the page does without it.
+  var REV = 1;
 
   var STOP = 0.30103;                              // one stop in log10 units
   var MID_GREY = 0.18;
@@ -463,7 +482,29 @@
     return out;
   }
 
+  /*
+   * The noise behind the grain of films from measured profiles: 512 x 512 texels of four bytes, a texture that repeats.
+   * Red, green and blue of texel (x, y) are the top bytes of the three words of pcg3d(x, y, 11), the hash of GLSL_HASH;
+   * the fourth byte is 255. Rows come one after the other, x runs first. Only 32-bit integers that wrap around are
+   * used, so the bytes are the same in any language.
+   */
+  var NOISE_SIZE = 512, NOISE_SEED = 11;
+
+  function noiseBytes() {
+    var out = new Uint8Array(NOISE_SIZE * NOISE_SIZE * 4), o = 0;
+    for (var j = 0; j < NOISE_SIZE; j++) for (var i = 0; i < NOISE_SIZE; i++) {
+      var x = Math.imul(i, 1664525) + 1013904223 | 0, y = Math.imul(j, 1664525) + 1013904223 | 0;
+      var z = Math.imul(NOISE_SEED, 1664525) + 1013904223 | 0;
+      x = x + Math.imul(y, z) | 0; y = y + Math.imul(z, x) | 0; z = z + Math.imul(x, y) | 0;
+      x ^= x >>> 16; y ^= y >>> 16; z ^= z >>> 16;
+      x = x + Math.imul(y, z) | 0; y = y + Math.imul(z, x) | 0; z = z + Math.imul(x, y) | 0;
+      out[o++] = x >>> 24; out[o++] = y >>> 24; out[o++] = z >>> 24; out[o++] = 255;
+    }
+    return out;
+  }
+
   FilmLab.DEFAULT_PARAMS = DEFAULT_PARAMS;
+  FilmLab.REV = REV;
 
   /*
    * The per-pixel maths in plain JavaScript: no grain, no glow.
@@ -477,6 +518,7 @@
    *   camera(L, params, r2)      scene light -> exposure (r2: squared distance from the
    *                              centre for the vignette, a corner is 1; default 0)
    *   whiteBalance(params), softplus(v, k), srgbToLinear(v), linearToSrgb(v)
+   *   noiseBytes()               the noise texture behind the grain of films from measured profiles
    */
   FilmLab.model = {
     develop: function (rgbSceneLinear, look, params) {
@@ -501,7 +543,8 @@
     whiteBalance: function (params) { return whiteBalance(mergeParams(null, params)); },
     softplus: softplus,
     srgbToLinear: srgbToLinear,
-    linearToSrgb: linearToSrgb
+    linearToSrgb: linearToSrgb,
+    noiseBytes: noiseBytes
   };
 
   // ===========================================================================
@@ -715,6 +758,11 @@ void main() {
   // neighbourhood (a coarse mip level of the picture) and boost only what stands out.
   vec3 around = undoDisplay(textureLod(uBase, uv, uAreaLod).rgb);
   float lone = 1.0 - smoothstep(0.25 * uSrc.w, 0.60 * uSrc.w, max(around.r, max(around.g, around.b)));
+#ifdef GLOW_LAYERS
+  // For one film from a measured profile the targets hold the exposure of its layers. Exposures of lights add up like
+  // the lights, so blurring them is exact; the exposure of a blurred colour is not the blur of the exposures.
+  E = expose(E);
+#endif
   fragColor = glowEncode(E * (1.0 + uSrc.y * 10.0 * g * g * lone));
 }
 `;
@@ -935,6 +983,271 @@ void main() {
 }
 `;
 
+  // ---- films from measured profiles ---------------------------------------------------------------
+  //
+  // The same picture point through the tables of js/spectral.js, which says what each of them holds and how it is
+  // made. Their sizes and axes are constants in capitals that tableConstants() writes in front of these texts.
+  //
+  // A place in a table is counted in its texels, 0 being the middle of the first one. A texture's filter knows only
+  // so many steps between two texels (FILTER_STEPS, 256 on every GPU met so far), and GPUs differ in what they do
+  // with the rest: some round it, some cut it off. The tables are made for a filter that rounds. FILTER_SHIFT is half
+  // a step for a GPU that cuts, and then it reads what the other reads; else 0. See measureFilter().
+
+  var GLSL_TABLES = `
+uniform sampler2D tE;        // light to the exposure of the film's three layers
+
+#ifdef FILTER_CUT_HERE
+// For testing on a GPU that rounds: the fraction is cut off before the GPU sees it.
+#define CUT(p) (floor(p) + floor(fract(p) * FILTER_STEPS) / FILTER_STEPS)
+#else
+#define CUT(p) (p)
+#endif
+vec2 seat(vec2 p) { p += FILTER_SHIFT; return CUT(p) + 0.5; }
+vec3 seat(vec3 p) { p += FILTER_SHIFT; return CUT(p) + 0.5; }
+
+// Exposure of the red-, green- and blue-sensitive layer by a light. Its colour finds the place in the table, which
+// holds square roots; its amount is a factor.
+//
+// The four texels are mixed here and not by the texture filter. A GPU may hand out filtered half floats as half floats
+// again, a thousandth coarse at these values, and squaring doubles that. Everything behind this table magnifies it: at
+// push +2 and full saturation a grey would lean by more than a code. The other tables stand it.
+vec3 expose(vec3 E) {
+  float s = E.r + E.g + E.b + 1e-9;
+  vec2 p = clamp(vec2(E.r / s, E.g / max(E.g + E.b, 1e-9)), 0.0, 1.0) * (EXPO - 1.0);
+  vec2 i = min(floor(p), EXPO - 2.0);
+  vec2 f = p - i;
+  ivec2 n = ivec2(i);
+  vec3 t = mix(mix(texelFetch(tE, n, 0).rgb, texelFetch(tE, n + ivec2(1, 0), 0).rgb, f.x),
+               mix(texelFetch(tE, n + ivec2(0, 1), 0).rgb, texelFetch(tE, n + ivec2(1, 1), 0).rgb, f.x), f.y);
+  return t * t * s;
+}
+`;
+
+  // The knee that brings colours into sRGB: hue and lightness stay, the chroma C becomes C / (1 + (C / Cmax)^6)^(1/6),
+  // Cmax being the most that sRGB holds there. All in CAM16-UCS, as knee() in js/spectral.js, where the numbers of the
+  // viewing conditions (CAM_...) come from.
+  var GLSL_KNEE = `
+uniform sampler2D tC;        // the largest chroma: hue goes round along x, lightness J' runs along y
+
+vec3 chromaKnee(vec3 rgb) {
+  vec3 r = CAM_TO * rgb;
+  vec3 q = pow(CAM_FL * abs(r), vec3(0.42));
+  r = sign(r) * 400.0 * q / (q + 27.13);
+  float a = r.x - r.y * 12.0 / 11.0 + r.z / 11.0;
+  float b = (r.x + r.y - 2.0 * r.z) / 9.0;
+  float rho = length(vec2(a, b));
+  float A = 2.0 * r.x + r.y + r.z / 20.0;
+  if (rho < 1e-4 || A <= 0.0) return max(rgb, 0.0);       // a grey has no chroma to lose
+  float h = atan(b, a), c = a / rho, s = b / rho;
+  float J = pow(A / CAM_AW, CAM_CZ);
+  float e = 0.25 * (cos(h + 2.0) + 3.8) * CAM_P;
+  float w = sqrt(J) * CAM_K;
+  float t = pow(e * rho / (r.x + r.y + 1.05 * r.z + 0.305), 0.9);
+  float M = log(1.0 + 0.0228 * t * w);
+  vec2 at = vec2((h / 6.283185307 + 0.5) * HUES, clamp((170.0 * J / (1.0 + 0.7 * J) - J_LO) / (J_HI - J_LO), 0.0, 1.0) * (LIGHTS - 1.0));
+  float top = 0.0228 * max(texture(tC, seat(at) / vec2(HUES, LIGHTS)).r, 1e-6);
+  // Above white nothing is left of the chroma, and x^6 would leave the range of a float.
+  float x = min(M / top, 1e3);
+  float x2 = x * x;
+  M *= pow(1.0 + x2 * x2 * x2, -1.0 / 6.0);
+  t = pow((exp(M) - 1.0) / (0.0228 * w), 1.0 / 0.9);
+  float g = 23.0 * (A + 0.305) * t / (23.0 * e + t * (11.0 * c + 108.0 * s));
+  a = g * c;
+  b = g * s;
+  r = vec3(460.0 * A + 451.0 * a + 288.0 * b, 460.0 * A - 891.0 * a - 261.0 * b, 460.0 * A - 220.0 * a - 6300.0 * b) / 1403.0;
+  r = sign(r) / CAM_FL * pow(27.13 * abs(r) / (400.0 - abs(r)), vec3(1.0 / 0.42));
+  return CAM_FROM * r;
+}
+`;
+
+  // The main pass of these films. encodeSrgb and glowSmooth are those of FS_DEVELOP.
+  var FS_DEVELOP_TABLES = `
+uniform sampler2D uGlowH;    // halation: tight blur of the glow source
+uniform sampler2D uGlowB;    // bloom: wide veil
+uniform vec4 uUv;            // uv = position in the picture * uUv.xy + uUv.zw
+uniform vec2 uCell;          // where the picture starts in the target: 0, 0 unless several small
+                             // pictures share one target (a sheet of thumbnails)
+uniform float uBloom;        // share of the veil: 0.35 * bloom
+uniform vec3 uHal;           // halation: light that comes back into each layer
+uniform vec2 uGlowSize;      // size of uGlowH in texels
+uniform bool uGlowRgb;       // the glow targets hold light, not the exposure of this film's layers
+
+uniform sampler2D tS;        // film: density over log exposure. Row 0 as measured, row 1 without couplers
+uniform highp sampler3D tN;  // the enlarger: the film's dyes to log exposure of the paper
+uniform sampler2D tP;        // paper: density over log exposure
+uniform highp sampler3D tV;  // dyes of the paper or the slide to log10 X, Y, Z
+uniform sampler2D tG;        // noise, repeats
+
+uniform bool uSlide;
+uniform vec3 uFilmOff;       // log exposure that brings a slide's mid grey to its place; 0 for negatives
+uniform vec3 uSilver;        // the densest each layer gets at this push
+uniform mat3 uCouplers;      // how much density of a layer (column) holds back each layer (row)
+uniform vec3 uReach;         // film density at the far end of tN; the near end is PRINT_LO
+uniform vec3 uGrey;          // where the medium shows mid grey: log exposure of the paper, density of a slide
+uniform vec3 uOff;           // enlarger light: brings the film's mid grey to log exposure 0
+uniform vec3 uDmax;          // the medium's full dye density
+uniform vec4 uPrint;         // x: grade, y: spread of the layers (saturation), z: print density in log exposure,
+                             // w: a slide's lamp
+uniform mat3 uView;          // X, Y, Z in the medium's viewing light to linear sRGB
+uniform vec2 uFinish;        // the line that puts the medium's white and black at their codes
+
+uniform vec4 uGrain;         // x: grain cells along the long edge, y: rms in density (0 = off),
+                             // z: chroma, w: scale that restores unit variance in r and b
+uniform vec2 uGrainAxis;     // image size / long edge
+
+uniform float uOriginal;     // share of the untouched original: 1 - strength * (1 - compare)
+uniform float uDither;       // one output code value (1 / 255), or 0
+uniform vec2 uPixelOffset;   // position of this tile in a tiled export, for the dither
+
+out vec4 fragColor;
+
+vec3 encodeSrgb(vec3 c) {
+  c = clamp(c, 0.0, 1.0);
+  return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c, step(c, vec3(0.0031308)));
+}
+
+// Smooth magnification: a bicubic B-spline from four bilinear taps (Sigg and Hadwiger, "Fast
+// Third-Order Texture Filtering", GPU Gems 2, 2005).
+vec3 glowSmooth(sampler2D tex, vec2 uv, vec2 size) {
+  vec2 p = uv * size - 0.5;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+  vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+  vec2 w3 = f3 / 6.0;
+  vec2 w2 = 1.0 - w0 - w1 - w3;
+  vec2 s0 = w0 + w1;
+  vec2 s1 = w2 + w3;
+  vec2 t0 = (i - 0.5 + w1 / s0) / size;
+  vec2 t1 = (i + 1.5 + w3 / s1) / size;
+  return (glowDecode(texture(tex, t0).rgb) * s0.x + glowDecode(texture(tex, vec2(t1.x, t0.y)).rgb) * s1.x) * s0.y
+       + (glowDecode(texture(tex, vec2(t0.x, t1.y)).rgb) * s0.x + glowDecode(texture(tex, t1).rgb) * s1.x) * s1.y;
+}
+
+// One octave of grain: the kernel of grainOctave in FS_DEVELOP, a quadratic B-spline of white noise divided by its
+// exact standard deviation, with the noise from a texture. Along an axis the first two of the three lattice points
+// share one bilinear read, the third has its own: four reads in place of nine hashes.
+vec3 grainOctave(vec2 p) {
+  vec2 c = floor(p + 0.5);                 // nearest lattice point
+  vec2 d = p - c;                          // -0.5 .. 0.5
+  vec2 wa = 0.5 * (0.5 - d) * (0.5 - d);
+  vec2 wb = 0.75 - d * d;
+  vec2 wc = 0.5 * (0.5 + d) * (0.5 + d);
+  vec2 s = wa + wb;
+  vec2 a = (c - 0.5 + wb / s) / NOISE;     // between the middles of texels c - 1 and c
+  vec2 b = (c + 1.5) / NOISE;
+  vec3 n = s.y * (s.x * texture(tG, a).rgb + wc.x * texture(tG, vec2(b.x, a.y)).rgb)
+         + wc.y * (s.x * texture(tG, vec2(a.x, b.y)).rgb + wc.x * texture(tG, b).rgb);
+  vec2 v = wa * wa + wb * wb + wc * wc;    // variance of the weights, per axis
+  return (n - 0.5) * (3.4505963 * inversesqrt(v.x * v.y));   // 255 / sqrt((256^2 - 1) / 12): the deviation of a byte
+}
+
+// Two octaves, as in FS_DEVELOP. The second reads another part of the noise with its channels changed round.
+vec3 grain(vec2 uv) {
+  vec2 q = uv * uGrainAxis * uGrain.x;     // position in grain cells
+  vec3 n = (grainOctave(q + 1.5) + 0.6 * grainOctave(2.0 * q + 77.0).gbr) * 0.8574929;   // 1 / sqrt(1 + 0.6^2)
+  n = mix(vec3(n.g), n, uGrain.z);
+  n.rb *= uGrain.w;
+  return n;
+}
+
+float mean(vec3 v) { return (v.r + v.g + v.b) / 3.0; }
+
+// The curves of three layers, each read at its own place: x runs from 0 to 1 along the strip.
+vec3 strip(sampler2D t, vec3 x, float row) {
+  x = seat(clamp(x, 0.0, 1.0) * (STRIP - 1.0)) / STRIP;
+  return vec3(texture(t, vec2(x.r, row)).r, texture(t, vec2(x.g, row)).g, texture(t, vec2(x.b, row)).b);
+}
+vec3 film(vec3 x, float row) { return strip(tS, (x - STRIP_LO) / (STRIP_HI - STRIP_LO), row); }
+
+// A cube over density; x runs from 0 to 1 along each edge.
+vec3 cube(highp sampler3D t, vec3 x) {
+  float n = float(textureSize(t, 0).x);
+  return texture(t, seat(clamp(x, 0.0, 1.0) * (n - 1.0)) / n).rgb;
+}
+
+void main() {
+  vec2 pos = gl_FragCoord.xy - uCell;      // see FS_DEVELOP: exact, so a cell of a sheet is drawn like a picture alone
+  vec2 uv = pos * uUv.xy + uUv.zw;
+  vec3 base = texture(uBase, uv).rgb;
+
+  // Scene light, the camera, and what the three layers get of it.
+  vec3 e = expose(cameraExposure(sceneLight(base, uv), uv));
+
+  // Glow reaches the film together with the image: a wide veil in place of part of the light, and light that comes
+  // back through the base, mostly into the red-sensitive layer. A uniform field keeps its exposure.
+  vec3 B = glowDecode(texture(uGlowB, uv).rgb);
+  vec3 H = glowSmooth(uGlowH, uv, uGlowSize);
+#ifdef GLOW_RGBA8
+  // 8-bit targets hold the light before exposure and white balance (see FS_GLOW_SOURCE)
+  B *= uCam;
+  H *= uCam;
+#endif
+  if (uGlowRgb) {
+    B = expose(B);
+    H = expose(H);
+  }
+  vec3 raw = (mix(e, B, uBloom) + uHal * H) / (1.0 + uHal);
+  vec3 x = log(raw + TINY) * 0.4342944819 + uFilmOff;
+
+  // Development. A layer is held back by what is developed in all three: silver, which on a slide is what the
+  // positive lacks. The curves without couplers answer the density at the exposure that is left.
+  vec3 S = film(x, 0.25);
+  if (uSlide) S = uSilver - S;
+  vec3 D = film(x - uCouplers * S, 0.75);
+
+  // Grain lives in the density of the dye.
+  if (uGrain.y > 0.0) D += uGrain.y * sqrt(max(D, 0.02)) * grain(uv);
+
+  vec3 P;                                  // dye density of what is looked at
+  if (uSlide) {
+    // Saturation spreads the layers around their mean, less towards clear film: the highlights would take a tint.
+    vec3 u = D - uGrey;
+    float m = mean(u);
+    P = clamp(uGrey + m + mix(1.0, uPrint.y, smoothstep(0.0, CLEAR, mean(D))) * (u - m), vec3(0.0), uDmax);
+  } else {
+    // The enlarger, then paper of the wanted grade: the contrast turns around grey, which is 0 here.
+    vec3 u = cube(tN, (D - PRINT_LO) / (uReach - PRINT_LO)) + uOff;
+    float m = mean(u);
+    vec3 y = uGrey + uPrint.x * (m + uPrint.y * (u - m) - uPrint.z);
+    P = strip(tP, (y - PAPER_LO) / (PAPER_HI - PAPER_LO), 0.5);
+  }
+
+  // Light through the dyes to the eye, white and black of the medium, and into sRGB.
+  vec3 light = uView * exp(cube(tV, P / uDmax) * 2.302585093) * uPrint.w;
+  float Y = dot(light, LUMA);
+  light *= max(uFinish.x * Y + uFinish.y, 0.0) / max(Y, 1e-6);
+  vec3 col = chromaKnee(light);
+
+  // Display, as in FS_DEVELOP.
+  vec3 srgb = encodeSrgb(col) + hash3(uvec3(pos + uPixelOffset, 5u)).x * uDither;
+  fragColor = vec4(mix(srgb, encodeSrgb(base), uOriginal), 1.0);
+}
+`;
+
+  // How a GPU's texture filter treats the fraction between two texels: 4096 places between the middles of a texel that
+  // holds 0 and one that holds 1, from left to right and from top to bottom. The target takes the bits of the floats,
+  // which every WebGL2 can write and read back. CUBE: along z of a 2 x 2 x 2 texture.
+  var FS_FILTER = `
+#ifdef CUBE
+uniform highp sampler3D uTex;
+#else
+uniform sampler2D uTex;
+#endif
+out uvec4 bits;
+void main() {
+  float i = floor(gl_FragCoord.x) + 64.0 * floor(gl_FragCoord.y);
+  float u = 0.25 + 0.5 * (i + 0.5) / 4096.0;
+#ifdef CUBE
+  bits = uvec4(floatBitsToUint(texture(uTex, vec3(0.5, 0.5, u)).r));
+#else
+  bits = uvec4(floatBitsToUint(texture(uTex, vec2(u, 0.5)).r));
+#endif
+}
+`;
+
   // One level of a mip chain from the level above (see renderMipmaps). Four taps a quarter
   // of an output pixel from its centre: where the level above is twice as large each tap
   // lands in the middle of one of its texels and the result is the exact 2 x 2 average;
@@ -966,6 +1279,9 @@ void main() {
   var THUMB_SIZE = 96;             // edge of a thumbnail when none is asked for
   var HISTOGRAM_EDGE = 256;        // long edge of the render behind the histogram
   var AREA_TEXELS = 12;            // the neighbourhood that tells a lamp from a sky: 1/12 of the long edge
+  // Tables that are kept, the ones used last, by the first word of their names; of the other kinds all stay
+  var KEPT_TABLES = { film: 16, print: 32 };
+  var KEPT_LOOKS = 8;              // pairs of film and medium whose solved white, black and grey are kept
 
   /*
    * Blur stages available to the glow, each about twice as wide as the one before
@@ -1024,6 +1340,44 @@ void main() {
     return [m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2]];
   }
 
+  /*
+   * What a look is developed from: null for a film of the model 'hand', else { film, paper, antihalation }: the names of
+   * its profiles, paper null for a slide, and the class of the film's halation (see FilmLab.spectral.halation). A film
+   * with a profile on a paper that has none is a film of the model 'hand' there. The fields read here come from
+   * js/profiles.js and may change while the page lives, so a job asks once and keeps the answer.
+   */
+  function profileOf(look) {
+    var film = look.film, slide = film && film.type === 'slide';
+    if (!film || film.model !== 'profile' || !slide && !(look.paper && look.paper.model === 'profile')) return null;
+    return { film: film.profile, paper: slide ? null : look.paper.profile, antihalation: film.antihalation };
+  }
+
+  /*
+   * The numbers of js/spectral.js as constants of the shaders that read its tables, so that none is typed twice; steps
+   * and shift are what measureFilter() found.
+   */
+  function tableConstants(S, filter) {
+    function real(v) { var t = String(Number(v.toPrecision(9))); return /[.e]/.test(t) ? t : t + '.0'; }     // 9 digits give back any float32
+    function matrix(m) { return 'mat3(' + columns(m).map(real).join(', ') + ')'; }
+    var out = '';
+    function put(type, name, text) { out += 'const ' + type + ' ' + name + ' = ' + text + ';\n'; }
+    ['EXPO', 'STRIP', 'STRIP_LO', 'STRIP_HI', 'PAPER_LO', 'PAPER_HI', 'PRINT_LO', 'HUES', 'LIGHTS', 'J_LO', 'J_HI', 'CLEAR', 'TINY'].forEach(function (name) {
+      put('float', name, real(S[name]));
+    });
+    put('float', 'CAM_FL', real(S.CAM.FL));
+    put('float', 'CAM_AW', real(S.CAM.Aw));
+    put('float', 'CAM_K', real(S.CAM.K));
+    put('float', 'CAM_CZ', real(S.CAM.cz));
+    put('float', 'CAM_P', real(S.CAM.P));
+    put('vec3', 'LUMA', 'vec3(' + S.LUMA.map(real).join(', ') + ')');
+    put('mat3', 'CAM_TO', matrix(S.CAM.to));
+    put('mat3', 'CAM_FROM', matrix(S.CAM.from));
+    put('float', 'NOISE', real(NOISE_SIZE));
+    put('float', 'FILTER_STEPS', real(filter.steps));
+    put('float', 'FILTER_SHIFT', real(filter.shift));
+    return out;
+  }
+
   // What a cancelled job rejects with: a DOMException named 'AbortError', like fetch().
   function abortError(message) {
     if (typeof DOMException === 'function') return new DOMException(message, 'AbortError');
@@ -1045,6 +1399,12 @@ void main() {
    * options.glowFormat   'rgba8' forces the 8-bit fallback for the glow targets (for testing)
    * options.mipmaps      'render' forces the fallback that builds the mip chains of the
    *                      source by rendering them (for testing)
+   * options.tableFilter  'cut' reads the tables of films from measured profiles as on a GPU whose
+   *                      filter cuts fractions off, 'cut, not shifted' the same without the
+   *                      shift that makes up for it (for testing)
+   * options.reference    true: films from measured profiles as the published model has them,
+   *                      without white, black and grey put in their places (for testing)
+   * options.dither       false: no noise against banding (for testing)
    *
    * The whole API is listed at the top of this file. Setters never draw: call render() or
    * requestRender() afterwards. Throws an Error with a readable message when WebGL2 is
@@ -1085,6 +1445,10 @@ void main() {
     var disposed = false;
     var rafId = 0;
     var res = null;            // all GL objects; null while the context is lost
+    var tables = new Map();    // the tables of films from measured profiles by name, the one used longest ago first
+    var looks = new Map();     // and what FilmLab.spectral knows of a film on a medium
+    var shown = null;          // the table set of the picture on the canvas
+    var noise = null;          // the noise behind their grain, as a table
 
     // --- GL plumbing ---------------------------------------------------------
 
@@ -1218,10 +1582,201 @@ void main() {
       gl.viewport(0, 0, target.w, target.h);
     }
 
+    // --- tables --------------------------------------------------------------
+
+    /*
+     * Uploads a table: { width, height, depth, channels (4 unless said), half | bytes }. The only function that does. It
+     * sets the state of the upload itself, because imageTexture() leaves premultiplying on, and with that the browser
+     * refuses a cube and spoils a flat table; it restores nothing, because imageTexture() sets its own state too.
+     */
+    function tableTexture(t, wrapX, wrapY) {
+      var cube = t.depth > 1, kind = cube ? gl.TEXTURE_3D : gl.TEXTURE_2D, tex = gl.createTexture();
+      var one = t.channels === 1, format = one ? gl.RED : gl.RGBA;
+      var store = t.bytes ? gl.RGBA8 : (one ? gl.R16F : gl.RGBA16F), type = t.bytes ? gl.UNSIGNED_BYTE : gl.HALF_FLOAT;
+      gl.bindTexture(kind, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      if (cube) {
+        gl.texStorage3D(kind, 1, store, t.width, t.height, t.depth);
+        gl.texSubImage3D(kind, 0, 0, 0, 0, t.width, t.height, t.depth, format, type, t.half);
+        gl.texParameteri(kind, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+      } else {
+        gl.texStorage2D(kind, 1, store, t.width, t.height);
+        gl.texSubImage2D(kind, 0, 0, 0, t.width, t.height, format, type, t.bytes || t.half);
+      }
+      gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(kind, gl.TEXTURE_WRAP_S, wrapX || gl.CLAMP_TO_EDGE);
+      gl.texParameteri(kind, gl.TEXTURE_WRAP_T, wrapY || gl.CLAMP_TO_EDGE);
+      return tex;
+    }
+
+    /*
+     * How the texture filter of this GPU treats the fraction between two texels of a table (see FS_FILTER):
+     * { steps, cuts }, steps being 0 when it knows more of them than a half float tells apart. A GPU that rounds errs to
+     * both sides, one that cuts off reads half a step too little on average.
+     *
+     * failed: true when what came back is no ramp from 0 to 1, or one of fewer than 16 steps, the least a GPU may have.
+     * Then the reading is at fault and says nothing about the filter. Taken at its word, a target that stays black would
+     * be a filter of one step that cuts, and every table would be read half a texel off.
+     */
+    function filterOf(vertexShader, cube) {
+      var half = new Uint16Array(cube ? 32 : 8), i;
+      half.fill(0x3C00, half.length / 2);              // 1 in the second half of the texels: along x of a flat table, along z of a cube
+      var P = makeProgram(vertexShader, GLSL_HEAD + (cube ? '#define CUBE\n' : '') + FS_FILTER, { uTex: 0 });
+      gl.activeTexture(gl.TEXTURE0);
+      var tex = tableTexture({ width: 2, height: cube ? 2 : 1, depth: cube ? 2 : 1, half: half });
+      var target = gl.createTexture(), fbo = gl.createFramebuffer(), bits = new Uint32Array(4096 * 4);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, target);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32UI, 64, 64);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+      gl.viewport(0, 0, 64, 64);
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindVertexArray(res.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, 64, 64, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(target);
+      gl.deleteTexture(tex);
+      gl.deleteProgram(P.id);
+      gl.activeTexture(gl.TEXTURE0);
+
+      var read = new Float32Array(bits.buffer), least = 1, miss = 0;
+      for (i = 0; i < 4096; i++) {
+        var v = read[i * 4], step = i ? v - read[i * 4 - 4] : 0;
+        if (step > 0) least = Math.min(least, step);
+        miss += (v - (i + 0.5) / 4096) / 4096;
+      }
+      var steps = Math.round(1 / least);
+      if (!(read[0] < 1 / 16 && read[4095 * 4] > 15 / 16) || steps < 16) return { steps: 0, cuts: false, failed: true };
+      return steps > 1024 ? { steps: 0, cuts: false } : { steps: steps, cuts: miss * steps < -0.25 };
+    }
+
+    // The same for flat tables and cubes, with the shift that the shaders need. The two have never been seen to differ;
+    // should they, the shift is right for the cubes, whose steps are the coarse ones. Where nothing could be measured
+    // there is no shift: at worst the tables are then read half a step off.
+    function measureFilter(vertexShader) {
+      if (/^cut/.test(options.tableFilter || '')) return { steps: 256, cuts: true, forced: true, shift: options.tableFilter === 'cut' ? 0.5 / 256 : 0 };
+      var flat = filterOf(vertexShader, false), cube = filterOf(vertexShader, true);
+      var known = cube.failed ? flat : cube;
+      return { steps: known.steps || 256, cuts: known.cuts, forced: false, shift: known.cuts ? 0.5 / known.steps : 0, flat: flat, cube: cube };
+    }
+
+    /*
+     * What only films from measured profiles need of a context: two programs, the texture of each table that was drawn
+     * with here, and the noise. Made when the first of these films is drawn; a mockup without them pays nothing. The
+     * textures go with the context, the tables themselves stay: after a loss they are uploaded again at their next use.
+     */
+    function tableParts() {
+      var r = res;
+      if (r.parts) return r.parts;
+      var vertexShader = compileShader(gl.VERTEX_SHADER, VERTEX_SHADER), filter = measureFilter(vertexShader);
+      var head = GLSL_HEAD + (r.rgba8 ? '#define GLOW_RGBA8\n' : '') + (filter.forced ? '#define FILTER_CUT_HERE\n' : '') +
+        tableConstants(FilmLab.spectral, filter) + GLSL_HASH + GLSL_GLOW_CODEC + GLSL_SCENE + GLSL_TABLES;
+      var parts = { filter: filter, textures: new Map(), pSource: null, pDevelop: null };
+      parts.pDevelop = makeProgram(vertexShader, head + GLSL_KNEE + FS_DEVELOP_TABLES,
+        { uBase: 0, uEmis: 1, uGlowH: 2, uGlowB: 3, tE: 4, tS: 5, tN: 6, tP: 7, tV: 8, tC: 9, tG: 10 });
+      // 8-bit targets hold light, whatever the film
+      if (!r.rgba8) parts.pSource = makeProgram(vertexShader, head + '#define GLOW_LAYERS\n' + FS_GLOW_SOURCE, { uBase: 0, uEmis: 1, tE: 4 });
+      gl.deleteShader(vertexShader);
+      r.parts = parts;
+      if (r.rgba8 && source) setGlowRange();
+      return parts;
+    }
+
+    // Binds a table; its texture is made at its first use in this context.
+    function bindTable(unit, table, wrapX, wrapY) {
+      var textures = res.parts.textures;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      if (textures.has(table)) gl.bindTexture(table.depth > 1 ? gl.TEXTURE_3D : gl.TEXTURE_2D, textures.get(table));
+      else textures.set(table, tableTexture(table, wrapX, wrapY));
+    }
+
+    /*
+     * A table by its name, made when it is not there. A name says all that the table is made from, so equal names are
+     * equal tables, and none is ever changed. The table belongs to 'set' until that is closed.
+     */
+    function takeTable(set, name, make) {
+      var key = REV + ' ' + name, kept = tables.get(key);
+      if (kept) tables.delete(key);                    // a Map keeps the order of its entries: this one is now the last
+      else {
+        kept = { table: make(), users: 0 };
+        kept.table.name = key;
+      }
+      tables.set(key, kept);
+      kept.users++;
+      set.held.push(kept);
+      return kept.table;
+    }
+
+    // Lets go of the film strips and print cubes beyond KEPT_TABLES that no open set uses, with their textures.
+    function trimTables() {
+      Object.keys(KEPT_TABLES).forEach(function (kind) {
+        var names = Array.from(tables.keys()).filter(function (key) { return key.split(' ')[1] === kind; });
+        var over = names.length - KEPT_TABLES[kind];
+        names.forEach(function (key) {
+          var kept = tables.get(key);
+          if (over <= 0 || kept.users) return;
+          var textures = !isLost() && res.parts && res.parts.textures;
+          if (textures && textures.has(kept.table)) {
+            gl.deleteTexture(textures.get(kept.table));
+            textures.delete(kept.table);
+          }
+          tables.delete(key);
+          over--;
+        });
+      });
+    }
+
+    /*
+     * Everything the profiles 'own' (see profileOf) are developed with: { key, tables, uniforms, close() }. What is
+     * missing is made here and now. Whoever takes a set closes it: its tables stay for as long as it is open, and may
+     * go afterwards.
+     */
+    function takeSet(own, p) {
+      var S = FilmLab.spectral;
+      var pair = own.film + ' ' + own.paper, set = { key: setKey(own, p), held: [], tables: null, uniforms: null };
+      set.close = function () {
+        set.held.forEach(function (kept) { kept.users--; });
+        set.held = [];
+        trimTables();
+      };
+      try {
+        var keep = function (name, make) { return takeTable(set, name, make); };
+        var known = looks.get(pair) || { look: null, keep: null };
+        known.keep = keep;                             // the look asks the store in the name of the set that is being made
+        known.look = known.look || S.look({
+          film: own.film, paper: own.paper, reference: !!options.reference,
+          keep: function (name, make) { return known.keep(name, make); }
+        });
+        looks.delete(pair);
+        looks.set(pair, known);
+        if (looks.size > KEPT_LOOKS) looks.delete(looks.keys().next().value);
+        var chain = known.look.tables(p), film = known.look.film;
+        set.uniforms = chain.uniforms;
+        set.tables = {
+          exposure: keep('exposure ' + own.film, function () { return S.exposureTexture(film); }),
+          chroma: keep('chroma', function () { return S.chromaTexture(S.pack()); }),
+          film: chain.tables.film, print: chain.tables.print, paper: chain.tables.paper, view: chain.tables.view
+        };
+      } catch (err) {
+        set.close();
+        throw err;
+      }
+      trimTables();
+      return set;
+    }
+
+    // What a table set and its uniforms depend on.
+    function setKey(own, p) { return [own.film, own.paper, p.push, p.chroma, p.grade, p.print].join(' '); }
+
     // Creates every GL object. Runs at start-up and again after a context loss. Returns
     // false when a source was current and could not be uploaded again: it has been dropped.
     function build() {
-      var r = { pyramid: null, thumbPyramid: null, scratch: null, sheet: null, texBase: null, texEmis: null, pMip: null };
+      var r = { pyramid: null, thumbPyramid: null, scratch: null, sheet: null, texBase: null, texEmis: null, pMip: null, parts: null };
       r.rgba8 = options.glowFormat === 'rgba8' || !halfFloatTargets();
       r.renderMips = options.mipmaps === 'render' || !linearMipmaps();
       var head = GLSL_HEAD + (r.rgba8 ? '#define GLOW_RGBA8\n' : '') + GLSL_HASH + GLSL_GLOW_CODEC;
@@ -1462,7 +2017,7 @@ void main() {
       var r = res, s = source.s;
       var most = (s.white * (1 + 3 * s.expand) + s.emissiveGain) * (1 + 10 * s.expand);
       var range = clamp(most, 0.25, GLOW_RANGE_LIMIT);
-      [r.pSource, r.pDown, r.pUp, r.pDevelop].forEach(function (P) {
+      [r.pSource, r.pDown, r.pUp, r.pDevelop].concat(r.parts ? r.parts.pDevelop : []).forEach(function (P) {
         gl.useProgram(P.id);
         gl.uniform1f(P.u.uGlowRange, range);
       });
@@ -1503,13 +2058,15 @@ void main() {
      * What the glow targets depend on, as cache keys: the source, the camera step (exposure,
      * white balance, vignette) and, for halation, its radius. Every other slider, panning
      * and zooming leave them alone. 8-bit targets hold the light before exposure and white
-     * balance (see FS_GLOW_SOURCE), so there these two do not count either.
+     * balance (see FS_GLOW_SOURCE), so there these two do not count either. With 'exposure', the
+     * exposure table of a film, the targets hold what that film's layers get, and depend on it.
      */
-    function glowState(p) {
+    function glowState(p, exposure) {
       var cam = cameraGain(p);
       var radius = clamp(p.halationRadius, 0.25, 4);
       var downKey = (res.rgba8 ? [sourceSerial, p.vignette] : [sourceSerial, cam[0], cam[1], cam[2], p.vignette]).join(',');
-      return { cam: cam, radius: radius, downKey: downKey, halKey: downKey + ',' + radius };
+      if (exposure) downKey += ',' + exposure.name;
+      return { cam: cam, radius: radius, downKey: downKey, halKey: downKey + ',' + radius, exposure: exposure || null };
     }
 
     // Renders what is out of date in one pyramid. The passes are small, but they only run
@@ -1522,8 +2079,9 @@ void main() {
       gl.bindVertexArray(r.vao);
       if (state.downKey !== py.downKey) {
         // what the film sees, small
-        P = r.pSource; u = P.u;
+        P = state.exposure ? r.parts.pSource : r.pSource; u = P.u;
         gl.useProgram(P.id);
+        if (state.exposure) bindTable(4, state.exposure);
         drawInto(py.down[0]);
         bindTexture(0, r.texBase);
         bindTexture(1, r.texEmis || r.texBlack);
@@ -1557,12 +2115,12 @@ void main() {
      * take their glow settings from each film's defaults; when those differ from the
      * picture on the canvas (a vignette, another halation radius) they get a pyramid of
      * their own, so that refreshing the thumbnails does not make the canvas rebuild its
-     * glow, and the other way round.
+     * glow, and the other way round. 'exposure': see glowState.
      */
-    function updateGlow(p, forThumb) {
+    function updateGlow(p, forThumb, exposure) {
       var r = res, main = r.pyramid;
       if (!(p.bloom > 0) && !(p.halation > 0)) return main;      // nothing will be read from it
-      var state = glowState(p);
+      var state = glowState(p, exposure);
       // A main pyramid that holds nothing yet may as well be filled for the thumbnail.
       if (forThumb && main.downKey !== '' && (main.downKey !== state.downKey || main.halKey !== state.halKey)) {
         if (!r.thumbPyramid) r.thumbPyramid = allocPyramid(main.w, main.h);
@@ -1591,7 +2149,28 @@ void main() {
     }
 
     /*
-     * Draws the developed picture into the framebuffer and viewport that are bound now.
+     * Gets ready what a job needs before its target is bound: its model, unless the job knows it already, the tables of a
+     * film from a measured profile, unless the job holds some already, and the glow. One picture has its glow in the
+     * exposures of its film's layers; thumbnails share theirs between films, and 8-bit targets hold light, so there the
+     * develop pass exposes what it reads.
+     */
+    function prepare(job, forThumb) {
+      if (job.own === undefined) job.own = profileOf(job.look);
+      if (job.own && !job.set) job.set = takeSet(job.own, job.p);
+      if (job.set) tableParts();
+      var exposure = job.set && !forThumb && !res.rgba8 ? job.set.tables.exposure : null;
+      job.glowRgb = !exposure;
+      job.pyramid = updateGlow(job.p, forThumb, exposure);
+    }
+
+    /** Ends a job: its tables may go now. */
+    function finish(job) {
+      if (job.set) job.set.close();
+      job.set = null;
+    }
+
+    /*
+     * Draws the developed picture into the framebuffer and viewport that are bound now, after prepare(job).
      *   job.look         { film, paper }
      *   job.p            a complete parameter set
      *   job.uv           [sx, sy, ox, oy]: image uv = position in the picture * s + o
@@ -1601,15 +2180,20 @@ void main() {
      *   job.original     0..1, the share of the untouched original (see originalShare)
      *   job.dither       default true; job.pixelOffset [x, y]: where this tile of a larger
      *                    picture starts, for the dither
-     *   job.pyramid      the glow pyramid to read (default: the main one)
+     *   job.pyramid      the glow pyramid to read; job.own, job.set, job.glowRgb: see prepare()
      */
     function develop(job) {
-      var r = res, u = r.pDevelop.u, p = job.p, py = job.pyramid || r.pyramid;
-      var film = job.look.film || TEST_LOOKS.films[0];
-      var d = deriveLook(job.look, p);
+      var P = job.set ? res.parts.pDevelop : res.pDevelop;
+      gl.useProgram(P.id);
+      gl.bindVertexArray(res.vao);
+      setPicture(P.u, job);
+      if (job.set) setProfile(P.u, job); else setLookByHand(P.u, job);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
 
-      gl.useProgram(r.pDevelop.id);
-      gl.bindVertexArray(r.vao);
+    // The part of a job that both models share: the picture, the camera, the glow targets, grain, display.
+    function setPicture(u, job) {
+      var r = res, p = job.p, py = job.pyramid;
       bindTexture(0, r.texBase);
       bindTexture(1, r.texEmis || r.texBlack);
       bindTexture(2, py.hal[0].tex);
@@ -1618,12 +2202,26 @@ void main() {
       setSceneUniforms(u, cameraGain(p), p.vignette);
       gl.uniform4f(u.uUv, job.uv[0], job.uv[1], job.uv[2], job.uv[3]);
       gl.uniform2f(u.uCell, job.cell ? job.cell[0] : 0, job.cell ? job.cell[1] : 0);
+      gl.uniform2f(u.uGlowSize, py.hal[0].w, py.hal[0].h);
+
+      var g = grainSettings(job.look.film || TEST_LOOKS.films[0], p, job.pxPerWidth);
+      var long = Math.max(source.width, source.height);
+      gl.uniform4f(u.uGrain, g.cells, g.rms, g.chroma, g.norm);
+      gl.uniform2f(u.uGrainAxis, source.width / long, source.height / long);
+
+      gl.uniform1f(u.uOriginal, clamp(job.original || 0, 0, 1));
+      gl.uniform1f(u.uDither, job.dither === false || options.dither === false ? 0 : 1 / 255);
+      gl.uniform2f(u.uPixelOffset, job.pixelOffset ? job.pixelOffset[0] : 0, job.pixelOffset ? job.pixelOffset[1] : 0);
+    }
+
+    // The film and print of the model 'hand'.
+    function setLookByHand(u, job) {
+      var p = job.p, film = job.look.film || TEST_LOOKS.films[0], d = deriveLook(job.look, p);
 
       var bloomMix = clamp(0.35 * p.bloom, 0, 1);
       var halGain = 0.15 * Math.pow(Math.max(0, p.halation), 1.5);
       var tint = vec3(film.halation && film.halation.tint, [1, 0.32, 0.08]);
       gl.uniform2f(u.uGlow, bloomMix, halGain);
-      gl.uniform2f(u.uGlowSize, py.hal[0].w, py.hal[0].h);
       gl.uniform3f(u.uHalTint, tint[0], tint[1], tint[2]);
       gl.uniform3f(u.uHalNorm, 1 / (1 + halGain * tint[0]), 1 / (1 + halGain * tint[1]), 1 / (1 + halGain * tint[2]));
 
@@ -1633,11 +2231,6 @@ void main() {
       gl.uniform3f(u.uToe, d.toe[0], d.toe[1], d.toe[2]);
       gl.uniform3f(u.uRange, d.range[0], d.range[1], d.range[2]);
       gl.uniform2f(u.uFilmK, d.toeK, d.shoulderK);
-
-      var g = grainSettings(film, p, job.pxPerWidth);
-      var long = Math.max(source.width, source.height);
-      gl.uniform4f(u.uGrain, g.cells, g.rms, g.chroma, g.norm);
-      gl.uniform2f(u.uGrainAxis, source.width / long, source.height / long);
 
       gl.uniform1f(u.uSat, d.sat);
       gl.uniformMatrix3fv(u.uCouple, false, columns(d.matrix || IDENTITY));
@@ -1652,11 +2245,42 @@ void main() {
         gl.uniform3f(u.uPaperTone, d.paperTone[0], d.paperTone[1], d.paperTone[2]);
         gl.uniform3f(u.uPaperBase, d.paperBase[0], d.paperBase[1], d.paperBase[2]);
       }
+    }
 
-      gl.uniform1f(u.uOriginal, clamp(job.original || 0, 0, 1));
-      gl.uniform1f(u.uDither, job.dither === false ? 0 : 1 / 255);
-      gl.uniform2f(u.uPixelOffset, job.pixelOffset ? job.pixelOffset[0] : 0, job.pixelOffset ? job.pixelOffset[1] : 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Film and print from a measured profile: the tables of job.set and the numbers beside them.
+    function setProfile(u, job) {
+      var p = job.p, S = FilmLab.spectral, t = job.set.tables, k = job.set.uniforms, defaults = job.look.film.defaults || {};
+      function three(place, v) { gl.uniform3f(place, v[0], v[1], v[2]); }
+
+      bindTable(4, t.exposure);
+      bindTable(5, t.film);
+      // a slide has no paper, but no sampler may point at nothing
+      bindTable(6, t.print || t.view);
+      bindTable(7, t.paper || t.film);
+      bindTable(8, t.view);
+      bindTable(9, t.chroma, gl.REPEAT);
+      if (p.grain > 0 && job.pxPerWidth > 0) {
+        noise = noise || { width: NOISE_SIZE, height: NOISE_SIZE, depth: 1, bytes: noiseBytes() };
+        bindTable(10, noise, gl.REPEAT, gl.REPEAT);
+      } else {
+        bindTexture(10, res.texBlack);
+      }
+
+      gl.uniform1f(u.uBloom, clamp(0.35 * p.bloom, 0, 1));
+      three(u.uHal, S.halation(job.own.antihalation, clamp(p.halation, 0, 1), num(defaults.halation, 0)));
+      gl.uniform1i(u.uGlowRgb, job.glowRgb ? 1 : 0);
+
+      gl.uniform1i(u.uSlide, k.slide ? 1 : 0);
+      three(u.uFilmOff, k.filmOff);
+      three(u.uSilver, k.silver);
+      gl.uniformMatrix3fv(u.uCouplers, false, k.couplers[0].concat(k.couplers[1], k.couplers[2]));     // rows are the layers that hold back
+      three(u.uReach, t.print ? t.print.hi : [1, 1, 1]);
+      three(u.uGrey, k.grey);
+      three(u.uOff, [k.off[0] - k.grey[0], k.off[1] - k.grey[1], k.off[2] - k.grey[2]]);
+      three(u.uDmax, k.dmax);
+      gl.uniform4f(u.uPrint, k.grade, k.spread, S.STOP * k.print, k.lamp);
+      gl.uniformMatrix3fv(u.uView, false, columns(k.view));
+      gl.uniform2f(u.uFinish, k.finish[0], k.finish[1]);
     }
 
     /*
@@ -1711,9 +2335,9 @@ void main() {
     }
 
     // Develops into the scratch target and reads the pixels back, top row first.
-    // 'into' (optional) receives them; it must hold w * h * 4 bytes.
+    // 'into' (optional) receives them; it must hold w * h * 4 bytes. The caller ends the job with finish().
     function readBack(w, h, job, into) {
-      job.pyramid = updateGlow(job.p, false);
+      prepare(job, false);
       var scratch = scratchTarget();
       gl.bindFramebuffer(gl.FRAMEBUFFER, scratch.fbo);
       gl.viewport(0, 0, w, h);
@@ -1802,13 +2426,14 @@ void main() {
         for (i = 0; i < count; i++) {
           var n = order[i], cell = jobs[first + n];
           var x = (n % cols) * step, y = Math.floor(n / cols) * step;
-          cell.pyramid = updateGlow(cell.p, true);       // may draw into the pyramid: bind the sheet after it
+          prepare(cell, true);                           // may draw into the pyramid: bind the sheet after it
           cell.cell = [x, y];
           gl.bindFramebuffer(gl.FRAMEBUFFER, sheet.fbo);
           gl.viewport(x, y, size, size);
           gl.enable(gl.SCISSOR_TEST);
           gl.scissor(x, y, size, size);
           develop(cell);
+          finish(cell);
         }
         gl.disable(gl.SCISSOR_TEST);
         var pixels = new Uint8Array(w * h * 4);
@@ -1849,7 +2474,7 @@ void main() {
       return {
         name: name, canvas: out, ctx: ctx, W: W, H: H, tw: tw, th: th, tiles: tiles,
         image: image, bytes: new Uint8Array(image.data.buffer), serial: sourceSerial, context: contextSerial,
-        job: { look: look, p: params, original: originalShare(false), pxPerWidth: Math.max(W, H) }
+        job: { look: look, own: profileOf(look), p: params, original: originalShare(false), pxPerWidth: Math.max(W, H) }
       };
     }
 
@@ -2096,8 +2721,15 @@ void main() {
      */
     engine.render = function () {
       if (disposed || isLost()) return;
-      var buf = bufferSize(), bw = buf.w, bh = buf.h;
-      var pyramid = source ? updateGlow(params, false) : null;
+      var buf = bufferSize(), bw = buf.w, bh = buf.h, job = null;
+      if (source) {
+        // the tables of the last frame, while they are those of this one; let go of when the look has changed
+        var own = profileOf(look), last = shown;
+        job = { look: look, own: own, p: params, set: own && last && last.key === setKey(own, params) ? last : null };
+        prepare(job, false);
+        shown = job.set;
+        if (last && last !== shown) last.close();
+      }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, bw, bh);
@@ -2113,15 +2745,11 @@ void main() {
       if (x1 <= x0 || y1 <= y0) return;
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(x0, bh - y1, x1 - x0, y1 - y0);
-      develop({
-        look: look,
-        p: params,
-        // gl_FragCoord counts from the bottom of the canvas, image rows from the top
-        uv: [1 / rect.w, -1 / rect.h, -rect.x / rect.w, (bh - rect.y) / rect.h],
-        pxPerWidth: Math.max(rect.w, rect.h),
-        original: originalShare(true),
-        pyramid: pyramid
-      });
+      // gl_FragCoord counts from the bottom of the canvas, image rows from the top
+      job.uv = [1 / rect.w, -1 / rect.h, -rect.x / rect.w, (bh - rect.y) / rect.h];
+      job.pxPerWidth = Math.max(rect.w, rect.h);
+      job.original = originalShare(true);
+      develop(job);
       gl.disable(gl.SCISSOR_TEST);
     };
 
@@ -2170,7 +2798,11 @@ void main() {
       if (!source) throw new Error('FilmLab engine.exportCanvas: no source has been set.');
       if (isLost()) throw new Error('FilmLab engine.exportCanvas: the WebGL context is lost.');
       var plan = exportPlan(maxEdge, 'exportCanvas');
-      for (var i = 0; i < plan.tiles.length; i++) exportTile(plan, i);
+      try {
+        for (var i = 0; i < plan.tiles.length; i++) exportTile(plan, i);
+      } finally {
+        finish(plan.job);
+      }
       return plan.canvas;
     };
 
@@ -2179,7 +2811,8 @@ void main() {
      * returns, pixel for pixel (a plain number in place of the object is taken as maxEdge).
      * Every tile is rendered in a task of its own, so the page stays alive in between;
      * onProgress(fraction) is called after each tile and ends with 1.
-     * The export keeps the look, parameters and strength it started with.
+     * The export keeps the look, parameters and strength it started with, and the tables of a
+     * film from a measured profile.
      *
      * The promise rejects with a DOMException named 'AbortError' when signal (an AbortSignal)
      * aborts, and with an Error that says why when there is no source, when the WebGL
@@ -2210,8 +2843,10 @@ void main() {
             if (typeof onProgress === 'function') onProgress(next / plan.tiles.length);
             if (next < plan.tiles.length) { setTimeout(step, 0); return; }
             if (aborted()) throw abortError('FilmLab engine.exportAsync: the export was aborted.');
+            finish(plan.job);
             resolve(plan.canvas);
           } catch (err) {
+            finish(plan.job);
             reject(err);
           }
         }
@@ -2240,7 +2875,9 @@ void main() {
       var long = Math.max(source.width, source.height);
       var w = Math.max(1, Math.round(HISTOGRAM_EDGE * source.width / long));
       var h = Math.max(1, Math.round(HISTOGRAM_EDGE * source.height / long));
-      var px = readBack(w, h, { look: look, p: params, uv: [1 / w, 1 / h, 0, 0], pxPerWidth: 0, dither: false, original: originalShare(false) });
+      var job = { look: look, p: params, uv: [1 / w, 1 / h, 0, 0], pxPerWidth: 0, dither: false, original: originalShare(false) };
+      var px = readBack(w, h, job);
+      finish(job);
       if (gl.isContextLost()) return hist;       // lost on the way: nothing was read
       for (var i = 0; i < px.length; i += 4) {
         hist.r[px[i] >> 2]++;
@@ -2271,9 +2908,17 @@ void main() {
      */
     engine.onChange = null;
 
-    /** What the engine runs on, for diagnostics. */
+    /** Rises when the same settings give another picture: part of the key of whatever is stored from a rendering. */
+    engine.rev = REV;
+
+    /**
+     * What the engine runs on, for diagnostics. tables: null until a film from a measured profile was drawn in this
+     * context, then { kept, used, textures, filter }: tables in memory, those that open table sets hold, textures made of
+     * them (the noise is one more), and what measureFilter() found.
+     */
     engine.info = function () {
-      var lost = isLost(), renderer = null, buf = bufferSize();
+      var lost = isLost(), renderer = null, buf = bufferSize(), parts = lost ? null : res.parts, used = 0;
+      tables.forEach(function (kept) { if (kept.users) used++; });
       if (!lost) {
         // browsers hide the GPU's name behind a generic one unless asked through this extension
         var names = gl.getExtension('WEBGL_debug_renderer_info');
@@ -2287,7 +2932,8 @@ void main() {
         renderer: renderer,
         backingStore: [buf.w, buf.h],          // the buffer WebGL draws into
         pixelRatio: pixelRatio(),              // device pixels per CSS px in use
-        pixelRatioCap: pixelRatioCap           // as set by options.maxPixelRatio or setPixelRatio
+        pixelRatioCap: pixelRatioCap,          // as set by options.maxPixelRatio or setPixelRatio
+        tables: parts ? { kept: tables.size, used: used, textures: parts.textures.size, filter: parts.filter } : null
       };
     };
 
@@ -2306,17 +2952,21 @@ void main() {
         freeTarget(r.scratch);
         freeTarget(r.sheet);
         [r.texBase, r.texEmis, r.texBlack].forEach(function (t) { gl.deleteTexture(t); });
-        [r.pSource, r.pDown, r.pUp, r.pDevelop, r.pMip].forEach(function (p) { if (p) gl.deleteProgram(p.id); });
+        [r.pSource, r.pDown, r.pUp, r.pDevelop, r.pMip].concat(r.parts ? [r.parts.pSource, r.parts.pDevelop] : []).forEach(function (p) { if (p) gl.deleteProgram(p.id); });
+        if (r.parts) r.parts.textures.forEach(function (tex) { gl.deleteTexture(tex); });
         gl.deleteBuffer(r.vbo);
         gl.deleteVertexArray(r.vao);
       }
       res = null;
       source = null;
+      shown = noise = null;
+      tables.clear();
+      looks.clear();
     };
 
     // --- context loss --------------------------------------------------------
     // Phones drop the context when the tab goes to the background or memory runs short.
-    // All GL objects die with it; the source object is kept and uploaded again.
+    // All GL objects die with it; the source object and the tables are kept and uploaded again.
 
     function onContextLost(event) {
       event.preventDefault();          // without this the context is never restored
