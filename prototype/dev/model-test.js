@@ -1362,6 +1362,7 @@ var SPEC = {
   'hint.hold': 'Держать кадр — было',
   'hint.fine': 'Тянуть за число — тоньше',
   'hint.reset': 'Дважды по линейке — сброс',
+  'hint.all': 'Держать сброс — сбросить всё',
   'hint.face.grain': 'Ещё касание — формат',
   'hint.face.halation': 'Ещё касание — радиус',
   'hint.peek': 'Держать плёнку — примерка',
@@ -1410,12 +1411,13 @@ var SPEC = {
   'more.type.jpeg': 'JPEG', 'more.type.png': 'PNG', 'more.mock': 'Только в макете', 'more.ruler': 'Линейка', 'more.ruler.tape': 'едет лента',
   'more.ruler.needle': 'едет стрелка', 'more.click': 'Щелчок', 'more.on': 'вкл', 'more.off': 'выкл', 'more.hist': 'Гистограмма',
   'more.fs': 'На весь экран', 'more.fs.exit': 'Выйти из полного экрана', 'more.speed': 'Кадр {a} мс · миниатюра {b} мс',
-  'more.resetAll': 'Сбросить поправки', 'more.font': 'Шрифт', 'more.font.100': '100 %', 'more.font.115': '115 %', 'more.font.130': '130 %',
+  'more.resetAll': 'Сбросить всё', 'more.all': 'Всё', 'more.font': 'Шрифт', 'more.font.100': '100 %', 'more.font.115': '115 %', 'more.font.130': '130 %',
   'more.check': 'Проверка', 'more.how': 'Жесты',
   'check.line': 'Сорвано жестов: {a} · Отменено за 3 с: {b} · Сохранений вслед за касанием: {c}',
   'keys.line': 'значение · ручка · пробел — было',
   'how.text': 'Кадр: касание — полный вид, держать — было, дважды — 100 %.\n' +
     'Линейка: тянуть за число — тоньше, дважды — сброс.\n' +
+    'Стрелка сброса: держать — сбросить всё.\n' +
     'Плёнка: второе касание — сила, держать — примерка.\n' +
     'Ручка, раздел: держать — кадр без их правок.\n' +
     '\n' +
@@ -1439,7 +1441,7 @@ var SPEC = {
   console.warn = realWarn;
   eq('an unknown id returns the id and warns once', [a, b, c, warnings.length], ['no.such.id', 'no.such.id', '', 2]);
   eq('has()', [UI.has('app.name'), UI.has('no.such.id'), UI.has('paper.multigrade')], [true, false, false]);
-  eq('long texts split into paragraphs', [UI.paras('how.text').length, UI.paras('how.text')[4], plain(UI.paras('how.text')[7])], [8, '', 'Макет: без кадрирования, масок, RAW и EXIF.']);
+  eq('long texts split into paragraphs', [UI.paras('how.text').length, UI.paras('how.text')[5], plain(UI.paras('how.text')[8])], [9, '', 'Макет: без кадрирования, масок, RAW и EXIF.']);
   eq('the pieces of the keys line make the line', plain(UI.t('keys.value') + ' · ' + UI.t('keys.control') + ' · ' + UI.t('keys.was')), plain(UI.t('keys.line')));
   eq('the recipe header is the name of the app', UI.t('recipe.head').indexOf(UI.t('app.name')), 0);
 })();

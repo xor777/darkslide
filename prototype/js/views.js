@@ -32,6 +32,7 @@
   var listTop = 0;           // where the list of «Ещё» stood when a card was opened over it
   var pasting = false;       // the paste field of «Рецепт» is open
   var speedTimer = 0;        // runs only while «Ещё» is on screen
+  var dev = /(^|[#&])dev\b/.test(String(root.location && root.location.hash || ''));   // #dev: the rows for whoever builds the page
 
   // ---- small DOM helpers -------------------------------------------------------------------------
 
@@ -93,6 +94,21 @@
       b.setAttribute('aria-pressed', it.on ? 'true' : 'false');
       b.textContent = it.text;
       line.appendChild(b);
+    });
+    return g;
+  }
+
+  // A row of buttons that share the width; items: [{ text, tap, icon, label, inert }]. label is what a screen reader says
+  // where the button shows a sign and a short word.
+  function acts(items) {
+    var g = el('div', 'vw-actions');
+    items.forEach(function (it) {
+      var b = button('vw-act t-word' + (it.inert ? ' is-inert' : ''), it.tap);
+      if (it.inert) b.setAttribute('aria-disabled', 'true');
+      if (it.label) b.setAttribute('aria-label', it.label);
+      if (it.icon) { var i = el('span', 'vw-act-i'); i.innerHTML = UI.icon(it.icon); b.appendChild(i); }
+      b.appendChild(el('span', 'vw-act-t', it.text));
+      g.appendChild(b);
     });
     return g;
   }
@@ -481,44 +497,50 @@
     body.parentNode.classList.toggle('is-text', card);
     if (card) { drawCard(body); return; }
 
-    body.appendChild(row(UI.t('more.recipe'), null, function () { UI.sheets.open('recipe'); }, 'is-main'));
-    if (!omitted.history) {
-      body.appendChild(row(UI.t('more.history'), null, function () { UI.sheets.open('history'); }, 'is-main'));
-    }
+    // The frame: what is done with it. Two rows of two, so that all four are in sight when the sheet opens.
+    var first = [{ text: UI.t('more.recipe'), tap: function () { UI.sheets.open('recipe'); } }];
+    if (!omitted.history) first.push({ text: UI.t('more.history'), tap: function () { UI.sheets.open('history'); } });
+    body.appendChild(acts(first));
 
-    // «Сбросить: <место>»; in «Плёнка» the one thing it resets is «Сила», and the row says so
+    // «Сбросить: <место>» and «Сбросить всё», with the arrow of the panel; in «Плёнка» the one thing the place
+    // resets is «Сила», and the button says so
     var place = S.place(), isFilm = place.id === 'film';
     var what = isFilm ? UI.label('strength', S.film()) : place.label;
     var dirty = isFilm ? S.isModified('strength') : S.placeModified(place.id);
     var said = isFilm ? 'reset.strength' : 'reset.' + String(place.labelId || '').replace('place.', '');
-    var reset = row(UI.t('more.resetPlace', { place: what }), null, function () {
-      if (!S.resetPlace()) return;
-      UI.edge.message(UI.t(said), UI.t('act.undo'), function () { UI.state.undo(); });
-      drawMore();
-    }, 'is-main' + (dirty ? '' : ' is-inert'));
-    if (!dirty) reset.setAttribute('aria-disabled', 'true');
-    body.appendChild(reset);
+    body.appendChild(acts([
+      { text: what, icon: 'reset', label: UI.t('more.resetPlace', { place: what }), inert: !dirty, tap: function () {
+        if (!S.resetPlace()) return;
+        UI.edge.message(UI.t(said), UI.t('act.undo'), function () { UI.state.undo(); });
+        drawMore();
+      } },
+      { text: UI.t('more.all'), icon: 'reset', label: UI.t('more.resetAll'), inert: !S.anyModified(), tap: function () {
+        if (!S.resetAll()) return;
+        UI.edge.message(UI.t('reset.all'), UI.t('act.undo'), function () { UI.state.undo(); });
+        drawMore();
+      } }
+    ]));
 
+    // The file that «Сохранить» writes
+    body.appendChild(el('div', 'vw-rule'));
     if (noHost) {
       body.appendChild(el('p', 'vw-text t-word', UI.t('save.nohost.more')));
     } else {
-      body.appendChild(tiles(UI.t('more.size'), sizeTiles(), 'is-main vw-sizes'));
+      body.appendChild(tiles(UI.t('more.size'), sizeTiles(), 'vw-sizes'));
       var type = S.setting('exportType');
       body.appendChild(choice(UI.t('more.type'), ['jpeg', 'png'].map(function (t) {
         return { text: UI.t('more.type.' + t), on: type === t, mono: true,
                  tap: function () { S.setting('exportType', t); drawMore(); } };
-      }), 'is-main'));
+      })));
     }
 
+    // How the instrument behaves
     body.appendChild(el('div', 'vw-rule'));
-    body.appendChild(el('div', 'vw-caption t-label', UI.t('more.mock')));
-
     var ruler = S.setting('ruler');
     body.appendChild(choice(UI.t('more.ruler'), ['tape', 'needle'].map(function (r) {
       return { text: UI.t('more.ruler.' + r), on: ruler === r,
                tap: function () { S.setting('ruler', r); drawMore(); } };
     })));
-
     if (!omitted.click) body.appendChild(row(UI.t('more.click'), onOff(S.setting('click')), toggleClick));
     if (!omitted.hist) {
       body.appendChild(row(UI.t('more.hist'), onOff(S.setting('histogram')), function () {
@@ -526,23 +548,6 @@
         drawMore();
       }));
     }
-    if (!omitted.fs && !fsRefused && doc.fullscreenEnabled) {
-      body.appendChild(row(UI.t(doc.fullscreenElement ? 'more.fs.exit' : 'more.fs'), null, toggleFullscreen));
-    }
-
-    var speed = el('div', 'vw-row vw-speed t-word');
-    speed.appendChild(el('span', 'vw-row-l vw-speed-t', ''));
-    body.appendChild(speed);
-
-    var any = S.anyModified();
-    var all = row(UI.t('more.resetAll'), null, function () {
-      if (!S.resetAll()) return;
-      UI.edge.message(UI.t('reset.all'), UI.t('act.undo'), function () { UI.state.undo(); });
-      drawMore();
-    }, any ? '' : 'is-inert');
-    if (!any) all.setAttribute('aria-disabled', 'true');
-    body.appendChild(all);
-
     if (!omitted.font) {
       var ts = S.setting('textScale');
       body.appendChild(choice(UI.t('more.font'), [[1, '100'], [1.15, '115'], [1.3, '130']].map(function (f) {
@@ -550,16 +555,11 @@
                  tap: function () { S.setting('textScale', f[0]); drawMore(); resized(); } };
       })));
     }
-    if (!omitted.check) {
-      var chk = !!S.setting('check');
-      body.appendChild(row(UI.t('more.check'), onOff(chk), function () {
-        S.setting('check', !S.setting('check'));
-        drawMore();
-        resized();
-      }));
-      if (chk) body.appendChild(el('p', 'vw-cap vw-check t-label'));
+    if (!omitted.fs && !fsRefused && doc.fullscreenEnabled) {
+      body.appendChild(row(UI.t(doc.fullscreenElement ? 'more.fs.exit' : 'more.fs'), null, toggleFullscreen));
     }
 
+    body.appendChild(el('div', 'vw-rule'));
     body.appendChild(row(UI.t('more.how'), null, function () {
       listTop = body.scrollTop;
       card = true;
@@ -567,6 +567,21 @@
       body.scrollTop = 0;
       resized();
     }));
+
+    // For whoever builds the page: the times and the count of spoiled gestures. Shown with #dev in the address,
+    // and for as long as «Проверка» is on
+    var chk = !!S.setting('check');
+    if (!omitted.check && (dev || chk)) {
+      var speed = el('div', 'vw-row vw-speed t-word');
+      speed.appendChild(el('span', 'vw-row-l vw-speed-t', ''));
+      body.appendChild(speed);
+      body.appendChild(row(UI.t('more.check'), onOff(chk), function () {
+        S.setting('check', !S.setting('check'));
+        drawMore();
+        resized();
+      }));
+      if (chk) body.appendChild(el('p', 'vw-cap vw-check t-label'));
+    }
 
     // the page host's own controls, comments and sharing (the mockup is also published as a Claude artifact);
     // from a local server the two elements are unknown to the browser and do nothing. Each brings its 48 px box

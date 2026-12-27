@@ -71,6 +71,13 @@ label.vw-open { display: flex; justify-content: flex-start; padding: 6px 16px; t
 .vw-act { flex: 1 1 0; min-width: 0; min-height: 48px; box-sizing: border-box; padding: 4px 10px;
           border: 1px solid var(--line); color: var(--ink); text-align: center; cursor: pointer; }
 .vw-act.is-down { border-color: var(--tick); }
+.vw-act { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.vw-act.is-inert { color: var(--ink-3); cursor: default; }
+.vw-act-i { flex: none; display: flex; }
+.vw-act-t { min-width: 0; overflow-wrap: anywhere; }
+.vwb-more > .vw-actions:first-child { padding-top: 4px; }
+.vwb-more > .vw-actions + .vw-actions { padding-top: 0; }
+.vwb-more > .vw-rule { margin: 4px 0; }
 .vw-paste { display: block; width: calc(100% - 32px); margin: 0 16px 10px; box-sizing: border-box; min-height: 168px;
             padding: 10px 12px; border: 1px solid var(--line); border-radius: 0; background: var(--raise); color: var(--ink);
             caret-color: var(--safe); line-height: calc(20px * var(--ts)); resize: none; outline: none; appearance: none;

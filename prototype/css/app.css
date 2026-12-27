@@ -179,6 +179,7 @@ canvas { display: block; }
 #btn-reset, #btn-undo, #btn-redo { display: flex; align-items: center; justify-content: center; }
 #btn-reset { grid-column: 3; } #btn-undo { grid-column: 4; } #btn-redo { grid-column: 5; }
 #btn-reset.is-off { visibility: hidden; }                  /* the slot stays, so ↶ ↷ never move */
+#btn-reset.is-rest { color: var(--ink-3); }                /* the control in hand is as the film gives it: only the hold acts */
 #readout { grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
 .ro-label { display: block; white-space: nowrap; color: var(--ink-2);
             font: 500 calc(12px * var(--ts)) / 1.25 var(--f-text); }

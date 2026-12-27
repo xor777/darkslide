@@ -322,10 +322,19 @@
     });
     UI.press(D.about, { tap: function () { call('sheets', 'open', 'label'); } });
     UI.press(D.strength, { tap: function () { UI.state.select('film', 'strength'); } });
+    // The arrow stands while anything is changed. A tap resets the control in hand; where that one is as the film
+    // gives it, the tap says what a hold does. A hold resets every correction, and the line offers the way back.
     UI.press(D.reset, {
       tap: function () {
+        var sel = UI.state.frame.sel, own = !(sel.place === 'film' && sel.control === 'film') && UI.state.isModified(sel.control);
+        if (!own) { UI.edge.note(UI.t('hint.all')); return; }
         call('ruler', 'reset');
-        if (modeNow === 'tape') UI.edge.hint('reset');      // it speaks of the ruler: over the paper tiles there is none
+        // the first speaks of the ruler (over the paper tiles there is none), the second of the hold
+        if (!(modeNow === 'tape' && UI.edge.hint('reset'))) UI.edge.hint('all');
+      },
+      hold: function () {
+        if (!UI.state.resetAll()) return;
+        UI.edge.message(UI.t('reset.all'), UI.t('act.undo'), function () { UI.state.undo(); });
       }
     });
     UI.press(D.undo, {
@@ -353,7 +362,8 @@
       D.roWord.classList.toggle('is-range', !!typing);
       D.caret.hidden = !typing;
     }
-    D.reset.classList.toggle('is-off', film || !st.isModified(id));
+    D.reset.classList.toggle('is-off', !st.anyModified());
+    D.reset.classList.toggle('is-rest', film || !st.isModified(id));
     renderHistory();
   }
 
@@ -548,7 +558,8 @@
       var ctl = UI.control(v.id, st.film());
       if (ctl && (ctl.face || ctl.faceOf)) (ctl.faceOf ? c.face1 : c.face0).classList.toggle('is-mod', st.isModified(v.id));
     }
-    D.reset.classList.toggle('is-off', (sel.place === 'film' && sel.control === 'film') || !st.isModified(sel.control));
+    D.reset.classList.toggle('is-off', !st.anyModified());
+    D.reset.classList.toggle('is-rest', (sel.place === 'film' && sel.control === 'film') || !st.isModified(sel.control));
     renderRail();
   }
 
