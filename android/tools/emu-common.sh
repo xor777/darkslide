@@ -3,11 +3,11 @@ set -euo pipefail
 SDK="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 ADB_BIN="$SDK/platform-tools/adb"
 EMULATOR_BIN="$SDK/emulator/emulator"
-AVD="${EMU_AVD:-proyavka_api35}"   # the AVD of this project (it keeps the working title); EMU_AVD names another one
+AVD="${EMU_AVD:-darkslide_api35}"   # the AVD of this project (docs/build.md says how to make it); EMU_AVD names another one
 PORT="${EMU_PORT:-5580}"
 SERIAL="emulator-$PORT"
 APP=app.darkslide
-LOG_DIR="${TMPDIR:-/tmp}"; LOG_DIR="${LOG_DIR%/}/proyavka-emulator-$PORT"
+LOG_DIR="${TMPDIR:-/tmp}"; LOG_DIR="${LOG_DIR%/}/darkslide-emulator-$PORT"
 
 say() { echo "[$(basename "$0")] $*"; }
 die() { say "error: $*" >&2; exit 1; }
