@@ -18,7 +18,7 @@ import kotlin.math.pow
  * The brightness layer of an HDR photo. A phone writes such a photo as an ordinary picture and a second, small one that
  * says where and how much brighter a screen with headroom shows it (a gain map). The picture is developed as ever; the
  * photo's layer goes into the saved JPEG beside it, so the lamps of the file light the screen as the lamps of the photo do.
- * A trial: the layer knows nothing of what the film did to the picture (its glow, its shoulder).
+ * The layer knows nothing of what the film did to the picture (its glow, its shoulder).
  */
 
 private val LUMA = floatArrayOf(.2126f, .7152f, .0722f)
