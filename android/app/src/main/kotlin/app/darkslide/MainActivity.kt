@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         Shell.boot(this, savedInstanceState)
+        debugStart()
         window.decorView.setOnApplyWindowInsetsListener { v, insets -> Page.measure(this); v.onApplyWindowInsets(insets) }
         Feel.attach(window.decorView)
         setContent { Screen() }

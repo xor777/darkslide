@@ -1,6 +1,8 @@
 package app.darkslide
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
 import android.util.Log
 import android.view.Choreographer
 import app.darkslide.core.State
@@ -32,6 +34,24 @@ import kotlin.concurrent.thread
  * engine asks for two thumbnails, the histogram and the render scale and logs what came. mode keypad shows the keypad's rows, mode tape ends them. A name unknown here is looked up in Debug (the modules' commands).
  * state writes one line about the page to the log (tag darkslide).
  */
+private var started = false
+
+/**
+ * Once in a process, when the page is ready: a build made with -Pmodel=profile draws the films by their measured profiles
+ * from the start, also after the system has ended the process and brings the page back. The extra "model" still changes it.
+ */
+fun debugStart() {
+    if (started) return
+    started = true
+    try {
+        val meta = Shell.app.packageManager.getApplicationInfo(Shell.app.packageName, PackageManager.GET_META_DATA).metaData
+        if (meta?.getString("darkslide.model") != "profile") return
+        if (FilmDebug.model(Bundle().apply { putString("model", "profile") }, Stage.engine)) UI.emit("engine", "model")
+    } catch (e: Exception) {
+        Log.w("darkslide", "the build's own model was not set", e)
+    }
+}
+
 fun debugIntent(intent: Intent) {
     // thumbnails and neighbours are kept by the model they were drawn by: they look again
     if (FilmDebug.model(intent.extras, Stage.engine)) UI.emit("engine", "model")

@@ -3,4 +3,9 @@
 
     <!-- Only here: with it all roads of the touch feedback can be tried on the phone (feel/Feel.kt). The release has none. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application>
+        <!-- What the films are drawn by when a process starts: hand, or profile in a build made with -Pmodel=profile (DebugIntent.kt). -->
+        <meta-data android:name="darkslide.model" android:value="${model}" />
+    </application>
 </manifest>
