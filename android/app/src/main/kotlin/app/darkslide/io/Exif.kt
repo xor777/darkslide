@@ -103,6 +103,57 @@ fun writeFacts(file: File, facts: PhotoFacts?, w: Int, h: Int) {
     // it copies the file to «temp…tmp» first and leaves that copy behind when room runs out
     try { e.saveAttributes() } catch (x: Throwable) { tmp.listFiles { d, n -> copyName(d, n) && n !in before }?.forEach { it.delete() }; throw x }
     facts?.exposure?.let { (n, d) -> patchExposure(file, n, d) }
+    patchPictureList(file)
+}
+
+/**
+ * A JPEG with a brightness layer is two pictures in one file and a list of them (MPF) in the first. ExifInterface puts its
+ * block before all else of the first picture and leaves the list as it was: the second picture is still found, its distance
+ * is counted from the list itself, but the size of the first is the old one. The true one goes in here.
+ */
+private fun patchPictureList(file: File) = RandomAccessFile(file, "rw").use { f ->
+    if (f.length() < 4 || f.readUnsignedShort() != 0xFFD8) return@use
+    var at = 2L
+    while (at + 12 < f.length()) {
+        f.seek(at)
+        val marker = f.readUnsignedShort()
+        val size = f.readUnsignedShort()
+        if (marker == 0xFFDA || marker shr 8 != 0xFF) return@use               // the picture begins
+        if (marker == 0xFFE2 && size > 16) {
+            val body = ByteArray(size - 2)
+            f.readFully(body)
+            if (String(body, 0, 4, Charsets.US_ASCII) == "MPF\u0000") {
+                val list = body.copyOfRange(4, body.size)
+                val (where, true_) = firstSize(list, at + 8, f.length()) ?: return@use
+                f.seek(at + 8 + where)
+                f.write(ByteBuffer.allocate(4).order(orderOf(list)).putInt(true_).array())
+                return@use
+            }
+        }
+        at += size + 2L
+    }
+}
+
+private fun orderOf(tiff: ByteArray) = if (tiff[0] == 'I'.code.toByte()) ByteOrder.LITTLE_ENDIAN else ByteOrder.BIG_ENDIAN
+
+/**
+ * In the list of pictures [list], which stands at [at] of a file of [length] bytes: where the size of the first picture is
+ * written, and what it is: the first one ends where the second begins. Null when the list is not of two pictures, points
+ * outside the file or says the truth already.
+ */
+internal fun firstSize(list: ByteArray, at: Long, length: Long): Pair<Int, Int>? {
+    if (list.size < 8) return null
+    val b = ByteBuffer.wrap(list).order(orderOf(list))
+    val ifd = b.getInt(4)
+    if (ifd < 8 || ifd + 2 > list.size) return null
+    val count = b.getShort(ifd).toInt() and 0xFFFF
+    val entry = (0 until count).map { ifd + 2 + it * 12 }.firstOrNull { it + 12 <= list.size && (b.getShort(it).toInt() and 0xFFFF) == 0xB002 } ?: return null
+    val pictures = b.getInt(entry + 4) / 16
+    val table = b.getInt(entry + 8)
+    if (pictures != 2 || table < 8 || table + 32 > list.size) return null
+    val second = at + (b.getInt(table + 16 + 8).toLong() and 0xFFFFFFFFL)        // counted from the list's first byte
+    if (second <= at + list.size || second + (b.getInt(table + 16 + 4).toLong() and 0xFFFFFFFFL) > length) return null
+    return if (b.getInt(table + 4).toLong() == second) null else (table + 4) to second.toInt()
 }
 
 /** ExifInterface keeps the exposure time in ten thousandths, which makes 1/10000 of 1/8000: the photo's own fraction goes in after it. */

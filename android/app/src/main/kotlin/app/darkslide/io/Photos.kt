@@ -55,7 +55,10 @@ fun openPhoto(resolver: ContentResolver, uri: Uri): Photo {
     }
 }
 
-/** Decodes upright (ImageDecoder applies the EXIF orientation) into sRGB, on white where the file is transparent. [check] may throw. Blocking. */
+/**
+ * Decodes upright (ImageDecoder applies the EXIF orientation) into sRGB, on white where the file is transparent. The brightness
+ * layer of an HDR photo comes with the bitmap, turned and scaled as the picture is (Bitmap.getGainmap). [check] may throw. Blocking.
+ */
 fun decode(
     resolver: ContentResolver,
     uri: Uri,
@@ -79,6 +82,7 @@ fun decode(
     if (bitmap.config == Bitmap.Config.ARGB_8888) return Photo(bitmap, reduced, full.w, full.h)
     // 16-bit files decode to half floats; the engine takes eight bits
     val plain = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: throw IOException("no memory for the photo")
+    if (bitmap.hasGainmap() && !plain.hasGainmap()) plain.gainmap = bitmap.gainmap       // the brightness layer goes with the picture (Hdr.kt)
     bitmap.recycle()
     return Photo(plain, reduced, full.w, full.h)
 }
@@ -96,23 +100,43 @@ private class Leaving(private val out: OutputStream, private val off: () -> Bool
     private inline fun tried(write: () -> Unit) = try { write() } catch (e: IOException) { if (refused == null) refused = e; throw e }
 }
 
-/** Packs the picture with its facts into [file]. JPEG at quality 95 (sRGB) or PNG. Blocking; [off] stops it with a CancellationException. */
-fun pack(file: File, bitmap: Bitmap, png: Boolean, facts: PhotoFacts?, off: () -> Boolean) {
-    val out = Leaving(file.outputStream().buffered(1 shl 16), off)
-    val ok = try {
-        out.use {
-            if (png) {
-                writePng(it, bitmap.width, bitmap.height) { px, y, n -> bitmap.getPixels(px, 0, bitmap.width, 0, y, bitmap.width, n) }
-                true
-            } else bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
+/**
+ * Packs the picture with its facts into [file]. JPEG at quality 95 (sRGB) or PNG. A JPEG takes the picture's brightness layer
+ * with it (Bitmap.getGainmap; the platform writes an Ultra HDR file); true when the file has one. Blocking; [off] stops it
+ * with a CancellationException.
+ */
+fun pack(file: File, bitmap: Bitmap, png: Boolean, facts: PhotoFacts?, off: () -> Boolean): Boolean {
+    var refused: IOException? = null
+    fun once(): Boolean {
+        val out = Leaving(file.outputStream().buffered(1 shl 16), off)
+        return try {
+            out.use {
+                if (png) {
+                    writePng(it, bitmap.width, bitmap.height) { px, y, n -> bitmap.getPixels(px, 0, bitmap.width, 0, y, bitmap.width, n) }
+                    true
+                } else bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)
+            }
+        } catch (e: IOException) {
+            if (off()) throw CancellationException("stopped")
+            throw e
+        } finally {
+            refused = out.refused
         }
-    } catch (e: IOException) {
-        if (off()) throw CancellationException("stopped")
-        throw e
     }
+    var bright = !png && bitmap.hasGainmap()
+    var ok = once()
     if (off()) throw CancellationException("stopped")
-    if (!ok) throw IOException("the picture could not be packed", out.refused)
+    if (!ok && bright && refused == null) {
+        // a layer the platform does not pack must not cost the picture: the file is an ordinary one then
+        Log.w("darkslide", "the picture was not packed with its brightness layer; packing it without")
+        bitmap.gainmap = null
+        bright = false
+        ok = once()
+        if (off()) throw CancellationException("stopped")
+    }
+    if (!ok) throw IOException("the picture could not be packed", refused)
     writeFacts(file, facts, bitmap.width, bitmap.height)
+    return bright
 }
 
 /**

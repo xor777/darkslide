@@ -482,18 +482,20 @@ object Io {
         badOpen = false
         val photo = own.takeIf { State.frameId == "own" }
         val print = Roll.printing()
-        take(Slip(photo?.shot?.key ?: State.frameId, photo?.shot?.uri, UI.toEngine(State.frame), State.settings.exportEdge, State.settings.exportType == "png",
-            photo?.facts, photo?.thin == false, print), Stage.engine.run { !isLost() && hasSource() })
+        val png = State.settings.exportType == "png"
+        take(Slip(photo?.shot?.key ?: State.frameId, photo?.shot?.uri, UI.toEngine(State.frame), State.settings.exportEdge, png,
+            photo?.facts, photo?.thin == false, print, if (png) 0 else Hdr.level), Stage.engine.run { !isLost() && hasSource() })
     }
 
     /** The frame that was asked for and does not stand on the stage yet. */
     private fun ahead(shot: Shot) {
         val edge = State.settings.exportEdge
         val png = State.settings.exportType == "png"
+        val hdr = if (png) 0 else Hdr.level
         val fresh = Loaded.fresh()
         Shell.scope.launch {
             val (print, look) = Roll.printing(shot, fresh) ?: return@launch failed(null)
-            take(Slip(shot.key, shot.uri, look, edge, png, print = print), !Stage.engine.isLost())
+            take(Slip(shot.key, shot.uri, look, edge, png, print = print, hdr = hdr), !Stage.engine.isLost())
         }
     }
 
@@ -609,19 +611,20 @@ object Io {
             val t2 = now()
             val w = picture.width
             val h = picture.height
+            var bright = false
             val number = withContext(Dispatchers.IO) {
-                try { pack(file, picture, s.png, facts) { r.off } } finally { picture.recycle() }
+                try { bright = pack(file, picture, s.png, facts) { r.off } } finally { picture.recycle() }
                 nextNumber(State.settings.exportSeq, savedNames(resolver))
             }
             val name = fileName(s.look.film?.id.orEmpty(), s.look.paper?.id, number, s.png)
             delay(t2 + DWELL - now())
             val bytes = file.length()
             withContext(Dispatchers.IO) { publish(resolver, file, name, s.png, facts?.taken, facts?.zoned == true) { r.gate.compareAndSet(0, 1) } }
-            Log.i("darkslide", "saved $name: $w x $h, $bytes bytes; print ${t1 - t0} ms, all ${now() - t0} ms; of ${s.key}, ${saves.left} waiting")
+            Log.i("darkslide", "saved $name: $w x $h, $bytes bytes, hdr ${if (bright) s.hdr else 0}; print ${t1 - t0} ms, all ${now() - t0} ms; of ${s.key}, ${saves.left} waiting")
             State.setting("exportSeq", number)
             s.print?.let(Roll::printed)
             over(true)
-            saved(UI.t("save.ok", "w" to w, "h" to h, "type" to if (s.png) "PNG" else "JPEG"))
+            saved(UI.t("save.ok", "w" to w, "h" to h, "type" to if (s.png) "PNG" else if (bright) "HDR" else "JPEG"))
         } catch (e: Throwable) {                     // OutOfMemoryError included
             if (r.off) return                        // stopped: said and tidied there
             if (run === r) over(false)
@@ -651,7 +654,7 @@ object Io {
             val source = mine ?: screen?.let { Source(it.source.base as Bitmap) } ?: throw FileNotFoundException("nothing is there of ${s.key}")
             val facts = if (s.told || s.uri == null) s.facts else withContext(Dispatchers.IO) { readFacts(Shell.app.contentResolver, Uri.parse(s.uri)) }
             // the engine takes its values at the call: the tap's, then at once what the screen had
-            return coroutineScope {
+            val picture = coroutineScope {
                 val was = engine.getLook()
                 val params = engine.getParams()
                 val strength = engine.getStrength()
@@ -661,7 +664,12 @@ object Io {
                 engine.setParams(params)
                 engine.setStrength(strength)
                 job.await()
-            } to facts
+            }
+            // the photo's brightness layer goes into the file as it is: the photo must still be there for that
+            if (s.hdr > 0) try {
+                withContext(Dispatchers.Default) { Hdr.carry(source.base, picture, s.hdr, s.look.film?.type == "bw") }
+            } catch (e: CancellationException) { picture.recycle(); throw e }
+            return picture to facts
         } finally {
             mine?.run { base.recycle(); emissive?.recycle() }
         }

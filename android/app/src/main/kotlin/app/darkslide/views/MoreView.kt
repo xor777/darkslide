@@ -25,6 +25,7 @@ import app.darkslide.core.has
 import app.darkslide.core.label
 import app.darkslide.core.paras
 import app.darkslide.core.t
+import app.darkslide.io.Hdr
 import app.darkslide.shell.Back
 import app.darkslide.shell.Check
 import app.darkslide.shell.Edge
@@ -75,6 +76,8 @@ internal object MoreView {
         Tiles(UI.t("more.size"), sizes(), mono = true, across = 2)
         val type = settled { State.settings.exportType }
         Choice(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, mono = true)
+        // how much of an HDR photo's brightness the file keeps; a PNG has no place for it
+        if (type == "jpeg") Choice(UI.t("more.hdr"), Hdr.LEVELS.map { n -> Tile(UI.t("more.hdr.$n"), n == Hdr.level) { Hdr.level = n } }, mono = true)
 
         // How the instrument behaves
         Rule()

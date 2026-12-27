@@ -8,14 +8,15 @@ import app.darkslide.roll.Roll
 /**
  * All that a file is made of, as it stood at the tap: nothing of it changes with the frame in hand. [key]: of a photo of the roll,
  * whose address is [uri], or the id of a demo frame. [edge]: the long side of the file, 0 for the photo's own. [facts]: what the
- * photo says of itself, if that was [told] by then; else the print asks the photo.
+ * photo says of itself, if that was [told] by then; else the print asks the photo. [hdr]: percent of the photo's brightness
+ * layer that the file keeps (Hdr.kt), 0 for none.
  */
 internal class Slip(
     val key: String, val uri: String?, val look: EngineLook, val edge: Int, val png: Boolean,
-    val facts: PhotoFacts? = null, val told: Boolean = false, val print: Roll.Print? = null,
+    val facts: PhotoFacts? = null, val told: Boolean = false, val print: Roll.Print? = null, val hdr: Int = 0,
 ) {
     /** The same file would come of it. */
-    fun same(o: Slip) = key == o.key && edge == o.edge && png == o.png && look.film?.id == o.look.film?.id && look.paper?.id == o.look.paper?.id &&
+    fun same(o: Slip) = key == o.key && edge == o.edge && png == o.png && hdr == o.hdr && look.film?.id == o.look.film?.id && look.paper?.id == o.look.paper?.id &&
         look.strength == o.look.strength && look.params == o.look.params
 }
 

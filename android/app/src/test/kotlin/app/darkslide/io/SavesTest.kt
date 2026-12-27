@@ -37,6 +37,14 @@ class SavesTest {
         assertFalse("another film is another file", s.same(slip("a")))
     }
 
+    @Test fun anotherShareOfTheBrightnessLayerIsAnotherFile() {
+        val look = UI.toEngine(model.frame)
+        val plain = Slip("a", "content://x/a", look, 0, false)
+        assertTrue(plain.same(Slip("a", "content://x/a", look, 0, false)))
+        assertFalse(plain.same(Slip("a", "content://x/a", look, 0, false, hdr = 100)))
+        assertFalse(Slip("a", "content://x/a", look, 0, false, hdr = 50).same(Slip("a", "content://x/a", look, 0, false, hdr = 100)))
+    }
+
     @Test fun theSameFileIsWaitedForOnce() {
         assertTrue(saves.take(slip("a")))
         assertFalse("tapped again, nothing changed", saves.take(slip("a")))
