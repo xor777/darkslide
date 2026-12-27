@@ -9,6 +9,10 @@
  *
  * what: screen (the canvas), worked (the canvas with every control moved, half a look and a trace of compare), export
  * (1300 px, two tiles), histogram, thumb; '8-bit' before it: the glow in 8-bit targets.
+ *
+ * And "<scene> painted base", "<scene> painted emissive": the scene itself, as a texture takes its two canvases. Chrome
+ * does not paint a scene alike to the bit every time (dev/profile-test.js says how often and what follows), so two pages
+ * can be held against each other only where these agree.
  */
 (async function () {
   var FilmLab = window.FilmLab, out = {};
@@ -20,12 +24,28 @@
     out[name] = Array.from(new Uint8Array(sum), function (b) { return (b + 256).toString(16).slice(1); }).join('');
   }
 
+  // a context of its own, so that the engine's is left as the engine keeps it
+  var scratch = document.createElement('canvas').getContext('webgl2'), target = scratch.createFramebuffer();
+  function painted(layer) {
+    var tex = scratch.createTexture(), px = new Uint8Array(layer.width * layer.height * 4);
+    scratch.bindTexture(scratch.TEXTURE_2D, tex);
+    scratch.texImage2D(scratch.TEXTURE_2D, 0, scratch.RGBA8, scratch.RGBA, scratch.UNSIGNED_BYTE, layer);
+    scratch.bindFramebuffer(scratch.FRAMEBUFFER, target);
+    scratch.framebufferTexture2D(scratch.FRAMEBUFFER, scratch.COLOR_ATTACHMENT0, scratch.TEXTURE_2D, tex, 0);
+    scratch.readPixels(0, 0, layer.width, layer.height, scratch.RGBA, scratch.UNSIGNED_BYTE, px);
+    scratch.deleteTexture(tex);
+    return px;
+  }
+
   for (var s = 0; s < FilmLab.scenes.length; s++) for (var mode = 0; mode < 2; mode++) {
     var scene = FilmLab.scenes[s], before = scene.id + (mode ? ' 8-bit ' : ' '), canvas = document.createElement('canvas');
     canvas.width = scene.width > scene.height ? 640 : 480;
     canvas.height = Math.round(canvas.width * scene.height / scene.width);
     var engine = FilmLab.createEngine(canvas, { glowFormat: mode ? 'rgba8' : undefined }), gl = canvas.getContext('webgl2');
-    engine.setSource(scene.render());
+    var source = scene.render();
+    engine.setSource(source);
+    await note(before + 'painted base', painted(source.base));
+    await note(before + 'painted emissive', painted(source.emissive));
 
     // the canvas keeps no frame: drawn and read in one task
     var screen = function () {

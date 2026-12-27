@@ -170,14 +170,33 @@ part('Bytes of films that stay with the model hand', function () {
     save('readback-' + name + '.json', JSON.parse(p.values[0]));
     return JSON.parse(p.values[0]);
   }
-  var before = /\.json$/.test(baseline) ? JSON.parse(fs.readFileSync(baseline, 'utf8')) : all('baseline', '', path.resolve(baseline));
-  var off = all('off', ''), on = all('on', '#model=profile');
+  /*
+   * Chrome does not paint a scene alike to the bit every time. Seen on a busy machine: about one painting of the night
+   * scene in 600 differs in a pixel or two of one small spot, by one step as a rule and once by nine; the same canvas
+   * uploaded twice never differed. The pictures made from such a painting differ without the engine's doing. So every
+   * page also says what it was given, and pages that were given different scenes are loaded again. A difference
+   * between pages with the same scenes is the engine's at once.
+   */
+  function isPainted(k) { return / painted \w+$/.test(k); }
+  function pictures(r) { return Object.keys(r).filter(function (k) { return k !== 'renderer' && !isPainted(k); }); }
+  var before, off, on, painted, moved, loads = 0;
+  do {
+    before = /\.json$/.test(baseline) ? JSON.parse(fs.readFileSync(baseline, 'utf8')) : all('baseline', '', path.resolve(baseline));
+    off = all('off', '');
+    on = all('on', '#model=profile');
+    painted = Object.keys(off).filter(isPainted);
+    // a file of read-backs made before the pages said this has nothing to hold them against
+    moved = painted.filter(function (k) { return on[k] !== off[k] || (k in before && before[k] !== off[k]); });
+    if (moved.length) console.log('      painted differently in one of the pages: ' + moved.join(', '));
+  } while (moved.length && ++loads < 3);
+  ok('the pages were given the same scenes: ' + painted.length + ' paintings', painted.length > 0 && moved.length === 0,
+    moved.length ? 'three loads, never alike: ' + moved.join(', ') : loads ? 'at load ' + (loads + 1) : '');
   var hand = FilmLab.films.filter(function (f) { return ['trix400', 'hp5', 'tmax100', 'acros2', 'doublex'].indexOf(f.id) >= 0; }).map(function (f) { return f.id; });
-  var names = Object.keys(before).filter(function (k) { return k !== 'renderer'; });
+  var names = pictures(before);
   var kept = names.filter(function (k) { return hand.indexOf(k.split(' ').pop().split('/')[0]) >= 0; });
   function wrong(a, list) { return list.filter(function (k) { return a[k] !== before[k]; }); }
   var w1 = wrong(off, names), w2 = wrong(on, kept), same = names.filter(function (k) { return kept.indexOf(k) < 0 && on[k] === before[k]; });
-  ok('every film without the switch: ' + names.length + ' read-backs', w1.length === 0 && Object.keys(off).length === Object.keys(before).length, w1.length + ' differ ' + w1.slice(0, 5).join(', '));
+  ok('every film without the switch: ' + names.length + ' read-backs', w1.length === 0 && pictures(off).length === names.length, w1.length + ' differ ' + w1.slice(0, 5).join(', '));
   ok(hand.length + ' films that stay hand, with the switch: ' + kept.length + ' read-backs', w2.length === 0 && kept.length > 0, w2.length + ' differ ' + w2.slice(0, 5).join(', '));
   ok('and the switch does change every other film', same.length === 0, same.length + ' of ' + (names.length - kept.length) + ' unchanged ' + same.slice(0, 5).join(', '));
 });
