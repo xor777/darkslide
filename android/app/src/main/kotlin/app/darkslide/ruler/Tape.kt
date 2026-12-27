@@ -43,7 +43,6 @@ import app.darkslide.core.UI
 import app.darkslide.core.scale
 import app.darkslide.core.t
 import app.darkslide.ruler.Ruler.ruling
-import app.darkslide.shell.Edge
 import app.darkslide.shell.Ico
 import app.darkslide.shell.Layout
 import app.darkslide.shell.Live
@@ -148,14 +147,16 @@ private fun Middle(L: Layout) {
         ) { Ruler.redraw; tape(rows, numerals) }
         if (rows.phone) {
             Number(L, rows, measurer)
-            if (settled(id) { State.isModified(id) }) {
+            // it stands while anything is changed, and is pale where the control in hand is as the film gives it
+            if (settled { State.anyModified() }) {
+                val own = settled(id) { State.isModified(id) }
                 val p = rememberPress()
                 Box(
                     Modifier.align(Alignment.TopEnd).width(44.dp).height((rows.read + 2).dp)
-                        .press(p, UI.t("aria.reset")) { Ruler.reset(); Edge.hint("reset") }.padding(start = 10.dp),
+                        .press(p, UI.t("aria.reset"), hold = { Ruler.arrowHold() }) { Ruler.arrowTap() }.padding(start = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val ink = p.ink()
+                    val ink = p.ink(if (own) T.ink2 else T.ink3)
                     Ico("reset", { ink.value }, Modifier.offset(y = (rows.number - 5.5f - (rows.read + 2) / 2).dp))
                 }
             }

@@ -150,6 +150,32 @@ internal fun Actions(vararg list: Pair<String, () -> Unit>) {
     }
 }
 
+/** A button of [Acts]: a word, optionally a sign before it. [label] is what a screen reader says in place of the word. */
+internal class Act(val text: String, val icon: String? = null, val label: String? = null, val inert: Boolean = false, val tap: () -> Unit)
+
+/** Buttons side by side, of equal width, each a sign and a word; an inert one is pale and takes no touch. */
+@Composable
+internal fun Acts(vararg list: Act, top: Float = 6f) {
+    Row(Modifier.fillMaxWidth().padding(16.dp, top.dp, 16.dp, 8.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(6.dp)) {
+        for (a in list) {
+            val p = rememberPress()
+            Row(
+                Modifier.weight(1f).heightIn(min = 48.dp).fillMaxHeight().border(1.dp, if (p.down && !a.inert) T.tick else T.line)
+                    .press(p, a.label, inert = a.inert, scroll = true, tap = a.tap).padding(4.dp),
+                Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+            ) {
+                val ink = if (a.inert) ink3 else T.ink
+                if (a.icon != null) Ico(a.icon, { ink })
+                Txt(a.text, Type.word.free(), ink, Modifier.weight(1f, fill = false), wrap = true, align = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/** A hairline between the parts of a list. */
+@Composable
+internal fun Rule() = Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(T.line))
+
 /** The maker's mark. */
 @Composable
 internal fun Mark(modifier: Modifier) {

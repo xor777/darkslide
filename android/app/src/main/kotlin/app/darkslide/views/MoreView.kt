@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.darkslide.DEV_BUILD
 import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.has
@@ -65,30 +66,36 @@ internal object MoreView {
 
     @Composable
     private fun List() {
-        Line(UI.t("more.recipe"), main = true) { Sheets.open("recipe") }
-        Line(UI.t("more.history"), main = true) { Sheets.open("history") }
-        ResetPlace()
+        // The frame: what is done with it. Two rows of two, all four in sight when the sheet opens.
+        Acts(Act(UI.t("more.recipe")) { Sheets.open("recipe") }, Act(UI.t("more.history")) { Sheets.open("history") }, top = 4f)
+        Resets()
 
-        Tiles(UI.t("more.size"), sizes(), main = true, mono = true, across = 2)
+        // The file that «Сохранить» writes
+        Rule()
+        Tiles(UI.t("more.size"), sizes(), mono = true, across = 2)
         val type = settled { State.settings.exportType }
-        Choice(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, main = true, mono = true)
+        Choice(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, mono = true)
 
-        Box(Modifier.padding(top = 8.dp, bottom = 8.dp).fillMaxWidth().height(1.dp).background(T.line))
-
+        // How the instrument behaves
+        Rule()
         val ruler = settled { State.settings.ruler }
         Choice(UI.t("more.ruler"), listOf("tape", "needle").map { r -> Tile(UI.t("more.ruler.$r"), r == ruler) { State.setting("ruler", r) } })
         Switch("more.click", "click")
         Switch("more.hist", "histogram")
-        Speed()
-        val any = settled { State.anyModified() }
-        Line(UI.t("more.resetAll"), inert = !any) { if (State.resetAll() != null) undoable("reset.all") }
         val ts = settled { State.settings.textScale }
         Choice(UI.t("more.font"), listOf(1.0 to "100", 1.15 to "115", 1.3 to "130").map { (v, n) -> Tile(UI.t("more.font.$n"), v == ts) { State.setting("textScale", v) } }, mono = true)
-        Switch("more.check", "check")
-        if (Page.check) Check.counts.let { Caption(UI.t("check.line", "a" to it.cancelled, "b" to it.undone, "c" to it.savetouch)) }
 
+        Rule()
         Line(UI.t("more.how")) { open("how") }
         Line(UI.t("more.licences")) { open("fonts") }
+
+        // For whoever builds the app: the times and the count of spoiled gestures. In the debug build, and for as long as
+        // «Проверка» is on
+        if (DEV_BUILD || Page.check) {
+            Speed()
+            Switch("more.check", "check")
+            if (Page.check) Check.counts.let { Caption(UI.t("check.line", "a" to it.cancelled, "b" to it.undone, "c" to it.savetouch)) }
+        }
         Mark(Modifier.padding(16.dp, 16.dp, 16.dp, 12.dp))
     }
 
@@ -102,15 +109,23 @@ internal object MoreView {
 
     private data class Reset(val what: String, val dirty: Boolean, val said: String)
 
-    /** «Сбросить: Фактура»; in «Плёнка» the one thing it resets is «Сила», and the row says so. */
+    /**
+     * «Свет» and «Всё» under the arrow of the panel: the place that is open, and every correction. In «Плёнка» the one
+     * thing the place resets is «Сила», and the button says so.
+     */
     @Composable
-    private fun ResetPlace() {
+    private fun Resets() {
         val r = settled {
             val place = State.place()
             if (place.id == "film") Reset(UI.label("strength", State.film()), State.isModified("strength"), "reset.strength")
             else Reset(place.label, State.placeModified(place.id), "reset." + place.labelId.removePrefix("place."))
         }
-        Line(UI.t("more.resetPlace", "place" to r.what), main = true, inert = !r.dirty) { if (State.resetPlace() != null) undoable(r.said) }
+        val any = settled { State.anyModified() }
+        Acts(
+            Act(r.what, "reset", UI.t("more.resetPlace", "place" to r.what), inert = !r.dirty) { if (State.resetPlace() != null) undoable(r.said) },
+            Act(UI.t("more.all"), "reset", UI.t("more.resetAll"), inert = !any) { if (State.resetAll() != null) undoable("reset.all") },
+            top = 0f,
+        )
     }
 
     @Composable

@@ -20,6 +20,9 @@ import app.darkslide.shell.setPixelRatio
 import app.darkslide.stage.Stage
 import kotlinx.coroutines.launch
 
+/** True in the debug build: «Ещё» shows the rows for whoever builds the app (the times, «Проверка»). */
+const val DEV_BUILD = true
+
 /**
  * Tests without touches. FilmDebug's extras drive the engine past the model (the next change of the model puts its own
  * values back). The extra "ui" drives the interface: commands separated by ";", for example

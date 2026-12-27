@@ -147,9 +147,10 @@ private fun WindowRow(L: Layout, modifier: Modifier) {
         } else {
             ReadoutBox(L, Modifier.weight(1f).clearsEdge())
             val reset = rememberPress()
-            if (settled { State.isModified(State.frame.sel.control) }) {
-                WinButton(L, Modifier.width(48.dp).press(reset, UI.t("aria.reset")) { Ruler.reset(); Edge.hint("reset") }) {
-                    val ink = reset.ink()
+            if (settled { State.anyModified() }) {
+                val own = settled { State.isModified(State.frame.sel.control) }
+                WinButton(L, Modifier.width(48.dp).press(reset, UI.t("aria.reset"), hold = { Ruler.arrowHold() }) { Ruler.arrowTap() }) {
+                    val ink = reset.ink(if (own) T.ink2 else T.ink3)
                     Ico("reset", { ink.value })
                 }
             } else Spacer(Modifier.width(48.dp))          // the slot stays: ↶ ↷ never move

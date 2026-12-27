@@ -643,6 +643,25 @@ object Ruler {
         animate()
     }
 
+    /**
+     * A tap on the arrow ↺. It puts the control in hand back to what the film gives; where that one is there already
+     * (the arrow stands while anything is changed), the line says what a hold does.
+     */
+    fun arrowTap() {
+        val id = selected()
+        if (id == "film" || !State.isModified(id)) { Edge.note(UI.t("hint.all")); return }
+        reset()
+        if (!Edge.hint("reset")) Edge.hint("all")
+    }
+
+    /** A hold on the arrow ↺: every correction goes in one step, and the line offers the way back. */
+    fun arrowHold() {
+        closeKeypad()
+        if (dragging || State.resetAll() == null) return
+        Feel.play(Signal.LATCH)
+        Edge.message(UI.t("reset.all"), UI.t("act.undo")) { State.undo() }
+    }
+
     /** Opens or closes the keypad; false when the control has none. */
     fun keypad(open: Boolean): Boolean = if (open) openKeypad() else { closeKeypad(); true }
 
