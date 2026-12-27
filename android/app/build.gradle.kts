@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// For debug builds. -Pbeside=hdr makes one that stands beside the installed app instead of taking its place: its
+// application id is app.darkslide.hdr and its name on the launcher "Darkslide hdr".
+val beside = providers.gradleProperty("beside").orNull
+require(beside == null || Regex("[a-z][a-z0-9_]*").matches(beside)) { "-Pbeside takes a word of small letters and digits" }
+
 android {
     namespace = "app.darkslide"
     compileSdk = 36
@@ -13,9 +18,16 @@ android {
         targetSdk = 36
         versionCode = 7
         versionName = "0.7"
+        manifestPlaceholders["label"] = "@string/app_name"
     }
 
     buildTypes {
+        debug {
+            if (beside != null) {
+                applicationIdSuffix = ".$beside"
+                manifestPlaceholders["label"] = "Darkslide $beside"
+            }
+        }
         // The compact build: optimised by R8, not debuggable. Signed with the debug key on purpose: only the same
         // signature installs over a debug-signed build and keeps its data. A build for publication needs its own key.
         release {
