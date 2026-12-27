@@ -14,11 +14,16 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
+import android.opengl.GLES30
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
+import android.os.SystemClock
+import android.view.Display
 import android.view.Surface
+import android.view.SurfaceControl
+import java.util.function.Consumer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import kotlinx.coroutines.android.asCoroutineDispatcher
@@ -29,6 +34,17 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.coroutineContext
+import kotlin.math.pow
+
+/** What a check may turn on the bright layer (FilmDebug.bright). */
+internal class BrightKnobs {
+    /** Above 0: the headroom the screen is taken to give, whatever it says. */
+    @Volatile var ratio = 0f
+    /** Bits a channel of the layer's buffers: 8, 10, 16; 0: the first kind the device has. */
+    @Volatile var bits = 0
+    /** The layer is written in the primaries of Display P3, as the system's own pictures with headroom are. */
+    @Volatile var wide = true
+}
 
 /** The engine's own EGL: one ES 3.0 context, a 1 x 1 pbuffer to stay current without a window. */
 internal class Egl {
@@ -37,6 +53,13 @@ internal class Egl {
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var pbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
     private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    // The last pass of a picture brighter than white (BrightLayer) draws into buffers of more bits than the window's, which
+    // this context may not be made current with: it has a context of its own that shares this one's textures and programs.
+    private var brightConfig: EGLConfig? = null
+    private var brightContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var bright: EGLSurface = EGL14.EGL_NO_SURFACE
+    /** Bits a channel of the bright surface: 8, 10 or 16 (floats); 0 while there is none. */
+    var brightBits = 0; private set
 
     val hasContext: Boolean get() = context != EGL14.EGL_NO_CONTEXT
     val hasWindow: Boolean get() = window != EGL14.EGL_NO_SURFACE
@@ -103,6 +126,85 @@ internal class Egl {
         return makeCurrent()
     }
 
+    private fun configOf(bits: Int): EGLConfig? {
+        if (bits == 8) return config
+        val ext = EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS) ?: ""
+        if (bits == 16 && !ext.contains("EGL_EXT_pixel_format_float")) return null
+        val alpha = if (bits == 10) 2 else bits
+        val attribs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+            EGL14.EGL_RED_SIZE, bits, EGL14.EGL_GREEN_SIZE, bits, EGL14.EGL_BLUE_SIZE, bits, EGL14.EGL_ALPHA_SIZE, alpha,
+            EGL14.EGL_DEPTH_SIZE, 0, EGL14.EGL_STENCIL_SIZE, 0,
+            if (bits == 16) EGL_COLOR_COMPONENT_TYPE_EXT else EGL14.EGL_NONE, EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT,
+            EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(16)
+        val count = IntArray(1)
+        if (!EGL14.eglChooseConfig(display, attribs, 0, configs, 0, configs.size, count, 0)) return null
+        val v = IntArray(1)
+        // "at least": the first that has exactly these bits
+        return configs.take(count[0]).firstOrNull { c ->
+            c != null && EGL14.eglGetConfigAttrib(display, c, EGL14.EGL_RED_SIZE, v, 0) && v[0] == bits &&
+                EGL14.eglGetConfigAttrib(display, c, EGL14.EGL_ALPHA_SIZE, v, 0) && v[0] == alpha
+        }
+    }
+
+    /**
+     * A surface of [bits] a channel on [surface] for the last pass, of the first kind this device has when [bits] is 0:
+     * 10 bits, floats, then the window's own 8. False when there is none; the context is current again either way.
+     */
+    fun createBright(surface: Surface, bits: Int): Boolean {
+        destroyBright()
+        if (!hasContext || !surface.isValid) return false
+        for (b in if (bits == 0) intArrayOf(10, 16, 8) else intArrayOf(bits)) {
+            val c = configOf(b) ?: continue
+            if (brightContext != EGL14.EGL_NO_CONTEXT && c != brightConfig) {
+                EGL14.eglDestroyContext(display, brightContext)
+                brightContext = EGL14.EGL_NO_CONTEXT
+            }
+            if (brightContext == EGL14.EGL_NO_CONTEXT) {
+                brightContext = EGL14.eglCreateContext(display, c, context, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+                    ?: EGL14.EGL_NO_CONTEXT
+                if (brightContext == EGL14.EGL_NO_CONTEXT) { EGL14.eglGetError(); continue }
+                brightConfig = c
+            }
+            bright = try {
+                EGL14.eglCreateWindowSurface(display, c, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            } catch (e: RuntimeException) {
+                null
+            } ?: EGL14.EGL_NO_SURFACE
+            if (bright != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, bright, bright, brightContext)) {
+                brightBits = b
+                makeCurrent()
+                return true
+            }
+            Log.w(TAG, "EGL: no surface of $b bits for the bright layer (0x${EGL14.eglGetError().toString(16)})")
+            if (bright != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, bright)
+            bright = EGL14.EGL_NO_SURFACE
+            makeCurrent()
+        }
+        return false
+    }
+
+    val hasBright: Boolean get() = bright != EGL14.EGL_NO_SURFACE
+
+    /** The last pass's context on its surface; makeCurrent() goes back. */
+    fun makeBright(): Boolean = hasBright && EGL14.eglMakeCurrent(display, bright, bright, brightContext)
+
+    fun swapBright(): Int {
+        if (!hasBright) return EGL14.EGL_BAD_SURFACE
+        return if (EGL14.eglSwapBuffers(display, bright)) EGL14.EGL_SUCCESS else EGL14.eglGetError()
+    }
+
+    fun destroyBright() {
+        if (!hasBright) return
+        makeCurrent()
+        EGL14.eglDestroySurface(display, bright)
+        bright = EGL14.EGL_NO_SURFACE
+        brightBits = 0
+    }
+
     fun destroyWindow() {
         if (!hasWindow) return
         if (hasContext) EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
@@ -131,6 +233,12 @@ internal class Egl {
         if (display == EGL14.EGL_NO_DISPLAY) return
         EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         if (hasWindow) EGL14.eglDestroySurface(display, window)
+        if (hasBright) EGL14.eglDestroySurface(display, bright)
+        if (brightContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, brightContext)
+        bright = EGL14.EGL_NO_SURFACE
+        brightContext = EGL14.EGL_NO_CONTEXT
+        brightConfig = null
+        brightBits = 0
         if (pbuffer != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, pbuffer)
         if (hasContext) EGL14.eglDestroyContext(display, context)
         window = EGL14.EGL_NO_SURFACE
@@ -147,7 +255,11 @@ internal class Egl {
         }
     }
 
-    private companion object { const val TAG = "FilmEngine" }
+    private companion object {
+        const val TAG = "FilmEngine"
+        const val EGL_COLOR_COMPONENT_TYPE_EXT = 0x3339
+        const val EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT = 0x333B
+    }
 }
 
 /**
@@ -171,6 +283,12 @@ internal class GlFilmEngine(
     private var viewW = 0
     private var viewH = 0
     @Volatile private var mainSource: Source? = null
+    @Volatile private var bright = 0f
+    /** The headroom of the screen now, as a ratio to its white; 0 while the screen says it has none to give. */
+    @Volatile private var headroom = 0f
+    private var watched: Display? = null
+    private val headroomChanged = Consumer<Display> { d -> headroom = d.hdrSdrRatio; requestRender() }
+    internal val knobs = BrightKnobs()
     @Volatile private var released = false
     @Volatile private var lost = true
     @Volatile private var maxTexture = LookMaths.MAX_SOURCE_EDGE
@@ -181,6 +299,8 @@ internal class GlFilmEngine(
         val source: Source?, val film: Film, val paper: Paper?, val params: Params,
         val strength: Double, val compare: Double, val padding: Padding,
         val zoom: Double, val cx: Double, val cy: Double, val scale: Float,
+        /** The share of the picture's brightness layer to show, and the headroom the screen gives now (0: it has none to give). */
+        val bright: Float, val ratio: Float,
     )
 
     @Volatile private var shown: Shown? = null
@@ -195,6 +315,14 @@ internal class GlFilmEngine(
     /** A frame was asked for whose picture is still waiting for its upload. */
     private var frameOwed = false
     private var rSurface: Surface? = null
+    /** The SurfaceView's place among the layers of the screen: the bright layer becomes its child. */
+    private var rParent: SurfaceControl? = null
+    private var rLayer: BrightLayer? = null
+    /** The bright layer could not be made on this device: not tried again. */
+    private var brightOff = false
+    private var brightSaid = ""
+    private var brightSaidAt = 0L
+    @Volatile private var brightInfo = "off"
     private var contextSerial = 0
     private val renderPending = AtomicBoolean(false)
 
@@ -245,6 +373,7 @@ internal class GlFilmEngine(
             "backingStore" to "${size[0]}x${size[1]}",
             "source" to (rSource?.let { "${it.width}x${it.height} held ${it.heldEdge}" } ?: ""),
             "lost" to lost.toString(),
+            "bright" to brightInfo,
         )
     }
 
@@ -269,6 +398,7 @@ internal class GlFilmEngine(
         val v = view ?: return
         v.holder.removeCallback(this)
         view = null
+        unwatch()
         dropWindow()
         viewW = 0
         viewH = 0
@@ -276,6 +406,8 @@ internal class GlFilmEngine(
 
     private fun dropWindow() {
         runOnGl(2000) {
+            dropBright()
+            rParent = null
             rSurface = null
             egl.destroyWindow()
         }
@@ -283,11 +415,31 @@ internal class GlFilmEngine(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         val surface = holder.surface
+        val parent = view?.surfaceControl
         gl.post {
             rSurface = surface
+            rParent = parent
             if (!lost) egl.createWindow(surface)
         }
+        watch()
         requestRender()
+    }
+
+    /** Listens to the headroom of the screen the view is on. Main thread. */
+    private fun watch() {
+        val d = view?.display ?: return
+        if (watched === d) return
+        unwatch()
+        if (!d.isHdrSdrRatioAvailable) { headroom = 0f; return }
+        headroom = d.hdrSdrRatio
+        d.registerHdrSdrRatioChangedListener({ main.post(it) }, headroomChanged)
+        watched = d
+    }
+
+    private fun unwatch() {
+        watched?.let { runCatching { it.unregisterHdrSdrRatioChangedListener(headroomChanged) } }
+        watched = null
+        headroom = 0f
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -359,6 +511,10 @@ internal class GlFilmEngine(
 
     override fun setCompare(t: Float) {
         state.compare = if (t.isFinite()) t.coerceIn(0f, 1f) else 0f
+    }
+
+    override fun setBright(share: Float) {
+        if (share.isFinite()) bright = share.coerceIn(0f, 1f)
     }
 
     override fun setStrength(s: Float) {
@@ -444,6 +600,7 @@ internal class GlFilmEngine(
         shown = Shown(
             mainSource, state.film, state.paper, state.params, state.strength.toDouble(), state.compare.toDouble(),
             state.padding, state.zoom, state.cx, state.cy, state.renderScale,
+            bright, if (knobs.ratio > 0f) knobs.ratio else headroom,
         )
     }
 
@@ -478,15 +635,19 @@ internal class GlFilmEngine(
         } else {
             doubleArrayOf(0.0, 0.0, 0.0, 0.0)
         }
+        // a picture with a brightness layer, on a screen with headroom: the frame goes to the bright layer as well
+        val gain = src?.gain
+        val over = if (gain != null && s.bright > 0f && s.ratio > 0f) brightLayer(w, h) else null
+        val whole = rect.copyOf()
+        var frame: GlRenderer.Target? = null
         try {
             var bw = w
             var bh = h
-            var low: GlRenderer.Target? = null
             if (s.scale < 1f && src != null) {
                 // fewer pixels: drawn into a smaller target of the same proportions, then stretched
                 bw = maxOf(1, Math.round(w * s.scale))
                 bh = maxOf(1, Math.round(h * s.scale))
-                low = renderer.reducedTarget(bw, bh)
+                frame = renderer.reducedTarget(bw, bh)
                 val sx = bw / w.toDouble()
                 val sy = bh / h.toDouble()
                 val full = LookMaths.placeExact(w, h, src.width, src.height, s.zoom, s.cx, s.cy, s.padding)
@@ -494,21 +655,109 @@ internal class GlFilmEngine(
                 rect[1] = LookMaths.jsRound(full[1] * sy)
                 rect[2] = full[2] * sx
                 rect[3] = full[3] * sy
+            } else if (over != null) {
+                frame = renderer.reducedTarget(w, h)        // the last pass reads the frame as a texture
             } else {
                 renderer.dropReduced()
             }
             renderer.render(
-                src, s.film, s.paper, s.params, low?.fbo ?: 0, bw, bh, rect, flipY = true, background = BACKGROUND,
+                src, s.film, s.paper, s.params, frame?.fbo ?: 0, bw, bh, rect, flipY = true, background = BACKGROUND,
                 original = LookMaths.originalShare(s.strength, s.compare),
             )
-            if (low != null) renderer.stretchToWindow(low, w, h)
+            if (frame != null) renderer.stretchToWindow(frame, w, h)
         } catch (e: Throwable) {
             Log.e(TAG, "a frame failed: ${e.message}", e)
             return
         }
         val code = egl.swap()
+        if (code == EGL14.EGL_SUCCESS && over != null && frame != null && src != null && gain != null) {
+            // no buffer free: this frame stays under the layer, and is drawn again when the screen gives one back
+            if (over.room() && !brighten(over, frame, w, h, src, gain, whole, s)) dropBright(off = true)
+        } else if (rLayer?.shown == true) {
+            rLayer?.hide()                                  // after the ordinary frame is on its way
+            say("off")
+        }
         lastFrameMs = (System.nanoTime() - t0) / 1e6f
         if (code != EGL14.EGL_SUCCESS) eglFailed(code)
+    }
+
+    /** The bright layer of this window, made when first asked for; null when this device gives none. Render thread. */
+    private fun brightLayer(w: Int, h: Int): BrightLayer? {
+        if (brightOff) return null
+        rLayer?.let { if (it.w == w && it.h == h && (knobs.bits == 0 || knobs.bits == egl.brightBits)) return it }
+        dropBright()
+        val parent = rParent?.takeIf { it.isValid } ?: return null
+        var made: BrightLayer? = null
+        try {
+            made = BrightLayer(parent, w, h, gl) { postFrame() }
+            if (!egl.createBright(made.surface, knobs.bits)) throw FilmEngineException("no surface for it")
+            rLayer = made
+            return made
+        } catch (e: Throwable) {
+            made?.release()
+            egl.makeCurrent()
+            if (knobs.bits != 0) {
+                // a check asked for buffers this device has not: back to its own choice
+                Log.w(TAG, "bright: no layer of ${knobs.bits} bits: ${e.message}")
+                knobs.bits = 0
+                return brightLayer(w, h)
+            }
+            Log.w(TAG, "bright: no layer on this device: ${e.message}")
+            brightOff = true
+            brightInfo = "none on this device"
+            return null
+        }
+    }
+
+    /**
+     * The last pass: the developed frame under the brightness layer of the picture, into the bright layer, written for the
+     * headroom the screen gives now. False when the layer failed. Render thread; the engine's context is current after it.
+     */
+    private fun brighten(
+        over: BrightLayer, frame: GlRenderer.Target, w: Int, h: Int, src: GlRenderer.GlSource, gain: GainFacts, rect: DoubleArray, s: Shown,
+    ): Boolean {
+        // a share of the layer is that share of its stops, as in a saved file (io/Hdr.kt): of its gains and of the headroom it wants
+        val full = gain.full.pow(s.bright)
+        val wish = full.coerceIn(1f, MAX_HEADROOM)
+        val ratio = s.ratio.coerceIn(1f, wish)
+        val weight = BrightMaths.weight(ratio, gain.from.pow(s.bright), full) * s.bright
+        try {
+            // what this context has drawn must be there before the other one reads it
+            val sync = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+            GLES30.glFlush()
+            if (!egl.makeBright()) throw FilmEngineException("EGL 0x${EGL14.eglGetError().toString(16)}")
+            GLES30.glWaitSync(sync, 0, GLES30.GL_TIMEOUT_IGNORED)
+            renderer.present(frame, w, h, src, rect, weight, ratio, knobs.wide, s.film.type == FilmType.BW)
+            GLES30.glDeleteSync(sync)
+            val code = egl.swapBright()
+            egl.makeCurrent()
+            if (code != EGL14.EGL_SUCCESS) throw FilmEngineException("EGL 0x${code.toString(16)}")
+            if (!over.show(ratio, wish, knobs.wide)) return true        // no buffer this time: the ordinary frame stands in
+            say("layer ${w}x$h of ${egl.brightBits} bits${if (knobs.wide) ", P3" else ""}; wish %.2f, screen %.2f, drawn for %.2f, weight %.2f".format(wish, s.ratio, ratio, weight))
+            return true
+        } catch (e: Throwable) {
+            Log.w(TAG, "bright: the last pass failed: ${e.message}")
+            egl.makeCurrent()
+            return false
+        }
+    }
+
+    /** Lets the bright layer go; [off]: for good, it failed. Render thread. */
+    private fun dropBright(off: Boolean = false) {
+        if (!lost) egl.destroyBright()
+        rLayer?.release()
+        rLayer = null
+        if (off) { brightOff = true; say("failed") } else if (!brightOff) brightInfo = "off"
+    }
+
+    /** What the bright layer does, for info() and, twice a second at most, for the log. */
+    private fun say(what: String) {
+        brightInfo = what
+        val now = SystemClock.uptimeMillis()
+        if (what == brightSaid || (now - brightSaidAt < 500 && what.startsWith("layer") && brightSaid.startsWith("layer"))) return
+        brightSaid = what
+        brightSaidAt = now
+        Log.i(TAG, "bright: $what")
     }
 
     private fun eglFailed(code: Int) {
@@ -528,6 +777,7 @@ internal class GlFilmEngine(
         renderer.forgetAll()
         rSource?.let(renderer::forget)
         egl.destroyContext()
+        dropBright()
         publishInfo()
         notify(EngineChange.LOST)
         gl.post { restoreContext() }
@@ -773,6 +1023,7 @@ internal class GlFilmEngine(
         if (released) return
         view?.holder?.removeCallback(this)
         view = null
+        unwatch()
         released = true
         mainSource = null
         onChange = null
@@ -785,8 +1036,10 @@ internal class GlFilmEngine(
             } catch (e: Throwable) {
                 Log.w(TAG, "release: ${e.message}")
             }
+            runCatching { dropBright() }
             rSource = null
             rSurface = null
+            rParent = null
             runCatching { egl.release() }
             lost = true
         }
@@ -795,6 +1048,8 @@ internal class GlFilmEngine(
 
     private companion object {
         const val TAG = "FilmEngine"
+        /** No more headroom is asked for than this, whatever a picture's layer says. */
+        const val MAX_HEADROOM = 8f
         /** The field of the screen, #111111. */
         val BACKGROUND = floatArrayOf(0x11 / 255f, 0x11 / 255f, 0x11 / 255f)
     }

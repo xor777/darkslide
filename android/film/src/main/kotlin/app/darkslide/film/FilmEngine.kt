@@ -352,6 +352,13 @@ interface FilmEngine {
      */
     fun setStrength(s: Float)
 
+    /**
+     * How much of the brightness layer of the source's base picture (its gain map) the screen shows, 0 to 1. 0, the start:
+     * none, the screen is drawn as ever. It shows where the screen has headroom above its white and gives it; an export
+     * is never touched by it.
+     */
+    fun setBright(share: Float) {}
+
     fun getStrength(): Float
 
     /**

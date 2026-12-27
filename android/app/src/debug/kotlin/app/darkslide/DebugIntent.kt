@@ -47,6 +47,10 @@ const val DEV_BUILD = true
  * a test photo with such a layer into Pictures/DarkslideTest (the night scene, its lamps as the layer, in one channel or in
  * three; turned: stored on its side with the EXIF orientation that stands it up) and logs its address for "io open".
  * hdr read <file name> logs what the layer of a file in the gallery is.
+ * hdr screen logs what the bright layer of the screen does and what headroom the display gives. hdr ratio <x> takes the
+ * display to give x of headroom (0: what it says), hdr bits <0|8|10|16> and hdr space <p3|srgb> choose the layer's buffers
+ * and primaries. hdr window <on|off> makes the interface's own window ask for headroom too. hdr demo [scene] gives the
+ * example a brightness layer made of its lamps.
  */
 fun debugIntent(intent: Intent) {
     val ui = intent.getStringExtra("ui")
@@ -117,8 +121,37 @@ private fun hdr(a: List<String>) {
         "read" -> Shell.scope.launch(Dispatchers.IO) {
             runCatching { hdrRead(a.getOrNull(1).orEmpty()) }.onFailure { Log.e("darkslide", "hdr read failed", it) }
         }
-        else -> Log.w("darkslide", "hdr: level <n> | make <name> <one|rgb> [turned] | read <file name>")
+        "window" -> {
+            // the window of the interface itself asks for headroom, as a gallery's does
+            var c = app.darkslide.stage.attached?.context
+            while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+            (c as? android.app.Activity)?.window?.colorMode =
+                if (a.getOrNull(1) == "on") android.content.pm.ActivityInfo.COLOR_MODE_HDR else android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        "ratio", "bits", "space" -> { FilmDebug.bright(Stage.engine, a[0], a.getOrNull(1).orEmpty()); Stage.engine.requestRender() }
+        "screen" -> Stage.engine.let { e ->
+            e.requestRender()
+            main.postDelayed({ Log.i("darkslide", "hdr screen: ${e.info()["bright"]}; the display gives ${display()}") }, 300)
+        }
+        "demo" -> {
+            // the open example gets a layer: its lamps, up to four times white
+            val scene = sceneSource(a.getOrNull(1) ?: "night")
+            val lamps = scene.emissive ?: scene.base
+            val small = Bitmap.createScaledBitmap(lamps, lamps.width / 4, lamps.height / 4, true)
+            scene.base.gainmap = Gainmap(oneChannel(small)).apply { setRatioMax(4f, 4f, 4f); displayRatioForFullHdr = 4f }
+            Stage.engine.setSource(scene)
+            Stage.engine.requestRender()
+        }
+        else -> Log.w("darkslide", "hdr: level <n> | make <name> <one|rgb> [turned] | read <file name> | screen | ratio <x> | bits <n> | space <p3|srgb> | window <on|off> | demo [scene]")
     }
+}
+
+private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+/** The headroom the display says it gives now, as a ratio to its white. */
+private fun display(): String {
+    val d = app.darkslide.stage.attached?.display ?: return "nothing: no view"
+    return if (d.isHdrSdrRatioAvailable) "%.3f".format(d.hdrSdrRatio) else "none"
 }
 
 private fun images() = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

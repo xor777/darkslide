@@ -166,6 +166,19 @@ object FilmDebug {
 
     private val FILES = listOf("thumbs", "thumb", "proba", "window", "hist", "small")
 
+    /**
+     * Turns a knob of the bright layer (BrightKnobs), for checks: ratio <x>, the headroom the screen is taken to give
+     * (0: what it says); bits <0|8|10|16> of the layer's buffers; space <p3|srgb>, its primaries.
+     */
+    fun bright(engine: FilmEngine, key: String, value: String) {
+        val k = (engine as? GlFilmEngine)?.knobs ?: return
+        when (key) {
+            "ratio" -> k.ratio = value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+            "bits" -> k.bits = value.toIntOrNull()?.takeIf { it in setOf(0, 8, 10, 16) } ?: 0
+            "space" -> k.wide = value != "srgb"
+        }
+    }
+
     private inline fun <T> timed(block: () -> T): Pair<T, Double> {
         val t0 = System.nanoTime()
         val r = block()

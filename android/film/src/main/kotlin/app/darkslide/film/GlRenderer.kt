@@ -57,6 +57,9 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         )
         var texBase = 0
         var texEmis = 0
+        /** The brightness layer of the base picture, when it has one, and its numbers. */
+        var texGain = 0
+        var gain: GainFacts? = null
         /** Long edge of the base texture in texels. */
         var baseEdge = 0
         var pyramid: Pyramid? = null
@@ -97,6 +100,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     private lateinit var pUp: Program
     private lateinit var pDevelop: Program
     private var pMip: Program? = null
+    private lateinit var pBright: Program
     private var vao = 0
     private var vbo = 0
     private var texBlack = 0
@@ -246,6 +250,10 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         )
         pMip = if (renderMips) makeProgram(vertexShader, shaders["GLSL_HEAD"] + shaders["FS_MIPMAP"], mapOf("uTex" to 0)) else null
         GLES30.glDeleteShader(vertexShader)
+        // the last pass of a window with headroom; it runs in a context of its own, so it takes no vertex array
+        val bare = compileShader(GLES30.GL_VERTEX_SHADER, VS_BARE)
+        pBright = makeProgram(bare, shaders["GLSL_HEAD"] + FS_BRIGHT, mapOf("uFrame" to 0, "uGain" to 1))
+        GLES30.glDeleteShader(bare)
 
         // one triangle that covers the viewport
         val a = IntArray(1)
@@ -444,6 +452,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
                 if (renderMips) renderMipmaps(src.texEmis, em[1], em[2])
             }
             src.pyramid = pyramid ?: LookMaths.pyramidSize(src.width, src.height).let { allocPyramid(it[0], it[1]) }
+            if (pyramid == null) gainTexture(src)              // the screen's picture alone: an export's layer goes into its file
             val code = GLES30.glGetError()
             if (code != GLES30.GL_NO_ERROR) throw FilmEngineException("OpenGL error 0x${code.toString(16)} while the picture was uploaded")
         } catch (e: Throwable) {
@@ -453,10 +462,50 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         }
     }
 
+    /**
+     * The brightness layer of the picture as a texture of raw values: red alone for a layer of one channel. A picture without
+     * one, or whose layer cannot be read, is an ordinary picture.
+     */
+    private fun gainTexture(src: GlSource) {
+        val base = src.def.base
+        val map = if (!base.isRecycled && base.hasGainmap()) base.gainmap else null
+        var c = map?.gainmapContents ?: return
+        var tex = 0
+        try {
+            if (c.isRecycled || c.width <= 0 || c.height <= 0) return
+            val one = c.config == Bitmap.Config.ALPHA_8
+            if (!one && c.config != Bitmap.Config.ARGB_8888) c = c.copy(Bitmap.Config.ARGB_8888, false) ?: return
+            tex = genTexture()
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+            val buf = ByteBuffer.allocateDirect(c.rowBytes * c.height).order(ByteOrder.nativeOrder())
+            c.copyPixelsToBuffer(buf)
+            buf.position(0)
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, c.rowBytes / if (one) 1 else 4)
+            if (one) {
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R8, c.width, c.height, 0, GLES30.GL_RED, GLES30.GL_UNSIGNED_BYTE, buf)
+            } else {
+                GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, c.width, c.height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+            }
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
+            setFilter(GLES30.GL_LINEAR, GLES30.GL_LINEAR)
+            if (GLES30.glGetError() != GLES30.GL_NO_ERROR) throw FilmEngineException("OpenGL did not take the layer")
+            src.texGain = tex
+            src.gain = GainFacts.of(map, one)
+        } catch (e: Throwable) {
+            android.util.Log.w("FilmEngine", "the brightness layer of the picture was left out: ${e.message}")
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
+            deleteTexture(tex)
+            clearErrors()
+        } finally {
+            if (c !== map.gainmapContents) c.recycle()
+        }
+    }
+
     /** Deletes a source's textures and pyramid. */
     fun free(src: GlSource) {
         deleteTexture(src.texBase)
         deleteTexture(src.texEmis)
+        deleteTexture(src.texGain)
         freePyramid(src.pyramid)
         freePyramid(src.thumbPyramid)
         forget(src)
@@ -466,6 +515,8 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     fun forget(src: GlSource) {
         src.texBase = 0
         src.texEmis = 0
+        src.texGain = 0
+        src.gain = null
         src.baseEdge = 0
         src.pyramid = null
         src.thumbPyramid = null
@@ -737,6 +788,49 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
+    /**
+     * The last pass of a window with headroom, in the window's own context: the developed frame [from], stretched over the
+     * w x h of the window, under the brightness layer of [src] at the weight [weight]. [rect] is where the whole picture lies
+     * in the window, as render() takes it; outside it the frame goes through as it is. The window is written for a screen
+     * that gives [ratio] of headroom: its 1 is that much above white, and white stands at 1 / ratio of linear light.
+     * [wide]: the window's primaries are those of Display P3. [grey]: the film is black-and-white, and a layer in colour
+     * would tint its highlights: its channels gain alike, by their share in the brightness, as in a saved file.
+     */
+    fun present(from: Target, w: Int, h: Int, src: GlSource, rect: DoubleArray, weight: Float, ratio: Float, wide: Boolean, grey: Boolean) {
+        val f = src.gain ?: return
+        val p = pBright
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, w, h)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glDisable(GLES30.GL_DITHER)
+        GLES30.glUseProgram(p.id)
+        bindTexture(0, from.tex)
+        bindTexture(1, src.texGain)
+        GLES30.glUniform2f(p.loc("uFrameUv"), 1f / w, 1f / h)
+        // the same pixels render() shades, counted from the bottom of the window as gl_FragCoord counts them
+        val x0 = LookMaths.clamp(rect[0], 0.0, w.toDouble()).toInt()
+        val x1 = LookMaths.clamp(LookMaths.jsRound(rect[0] + rect[2]), 0.0, w.toDouble()).toInt()
+        val y0 = LookMaths.clamp(rect[1], 0.0, h.toDouble()).toInt()
+        val y1 = LookMaths.clamp(LookMaths.jsRound(rect[1] + rect[3]), 0.0, h.toDouble()).toInt()
+        GLES30.glUniform4f(p.loc("uInside"), x0.toFloat(), (h - y1).toFloat(), x1.toFloat(), (h - y0).toFloat())
+        GLES30.glUniform4f(
+            p.loc("uUv"), (1 / rect[2]).toFloat(), (-1 / rect[3]).toFloat(), (-rect[0] / rect[2]).toFloat(), ((h - rect[1]) / rect[3]).toFloat(),
+        )
+        GLES30.glUniform3f(p.loc("uLogMin"), f.logMin[0], f.logMin[1], f.logMin[2])
+        GLES30.glUniform3f(p.loc("uLogMax"), f.logMax[0], f.logMax[1], f.logMax[2])
+        GLES30.glUniform3f(p.loc("uInvGamma"), f.invGamma[0], f.invGamma[1], f.invGamma[2])
+        GLES30.glUniform3f(p.loc("uEpsSdr"), f.epsSdr[0], f.epsSdr[1], f.epsSdr[2])
+        GLES30.glUniform3f(p.loc("uEpsHdr"), f.epsHdr[0], f.epsHdr[1], f.epsHdr[2])
+        GLES30.glUniform1f(p.loc("uWeight"), weight)
+        GLES30.glUniform1i(p.loc("uOne"), if (f.one) 1 else 0)
+        GLES30.glUniform1f(p.loc("uScale"), 1f / max(1f, ratio))
+        GLES30.glUniform1i(p.loc("uWide"), if (wide) 1 else 0)
+        GLES30.glUniform1i(p.loc("uGrey"), if (grey && !f.one) 1 else 0)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        bindTexture(1, 0)
+        bindTexture(0, 0)
+    }
+
     // --- thumbnails --------------------------------------------------------------------------
 
     /** What one thumbnail shows: a complete look and parameter set, grain off already (thumbJob in engine.js). */
@@ -912,7 +1006,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         sheet = null
         reduced = null
         deleteTexture(texBlack)
-        for (p in listOfNotNull(pSource, pDown, pUp, pDevelop, pMip)) GLES30.glDeleteProgram(p.id)
+        for (p in listOfNotNull(pSource, pDown, pUp, pDevelop, pMip, pBright)) GLES30.glDeleteProgram(p.id)
         GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
         GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
     }
@@ -930,5 +1024,64 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         /** Proportions of small pictures whose glow targets are kept: about 5 MB each. */
         const val SMALL_KINDS = 4
         val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+        /** One triangle over the viewport from the number of the vertex alone. */
+        const val VS_BARE = """#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+        /**
+         * The developed frame under the brightness layer of the photo (BrightMaths.apply is its twin). The frame is sRGB in 8
+         * bits; the gain is applied in linear light; the window's 1 is the brightest the screen gives now, so everything
+         * is divided by that headroom before it is encoded as sRGB again.
+         */
+        const val FS_BRIGHT = """
+uniform sampler2D uFrame;
+uniform sampler2D uGain;
+uniform vec2 uFrameUv;
+uniform vec4 uInside;
+uniform vec4 uUv;
+uniform vec3 uLogMin;
+uniform vec3 uLogMax;
+uniform vec3 uInvGamma;
+uniform vec3 uEpsSdr;
+uniform vec3 uEpsHdr;
+uniform float uWeight;
+uniform int uOne;
+uniform float uScale;
+uniform int uWide;
+uniform int uGrey;
+out vec4 fragColor;
+
+// linear sRGB to linear Display P3
+const mat3 WIDE = mat3(0.8224621, 0.0331941, 0.0170827, 0.1775380, 0.9668058, 0.0723974, 0.0, 0.0, 0.9105199);
+
+vec3 toLinear(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+vec3 toSrgb(vec3 l) {
+  vec3 a = max(l, vec3(0.0));
+  return mix(a * 12.92, 1.055 * pow(a, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), a));
+}
+void main() {
+  vec2 pos = gl_FragCoord.xy;
+  vec3 c = texture(uFrame, pos * uFrameUv).rgb;
+  bool inside = pos.x > uInside.x && pos.x < uInside.z && pos.y > uInside.y && pos.y < uInside.w;
+  vec3 lin = toLinear(c);
+  if (uWeight > 0.0 && inside) {
+    vec4 t = texture(uGain, pos * uUv.xy + uUv.zw);
+    vec3 g = uOne == 1 ? vec3(t.r) : t.rgb;
+    vec3 boost = mix(uLogMin, uLogMax, pow(g, uInvGamma));
+    if (uGrey == 1) boost = vec3(dot(boost, vec3(0.2126, 0.7152, 0.0722)));
+    lin = (lin + uEpsSdr) * exp(boost * uWeight) - uEpsHdr;
+  }
+  lin *= uScale;
+  if (uWide == 1) lin = WIDE * lin;
+  fragColor = vec4(toSrgb(lin), 1.0);
+}
+"""
     }
 }

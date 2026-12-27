@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import app.darkslide.io.Hdr
 import app.darkslide.core.EngineLook
 import app.darkslide.core.FrameEvent
 import app.darkslide.core.SettingEvent
@@ -174,7 +175,9 @@ object Stage {
         UI.on("busy") { it as BusyEvent; if (it.on && it.why == "proba") settle(); if (it.why == "open") waiting(it.on) }
         UI.on("commit") { histSoon() }
         UI.on("pointers") { if (it == 0) histSoon() else endDevelop() }
-        UI.on<SettingEvent> { if (it.key == "histogram") histSoon() }
+        UI.on<SettingEvent> { if (it.key == "histogram") histSoon(); if (it.key == "exportType") bright() }
+        Hdr.changed = { bright() }
+        bright()
         Shell.app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) { visible = true }
             override fun onActivityStopped(a: Activity) { visible = false; Gestures.gone(); endDevelop(); release() }
@@ -344,6 +347,15 @@ object Stage {
             h.target = target(h.kind, h.arg) ?: truth!!
             if (h.kind == "film") engine.setAll(h.target!!) else mixInto(h.target!!, h.mix)
         } else engine.setAll(truth!!)
+    }
+
+    /**
+     * The screen shows the photo as its file will be: with the photo's brightness layer where the file keeps it, which is
+     * a JPEG with «HDR» on. The engine shows it where the screen has headroom for it.
+     */
+    private fun bright() {
+        engine.setBright(if (State.settings.exportType == "jpeg") Hdr.level / 100f else 0f)
+        Loop.request()
     }
 
     /** The state's look, parameters and strength into the engine, and one frame. */

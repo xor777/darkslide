@@ -48,7 +48,11 @@ internal object Hdr {
             if (v !in LEVELS || v == kept.intValue) return
             kept.intValue = v
             if (v != 50) prefs.edit().putInt(KEY, v).apply()
+            changed?.invoke()
         }
+
+    /** Called when the level changes: the screen shows what the file will be (Stage). */
+    var changed: (() -> Unit)? = null
 
     /** The switch of «Ещё». */
     var on: Boolean
