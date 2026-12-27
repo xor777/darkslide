@@ -153,6 +153,10 @@ internal class Egl {
 /**
  * The renderer behind FilmEngine: its own EGL context and render thread. Calls arrive on the main
  * thread, are kept there for the getters and handed to the render thread in order.
+ *
+ * Films are drawn from the curves of the catalogue. With [drawByProfile] those that have a measured profile are drawn from
+ * its tables instead; every picture then takes its tables first ([orderOf], [ProfileTables]) and gives them back when it is
+ * done. What is drawn how is decided at the call, once for the whole picture.
  */
 internal class GlFilmEngine(
     override val appContext: Context,
@@ -181,9 +185,26 @@ internal class GlFilmEngine(
         val source: Source?, val film: Film, val paper: Paper?, val params: Params,
         val strength: Double, val compare: Double, val padding: Padding,
         val zoom: Double, val cx: Double, val cy: Double, val scale: Float,
-    )
+        /** What the look needs of the tables; null: nothing. */
+        val order: Order?,
+    ) {
+        /** These tables, set before the frames see it. Null with an [order]: they cannot be had, and the film is drawn by the catalogue. */
+        var own: Measured? = null
+        /** The photo as it is, while the tables of the first look take their time. */
+        var plain = false
+        val at = System.nanoTime()
+    }
 
     @Volatile private var shown: Shown? = null
+
+    /** Null until films are first drawn by their profiles. */
+    @Volatile private var tables: ProfileTables? = null
+    @Volatile private var byProfile = false
+    /** The settings that go to the frames as soon as their tables are there. Until then the frames keep the look before. */
+    @Volatile private var waiting: Shown? = null
+    private var asked = false
+    /** From the asking for a look to the end of its first frame, ms; for info(). */
+    @Volatile private var lookMs = 0f
     @Volatile private var lastFrameMs = 0f
 
     // --- render thread ---
@@ -194,6 +215,8 @@ internal class GlFilmEngine(
     private var rDef: Source? = null
     /** A frame was asked for whose picture is still waiting for its upload. */
     private var frameOwed = false
+    /** What the frame before this one was drawn with. */
+    private var drawn: Order? = null
     private var rSurface: Surface? = null
     private var contextSerial = 0
     private val renderPending = AtomicBoolean(false)
@@ -245,7 +268,15 @@ internal class GlFilmEngine(
             "backingStore" to "${size[0]}x${size[1]}",
             "source" to (rSource?.let { "${it.width}x${it.height} held ${it.heldEdge}" } ?: ""),
             "lost" to lost.toString(),
-        )
+        ) + (tables?.let { t ->
+            val (kept, used) = t.count()
+            mapOf(
+                "model" to model,
+                "tables" to "$kept kept, $used in use, ${renderer.tableTextures} textures of ${renderer.liveTextures} in the context",
+                "tableFilter" to (renderer.tableFilter ?: ""),
+                "newLook" to "%.1f ms".format(java.util.Locale.ROOT, lookMs),
+            )
+        } ?: emptyMap())
     }
 
     // --- surface -----------------------------------------------------------------------------
@@ -439,12 +470,89 @@ internal class GlFilmEngine(
 
     // --- drawing -----------------------------------------------------------------------------
 
-    /** Hands the settings over to the frames, all of them at once. Main thread. */
+    /**
+     * Hands the settings over to the frames, all of them at once. A look whose cubes are not there yet waits with everything
+     * that goes with it, so that no frame has the film of one look with the grain of another. Main thread.
+     */
     private fun publish() {
-        shown = Shown(
+        val next = Shown(
             mainSource, state.film, state.paper, state.params, state.strength.toDouble(), state.compare.toDouble(),
-            state.padding, state.zoom, state.cx, state.cy, state.renderScale,
+            state.padding, state.zoom, state.cx, state.cy, state.renderScale, orderOf(state.film, state.paper, state.params),
         )
+        val order = next.order ?: return show(next, null)
+        val now = shown?.own?.takeIf { it.order == order } ?: tables!!.now(order)
+        if (now != null) return show(next, now)
+        waiting = next
+        if (next.source == null) show(Shown(null, next.film, next.paper, next.params, 1.0, 0.0, next.padding, 1.0, 0.5, 0.5, 1f, null), null, last = false)
+        else if (shown?.source == null) main.postDelayed(plain, PLAIN_AFTER)
+        ask()
+    }
+
+    /** [last]: nothing is waited for any more. */
+    private fun show(next: Shown, own: Measured?, last: Boolean = true) {
+        next.own = own
+        val before = shown?.own
+        shown = next
+        if (before !== own) before?.close()
+        if (!last) return
+        waiting = null
+        main.removeCallbacks(plain)
+    }
+
+    /** One order at a time: what is wanted by the time it is done is asked for next, what was wanted in between never. */
+    private fun ask() {
+        if (asked) return
+        asked = true
+        tables!!.later({ waiting?.order }) { order, made -> main.post { arrived(order, made) } }
+    }
+
+    private fun arrived(order: Order?, made: Result<Measured>?) {
+        asked = false
+        val next = waiting
+        if (released || next == null || next.order != order) {
+            made?.getOrNull()?.close()
+            if (!released && next != null) ask()
+            return
+        }
+        made?.exceptionOrNull()?.let { Log.e(TAG, "$order is drawn from the curves of the catalogue: ${it.message}", it) }
+        show(next, made?.getOrNull())
+        postFrame()
+    }
+
+    /** There has been no picture yet, and the tables let the photo wait: it is shown as it is until they come. */
+    private val plain = Runnable {
+        val w = waiting
+        if (w?.source == null || shown?.source != null) return@Runnable
+        Log.i(TAG, "the photo is shown as it is until the tables of ${w.order} are there")
+        show(Shown(w.source, w.film, w.paper, w.params, w.strength, w.compare, w.padding, w.zoom, w.cx, w.cy, w.scale, null).also { it.plain = true }, null, last = false)
+        postFrame()
+    }
+
+    // --- models ------------------------------------------------------------------------------
+
+    /** What a film needs of the tables; null when it is drawn from the curves of the catalogue. */
+    private fun orderOf(film: Film, paper: Paper?, p: Params): Order? =
+        if (byProfile) tables?.pairOf(film, paper)?.let { Order(it, p) } else null
+
+    override val model: String get() = if (byProfile) "profile" else super.model
+
+    /** From now on films that have a measured profile are drawn from it, or none is. Main thread. */
+    internal fun drawByProfile(on: Boolean) {
+        if (released || on == byProfile) return
+        if (on && tables == null) {
+            tables = ProfileTables({ name -> appContext.assets.open(name).use { it.readBytes() } }) { t -> gl.post { if (!lost && !released && egl.makeCurrent()) renderer.drop(t) } }
+        }
+        byProfile = on
+        if (on) gl.post { prepareTables() }                  // every time: what refused the programs once does so again
+    }
+
+    /** The programs take their time to compile: it starts beside the first tables. A GPU that refuses them has the catalogue. */
+    private fun prepareTables() {
+        if (lost || released || !egl.makeCurrent()) return
+        try { renderer.prepareTables() } catch (e: Throwable) {
+            Log.e(TAG, "films are drawn from the curves of the catalogue: ${e.message}", e)
+            main.post { drawByProfile(false); if (!released) requestRender() }
+        }
     }
 
     override fun requestRender() {
@@ -499,7 +607,7 @@ internal class GlFilmEngine(
             }
             renderer.render(
                 src, s.film, s.paper, s.params, low?.fbo ?: 0, bw, bh, rect, flipY = true, background = BACKGROUND,
-                original = LookMaths.originalShare(s.strength, s.compare),
+                original = if (s.plain) 1.0 else LookMaths.originalShare(s.strength, s.compare), own = s.own,
             )
             if (low != null) renderer.stretchToWindow(low, w, h)
         } catch (e: Throwable) {
@@ -507,7 +615,12 @@ internal class GlFilmEngine(
             return
         }
         val code = egl.swap()
-        lastFrameMs = (System.nanoTime() - t0) / 1e6f
+        val t1 = System.nanoTime()
+        lastFrameMs = (t1 - t0) / 1e6f
+        if (s.own?.order != drawn) {
+            drawn = s.own?.order
+            if (drawn != null) lookMs = (t1 - s.at) / 1e6f
+        }
         if (code != EGL14.EGL_SUCCESS) eglFailed(code)
     }
 
@@ -537,7 +650,7 @@ internal class GlFilmEngine(
         if (released || !lost) return
         try {
             egl.createContext()
-            renderer.build()
+            renderer.build(forceRgba8, filter = forceFilter)
             maxTexture = renderer.maxTexture
         } catch (e: Throwable) {
             Log.e(TAG, "the context could not be rebuilt: ${e.message}", e)
@@ -558,6 +671,7 @@ internal class GlFilmEngine(
                 main.post { if (mainSource === src.def) mainSource = null }
             }
         }
+        if (byProfile) prepareTables()
         publishInfo()
         postFrame()
         notify(if (complete) EngineChange.RESTORED else EngineChange.SOURCE_LOST)
@@ -566,6 +680,25 @@ internal class GlFilmEngine(
     /** For tests (FilmDebug, extra "lose"): throws the context away as a lost one would go. */
     internal fun debugLoseContext() {
         gl.post { if (!lost && !released) contextLost() }
+    }
+
+    /** For tests (FilmDebug, extra "dither"). */
+    internal fun debugDither(on: Boolean) { gl.post { renderer.dither = on } }
+
+    /** For tests (FilmDebug, extra "tableDelay"). */
+    internal fun debugTableDelay(ms: Long) { tables?.delay = ms }
+
+    private var forceRgba8 = false
+    private var forceFilter: TableFilter.Force? = null
+
+    /** For tests (FilmDebug, extras "glow" and "tableFilter"): everything is built anew, as after a lost context, in this way. */
+    internal fun debugBuild(rgba8: Boolean, filter: TableFilter.Force?) {
+        gl.post {
+            if (rgba8 == forceRgba8 && filter == forceFilter || released) return@post
+            forceRgba8 = rgba8
+            forceFilter = filter
+            if (!lost) contextLost()
+        }
     }
 
     override fun isLost(): Boolean = lost
@@ -584,17 +717,19 @@ internal class GlFilmEngine(
         val paper = state.paper
         val params = state.params
         val original = LookMaths.originalShare(state.strength.toDouble(), 0.0)
-        if (source == null && mainSource == null) throw FilmEngineException("export: no source has been set")
-        return withContext(glDispatcher) {
+        val order = orderOf(film, paper, params)
+        val shot = mainSource
+        if (source == null && shot == null) throw FilmEngineException("export: no source has been set")
+        return tables.holding(listOf(order)) { (own) -> withContext(glDispatcher) {
             if (released) throw FilmEngineException("export: the engine has been released")
             if (lost || !renderer.built) throw FilmEngineException("export: there is no OpenGL context")
             egl.makeCurrent()
             val serial = contextSerial
-            val own = source != null
+            val given = source != null
             val src = if (source != null) {
                 GlRenderer.GlSource(source).also { renderer.upload(it, renderer.maxTexture) }
             } else {
-                rSource?.takeIf { it.uploaded } ?: throw FilmEngineException("export: no source has been set")
+                ready("export", shot!!)
             }
             var out: Bitmap? = null
             var tileBitmap: Bitmap? = null
@@ -612,9 +747,9 @@ internal class GlFilmEngine(
                     coroutineContext.ensureActive()
                     if (released) throw FilmEngineException("export: the engine has been released")
                     if (lost || contextSerial != serial) throw FilmEngineException("export: the OpenGL context was lost during the export")
-                    if (!own && rSource !== src) throw FilmEngineException("export: the source was replaced during the export")
+                    if (!given && rSource !== src) throw FilmEngineException("export: the source was replaced during the export")
                     egl.makeCurrent()
-                    val pixels = renderer.renderTile(src, film, paper, params, original, whole, t)
+                    val pixels = renderer.renderTile(src, film, paper, params, own, original, whole, t)
                     var tb = tileBitmap
                     if (tb == null || tb.width != t.w || tb.height != t.h) {
                         tb?.recycle()
@@ -634,13 +769,13 @@ internal class GlFilmEngine(
             } finally {
                 tileBitmap?.recycle()
                 if (!done) out?.recycle()
-                if (own && !lost && contextSerial == serial && !released) {
+                if (given && !lost && contextSerial == serial && !released) {
                     egl.makeCurrent()
                     renderer.free(src)
                 }
                 postFrame()
             }
-        }
+        } }
     }
 
     // --- reading back ------------------------------------------------------------------------
@@ -658,29 +793,42 @@ internal class GlFilmEngine(
         return rSource?.takeIf { it.uploaded } ?: throw FilmEngineException("$name: no source has been set")
     }
 
+    /** The same for a call that was made of [asked]: while it waited for tables another picture may have come. */
+    private fun ready(name: String, asked: Source): GlRenderer.GlSource =
+        ready(name).also { if (it.def !== asked) throw FilmEngineException("$name: the source was replaced on the way") }
+
     override suspend fun renderThumbs(list: List<Thumb>, size: Int): List<Bitmap> {
-        if (mainSource == null) throw FilmEngineException("renderThumbs: no source has been set")
+        val asked = mainSource ?: throw FilmEngineException("renderThumbs: no source has been set")
         val jobs = list.map(state::thumbJob)
-        return withContext(glDispatcher) {
-            val src = ready("renderThumbs")
-            renderer.drawThumbs(src, jobs, size.coerceIn(1, renderer.scratchEdge()))
+        return tables.holding(jobs.map { orderOf(it.film, it.paper, it.p) }) { own ->
+            withContext(glDispatcher) {
+                val src = ready("renderThumbs", asked)
+                renderer.drawThumbs(src, jobs.zip(own) { j, o -> j.with(o) }, size.coerceIn(1, renderer.scratchEdge()))
+            }
         }
     }
 
-    override suspend fun renderSmall(list: List<Small>, edge: Int): List<Bitmap?> = withContext(glDispatcher) {
-        list.mapIndexed { i, s ->
-            if (i > 0) yield()                      // the screen's frames take their turn, and a cancelled call ends
-            enter("renderSmall")
-            val film = catalogue.filmById(s.filmId) ?: return@mapIndexed null
-            val strength = if (s.strength.isFinite()) s.strength.coerceIn(0f, 1f) else 1f
-            try {
-                renderer.drawSmall(
-                    s.source, film, catalogue.paperFor(film, s.paperId), s.params.copy(grain = 0f),
-                    LookMaths.originalShare(strength.toDouble(), 0.0), edge.coerceIn(1, renderer.scratchEdge()),
-                )
-            } catch (e: FilmEngineException) {
-                Log.w(TAG, "renderSmall: ${e.message}")
-                null
+    override suspend fun renderSmall(list: List<Small>, edge: Int): List<Bitmap?> {
+        val orders = list.map { s -> catalogue.filmById(s.filmId)?.let { orderOf(it, catalogue.paperFor(it, s.paperId), s.params) } }
+        return withContext(glDispatcher) {
+            list.mapIndexed { i, s ->
+                if (i > 0) yield()                      // the screen's frames take their turn, and a cancelled call ends
+                enter("renderSmall")
+                val film = catalogue.filmById(s.filmId) ?: return@mapIndexed null
+                val strength = if (s.strength.isFinite()) s.strength.coerceIn(0f, 1f) else 1f
+                try {
+                    tables.holding(listOf(orders[i])) { (own) ->
+                        enter("renderSmall")            // the frames had their turn while the tables were built
+                        renderer.drawSmall(
+                            s.source, film, catalogue.paperFor(film, s.paperId), s.params.copy(grain = 0f), own,
+                            LookMaths.originalShare(strength.toDouble(), 0.0), edge.coerceIn(1, renderer.scratchEdge()),
+                        )
+                    }
+                } catch (e: FilmEngineException) {
+                    enter("renderSmall")            // without a context nothing can be drawn, and the whole call says so
+                    Log.w(TAG, "renderSmall: ${e.message}")
+                    null
+                }
             }
         }
     }
@@ -713,9 +861,9 @@ internal class GlFilmEngine(
         val out = ArrayList<ViewPicture>()
         var done = false
         try {
-            withContext(glDispatcher) {
+            tables.holding(pieces.map { orderOf(film, paper, it.params) }) { own -> withContext(glDispatcher) {
                 val edge = ready("renderView").let { renderer.scratchEdge() }
-                for (piece in pieces) {
+                for ((i, piece) in pieces.withIndex()) {
                     coroutineContext.ensureActive()
                     val r = piece.rect
                     val bitmap = Bitmap.createBitmap(r.width(), r.height(), Bitmap.Config.ARGB_8888)
@@ -723,10 +871,9 @@ internal class GlFilmEngine(
                     val canvas = Canvas(bitmap)
                     val tiles = Tiles.tiles(r.width(), r.height(), edge)
                     for (t in tiles) {
-                        val src = ready("renderView")
-                        if (src.def !== s) throw FilmEngineException("renderView: the source was replaced on the way")
+                        val src = ready("renderView", s)
                         val at = Tiles.Tile(r.left + t.x, r.top + t.y, t.w, t.h)
-                        val pixels = renderer.renderTile(src, film, paper, piece.params, piece.original, piece.image, at, BACKGROUND)
+                        val pixels = renderer.renderTile(src, film, paper, piece.params, own[i], piece.original, piece.image, at, BACKGROUND)
                         if (tiles.size == 1) {
                             bitmap.copyPixelsFromBuffer(pixels)
                         } else {
@@ -738,7 +885,7 @@ internal class GlFilmEngine(
                     }
                     yield()                         // the screen's frames take their turn between the pieces
                 }
-            }
+            } }
             done = true
             return out
         } finally {
@@ -752,19 +899,19 @@ internal class GlFilmEngine(
         val paper = state.paper
         val params = state.params.copy(grain = 0f)
         val original = LookMaths.originalShare(state.strength.toDouble(), 0.0)
-        return withContext(glDispatcher) {
+        return tables.holding(listOf(orderOf(film, paper, params))) { (own) -> withContext(glDispatcher) {
             if (released || lost || rSource?.uploaded != true) return@withContext Histogram.empty()
             val src = ready("readHistogram")
             val long = maxOf(src.width, src.height).toDouble()
             val w = maxOf(1, LookMaths.jsRound(LookMaths.HISTOGRAM_EDGE * src.width / long).toInt())
             val h = maxOf(1, LookMaths.jsRound(LookMaths.HISTOGRAM_EDGE * src.height / long).toInt())
             val px = renderer.renderTile(
-                src, film, paper, params, original,
+                src, film, paper, params, own, original,
                 doubleArrayOf(0.0, 0.0, w.toDouble(), h.toDouble()), Tiles.Tile(0, 0, w, h), dither = false,
             )
             val b = LookMaths.histogram(px, w * h)
             Histogram(b[0], b[1], b[2], b[3])
-        }
+        } }
     }
 
     // --- end ---------------------------------------------------------------------------------
@@ -776,6 +923,8 @@ internal class GlFilmEngine(
         released = true
         mainSource = null
         onChange = null
+        main.removeCallbacks(plain)
+        tables?.shut()
         gl.post {
             try {
                 if (!lost && egl.makeCurrent()) {
@@ -797,5 +946,7 @@ internal class GlFilmEngine(
         const val TAG = "FilmEngine"
         /** The field of the screen, #111111. */
         val BACKGROUND = floatArrayOf(0x11 / 255f, 0x11 / 255f, 0x11 / 255f)
+        /** How long the first photo waits for the tables of its look before it is shown as it is, ms. */
+        const val PLAIN_AFTER = 150L
     }
 }

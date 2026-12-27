@@ -36,7 +36,8 @@ import java.io.FileOutputStream
  *             instead of the current source, as «Сохранить» does with the full-size photo
  *   size      long edge of the export in pixels (int or string); 0 or absent: the source's size
  *   lose      "1": throws the OpenGL context away as a lost one would go (the engine reports LOST, rebuilds
- *             everything from the kept source and reports RESTORED); done before an export
+ *             everything from the kept source and reports RESTORED); done before an export. The app then puts its own look
+ *             back: to see a certain film after a loss, choose it with "ui" in a command before
  *   strength  0..1 (float or string)
  *   padding   "top,right,bottom,left" (or one number) in pixels of the SurfaceView
  *   view      "zoom,cx,cy"; with both, padding is set first. The result is logged with imageRect()
@@ -50,6 +51,8 @@ import java.io.FileOutputStream
  *   hist      file name: readHistogram() as JSON
  *   small     file name: renderSmall of the current photo, given at 512 px, beside the export of that size (a photo
  *             without a layer of light sources). How far the two are apart, at 512 and at 256 px, is in the log and in "<name>.txt"
+ *   tables    file name: how long the tables of a measured film on a paper and of a slide take to build here. For the times
+ *             of code that has not run before, ask right after a start
  *   bench     "1": 90 frames of a pan at the current zoom (2 when none), then the times in the log
  *   Every file is written as "export" writes its own, "<name>.txt" with the times included.
  *   export    file name: the engine renders the current source at that size and writes a PNG into
@@ -57,12 +60,41 @@ import java.io.FileOutputStream
  *             appears under its final name only when it is complete; "<name>.txt" next to it holds
  *             the look, the parameters and the engine's info(). Logcat tag: FilmDebug.
  *
+ * Five more are for [model]; they stay until they are set again or the process ends:
+ *   model     "profile": films that have a measured profile are drawn from it, the others as ever; "hand": all of them from
+ *             the curves of the catalogue
+ *   glow      "rgba8": 8-bit glow targets, as on a GPU that cannot draw into half floats; "auto": the best this one can do
+ *   tableFilter   "cut": the tables of the profiles are read as by a GPU whose texture filter cuts fractions off; "cut, not
+ *             shifted": the same without the half step that makes up for it; "auto": as this GPU reads them
+ *             Of these two, the one that is left out goes back to "auto". Both build everything anew, as "lose" does.
+ *   dither    "0": no noise against banding; "1": as ever
+ *   tableDelay    ms: how much longer whoever needs a cube that is not there waits for it, as on a slow phone; counts from
+ *             the first "model profile" of the process
+ *
  * Returns true when the extras held anything for it. Call after the engine has been created; the
  * first source may come later (it waits up to 20 s for one).
  */
 object FilmDebug {
     private const val TAG = "FilmDebug"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** The extras "model", "glow", "tableFilter", "dither" and "tableDelay". They count at once, so that a start draws nothing before them. True when there were any. */
+    fun model(extras: Bundle?, engine: FilmEngine): Boolean {
+        val gl = engine as? GlFilmEngine ?: return false
+        val model = extras?.let { str(it, "model") }
+        val glow = extras?.let { str(it, "glow") }
+        val filter = extras?.let { str(it, "tableFilter") }
+        val dither = extras?.let { str(it, "dither") }
+        val delay = extras?.let { str(it, "tableDelay") }?.toLongOrNull()
+        if (model == null && glow == null && filter == null && dither == null && delay == null) return false
+        if (dither != null) gl.debugDither(dither != "0")
+        if (glow != null || filter != null) gl.debugBuild(glow == "rgba8", TableFilter.Force.entries.firstOrNull { it.option == filter })
+        if (model != null) gl.drawByProfile(model == "profile")
+        if (delay != null) gl.debugTableDelay(delay)
+        engine.requestRender()
+        Log.i(TAG, "model ${engine.model}")
+        return true
+    }
 
     fun handle(extras: Bundle?, engine: FilmEngine): Boolean {
         if (extras == null) return false
@@ -135,6 +167,7 @@ object FilmDebug {
                 if (export != null) {
                     if (dir == null) throw IllegalStateException("no external files folder")
                     val whole = if (full != null) withContext(Dispatchers.IO) { Source(decodeFile(File(dir, full))) } else null
+                    Log.i(TAG, "export begins: ${engine.getLook()} ${engine.model}")
                     val t0 = System.nanoTime()
                     val bitmap = engine.export(maxEdge = size, source = whole)
                     whole?.base?.recycle()
@@ -164,7 +197,7 @@ object FilmDebug {
         return true
     }
 
-    private val FILES = listOf("thumbs", "thumb", "proba", "window", "hist", "small")
+    private val FILES = listOf("thumbs", "thumb", "proba", "window", "hist", "small", "tables")
 
     private inline fun <T> timed(block: () -> T): Pair<T, Double> {
         val t0 = System.nanoTime()
@@ -256,6 +289,12 @@ object FilmDebug {
             engine.setParams(params)
             save(dir, name, pair!!, "$look: ${notes.joinToString("; ")}")
         }
+        str(extras, "tables")?.let { name ->
+            val assets = (engine as EngineInternals).appContext.assets
+            val said = withContext(Dispatchers.Default) { tableTimes(assets.open(SpectralPack.ASSET).use { it.readBytes() }) }
+            withContext(Dispatchers.IO) { File(dir, File(name).name).writeText(said) }
+            Log.i(TAG, "tables, ms:\n$said")
+        }
         if (str(extras, "bench") != null) {
             if (engine.getView().zoom <= 1f) engine.setView(zoom = 2f)
             val v = engine.getView()
@@ -269,6 +308,31 @@ object FilmDebug {
             times.sort()
             Log.i(TAG, "bench at zoom ${v.zoom}, scale ${engine.getRenderScale()}: frame ms median ${times[45]}, 90 % ${times[81]}, most ${times.last()}")
         }
+    }
+
+    /** A line for each kind of table: ms the first time, then the middle and the longest of 30 more. */
+    private fun tableTimes(bytes: ByteArray): String {
+        val out = StringBuilder()
+        fun <T> line(name: String, make: () -> T): T {
+            val (made, first) = timed(make)
+            val more = List(30) { timed(make).second }.sorted()
+            out.append("%-28s %7.2f %7.2f %7.2f\n".format(java.util.Locale.ROOT, name, first, more[15], more.last()))
+            return made
+        }
+        val pack = line("pack") { SpectralPack.read(bytes) }
+        val film = pack.film("kodak_portra_400")
+        val paper = pack.paper("kodak_portra_endura")
+        val slide = pack.film("fujifilm_velvia_100")
+        val strip = line("film strip") { SpectralTables.filmStrip(film, 0.7f, 0.3f) }
+        line("film strip of a slide") { SpectralTables.filmStrip(slide, 0.7f, 0.3f) }
+        val print = line("print cube") { SpectralTables.printCube(pack, film, paper, 0f, 0f) }
+        val curves = line("paper strip") { SpectralTables.paperStrip(paper) }
+        val view = line("view cube of a paper") { SpectralTables.viewCube(paper) }
+        line("view cube of a slide") { SpectralTables.viewCube(slide) }
+        val finish = line("white, black and grey") { SpectralLook.finish(pack, paper, view, curves, film, Black.PAPER) }
+        line("offset of the paper") { SpectralLook.paperOffset(pack, film, paper, strip, print, finish, 0f, 0f) }
+        line("noise") { Noise.bytes() }
+        return out.toString()
     }
 
     /** The differences of two pictures of one size, in code values of 255. */

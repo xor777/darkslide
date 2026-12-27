@@ -56,14 +56,17 @@ internal class TableSet internal constructor(
  *
  * Of the film strips [STRIPS] are kept and of the print cubes [PRINTS], the ones used last; tables in an open [TableSet]
  * are never dropped, and for as long as they are needed there may be more. Tables of papers and slides all stay.
+ *
+ * [dropped] hears of every table that is let go of, on the thread that made it go: its texture is of no use any more. The
+ * cache is locked meanwhile, so it should only pass the news on.
  */
-internal class TableCache(private val pack: SpectralPack) {
+internal class TableCache(private val pack: SpectralPack, private val dropped: (Table) -> Unit = {}) {
     private class Entry<T : Any>(build: () -> T) {
         val made = lazy(build)
         var users = 0
     }
 
-    private inner class Shelf<T : Any>(private val limit: Int = Int.MAX_VALUE) {
+    private inner class Shelf<T : Any>(private val limit: Int = Int.MAX_VALUE, private val table: (T) -> Table?) {
         /** The one used longest ago comes first. */
         private val entries = LinkedHashMap<TableKey, Entry<T>>(16, 0.75f, true)
 
@@ -81,20 +84,27 @@ internal class TableCache(private val pack: SpectralPack) {
 
         private fun trim() {
             val i = entries.values.iterator()
-            while (entries.size > limit && i.hasNext()) if (i.next().users == 0) i.remove()
+            while (entries.size > limit && i.hasNext()) {
+                val e = i.next()
+                if (e.users > 0) continue
+                i.remove()
+                table(e.made.value)?.let(dropped)
+            }
         }
 
         /** A question only: it does not count as a use, so the order stays. */
         fun has(key: TableKey) = synchronized(lock) { entries.entries.firstOrNull { it.key == key }?.value?.made?.isInitialized() == true }
         fun keys() = synchronized(lock) { entries.keys.toList() }
+        fun kept() = entries.size
+        fun used() = entries.values.count { it.users > 0 }
     }
 
     private val lock = Any()
-    private val strips = Shelf<FilmStrip>(STRIPS)
-    private val prints = Shelf<Table>(PRINTS)
-    private val papers = Shelf<Table>()
-    private val views = Shelf<Table>()
-    private val finishes = Shelf<Finish>()
+    private val strips = Shelf<FilmStrip>(STRIPS) { it.table }
+    private val prints = Shelf<Table>(PRINTS) { it }
+    private val papers = Shelf<Table> { it }
+    private val views = Shelf<Table> { it }
+    private val finishes = Shelf<Finish> { null }
 
     /** The set for a choice; builds what is missing before it returns. Throws IllegalArgumentException for a wrong choice. */
     fun get(choice: SpectralChoice): TableSet {
@@ -138,6 +148,30 @@ internal class TableCache(private val pack: SpectralPack) {
     /** Whether the cubes are there: then [get] builds a film strip at most, quick enough for the thread that draws. */
     fun ready(choice: SpectralChoice): Boolean = views.has(TableKey(null, choice.paper ?: choice.film)) &&
         (choice.paper == null || prints.has(printKey(choice.film, choice.paper, clean(choice.magenta), clean(choice.yellow))))
+
+    /**
+     * Builds what belongs to a medium alone for the first paper or slide that nobody has asked for yet; a film on it then
+     * needs little more. False when all are there.
+     */
+    fun ahead(): Boolean {
+        val medium = (pack.papers.values + pack.films.values.filter { it.positive }).firstOrNull { !finishes.has(TableKey(null, it.name)) } ?: return false
+        val key = TableKey(null, medium.name)
+        val held = ArrayList<() -> Unit>()
+        try {
+            val curves = (medium as? PaperProfile)?.let { papers.take(key, held) { SpectralTables.paperStrip(it) } }
+            val view = views.take(key, held) { SpectralTables.viewCube(medium) }
+            finishes.take(key, held) { SpectralLook.finish(pack, medium, view.value, curves?.value, null, Black.PAPER) }.value
+        } finally {
+            synchronized(lock) { for (r in held) r() }
+        }
+        return true
+    }
+
+    /** How many tables are kept, those of the pack left out, and how many of them open sets hold. */
+    fun count(): Pair<Int, Int> = synchronized(lock) {
+        val all = listOf(strips, prints, papers, views)
+        all.sumOf { it.kept() } to all.sumOf { it.used() }
+    }
 
     /** What is kept, for tests: the keys of the film strips and of the print cubes, the one used longest ago first. */
     fun stripKeys(): List<TableKey> = strips.keys()

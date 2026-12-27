@@ -55,11 +55,14 @@ object Looks {
     private val cache = object : LruCache<String, Bitmap>(LIMIT) { override fun sizeOf(key: String, b: Bitmap) = b.allocationByteCount }
 
     /** The loaded recipe for the engine and its signature: grain is never drawn, so it is not part of it. */
-    private class Recipe(val stamp: Int, val look: EngineLook) {
-        val sign = "${look.film?.id}|${look.paper?.id}|${look.strength}|${look.params.filterKeys { it != "grain" && it != "grainSize" }.values}"
+    private class Recipe(val stamp: Int, val model: String, val look: EngineLook) {
+        val sign = "$model|${look.film?.id}|${look.paper?.id}|${look.strength}|${look.params.filterKeys { it != "grain" && it != "grainSize" }.values}"
     }
     private var recipe: Recipe? = null
-    private fun recipe(): Recipe = recipe?.takeIf { it.stamp == Loaded.stamp } ?: Recipe(Loaded.stamp, Loaded.look()).also { recipe = it }
+    private fun recipe(): Recipe {
+        val model = Stage.engine.model
+        return recipe?.takeIf { it.stamp == Loaded.stamp && it.model == model } ?: Recipe(Loaded.stamp, model, Loaded.look()).also { recipe = it }
+    }
 
     private fun key(shot: Shot, r: Recipe) = "${shot.key}|${r.sign}"
 

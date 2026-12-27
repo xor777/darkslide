@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.ColorSpace
 import android.opengl.GLES30
 import android.opengl.GLUtils
+import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.IdentityHashMap
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -31,6 +33,9 @@ internal class ShaderSources(val parts: Map<String, String>) {
  * The web engine's passes on OpenGL ES 3.0: section 4 of prototype/js/engine.js, function by
  * function, with the same names where there is a counterpart. Every method runs on the render
  * thread with the engine's context current. It knows nothing of surfaces or threads.
+ *
+ * A film is developed by one of two programs: by the curves of the catalogue, or, where the caller
+ * hands over [Measured] with the picture, by the tables of its measured profile.
  */
 internal class GlRenderer(private val shaders: ShaderSources) {
 
@@ -72,6 +77,8 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         val film: Film,
         val paper: Paper?,
         val p: Params,
+        /** The tables of the film's profile; null: by the curves of the catalogue. */
+        val own: Measured?,
         /** image uv = position in the picture * [0], [1] + [2], [3]. */
         val uv: DoubleArray,
         /** Output pixels along the image's long edge (0: no grain). */
@@ -91,12 +98,16 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     var maxTexture = 0; private set
     var rendererName = ""; private set
     var built = false; private set
+    /** For tests: false takes the noise against banding out of every picture. */
+    var dither = true
 
     private lateinit var pSource: Program
     private lateinit var pDown: Program
     private lateinit var pUp: Program
     private lateinit var pDevelop: Program
     private var pMip: Program? = null
+    /** Null until the first film from a measured profile is drawn in this context. */
+    private var tables: Tables? = null
     private var vao = 0
     private var vbo = 0
     private var texBlack = 0
@@ -156,9 +167,12 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, wrap)
     }
 
-    private fun genTexture(): Int { val a = IntArray(1); GLES30.glGenTextures(1, a, 0); return a[0] }
+    /** Textures made in this context and not deleted yet. One that was forgotten without deleting it shows here only. */
+    var liveTextures = 0; private set
+
+    private fun genTexture(): Int { val a = IntArray(1); GLES30.glGenTextures(1, a, 0); liveTextures++; return a[0] }
     private fun genFramebuffer(): Int { val a = IntArray(1); GLES30.glGenFramebuffers(1, a, 0); return a[0] }
-    private fun deleteTexture(t: Int) { if (t != 0) GLES30.glDeleteTextures(1, intArrayOf(t), 0) }
+    private fun deleteTexture(t: Int) { if (t != 0) { GLES30.glDeleteTextures(1, intArrayOf(t), 0); liveTextures-- } }
     private fun deleteFramebuffer(f: Int) { if (f != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(f), 0) }
 
     /** A texture one can render into. */
@@ -220,9 +234,9 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         while (i < 8 && GLES30.glGetError() != GLES30.GL_NO_ERROR) i++
     }
 
-    private fun bindTexture(unit: Int, tex: Int) {
+    private fun bindTexture(unit: Int, tex: Int, kind: Int = GLES30.GL_TEXTURE_2D) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glBindTexture(kind, tex)
     }
 
     private fun drawInto(target: Target) {
@@ -230,9 +244,13 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         GLES30.glViewport(0, 0, target.w, target.h)
     }
 
-    /** Creates every GL object. Runs at start-up and again after a context loss. */
-    fun build(forceRgba8: Boolean = false, forceRenderMips: Boolean = false) {
+    /**
+     * Creates every GL object. Runs at start-up and again after a context loss. What films from measured profiles need is
+     * made with the first of them. The arguments are for tests; [filter] sets how the tables are read, see [TableFilter].
+     */
+    fun build(forceRgba8: Boolean = false, forceRenderMips: Boolean = false, filter: TableFilter.Force? = null) {
         forgetAll()
+        forcedFilter = filter
         rgba8 = forceRgba8 || !halfFloatTargets()
         renderMips = forceRenderMips || !linearMipmaps()
         val head = shaders["GLSL_HEAD"] + (if (rgba8) "#define GLOW_RGBA8\n" else "") + shaders["GLSL_HASH"] + shaders["GLSL_GLOW_CODEC"]
@@ -280,6 +298,115 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         rendererName = GLES30.glGetString(GLES30.GL_RENDERER) ?: ""
         clearErrors()
         built = true
+    }
+
+    // --- tables ------------------------------------------------------------------------------
+
+    /**
+     * What only films from measured profiles need of a context: two programs, the texture of each table that was drawn with
+     * here, and the noise behind the grain (tableParts in engine.js). The textures go with the context, the tables stay:
+     * after a loss they are uploaded again at their next use.
+     */
+    private class Tables(val filter: TableFilter, val pSource: Program?, val pDevelop: Program) {
+        val textures = IdentityHashMap<Table, Int>()
+        var noise = 0
+    }
+
+    private var forcedFilter: TableFilter.Force? = null
+
+    /** What the GPU's filter was found to do, and how many textures of tables there are; null without the programs. */
+    val tableFilter: String? get() = tables?.filter?.note
+    val tableTextures: Int get() = tables?.textures?.size ?: 0
+
+    /** Makes the programs if they are not there. It draws on the way, so it comes before a target is bound. */
+    fun prepareTables() { tables() }
+
+    private fun tables(): Tables = tables ?: run {
+        val vertexShader = compileShader(GLES30.GL_VERTEX_SHADER, shaders["VERTEX_SHADER"])
+        try {
+            val filter = forcedFilter?.let(TableFilter::of) ?: TableFilter.of(filterOf(vertexShader, false), filterOf(vertexShader, true))
+            val develop = makeProgram(
+                vertexShader, TableShaders.develop(shaders, rgba8, filter),
+                mapOf("uBase" to 0, "uEmis" to 1, "uGlowH" to 2, "uGlowB" to 3, "tE" to 4, "tS" to 5, "tN" to 6, "tP" to 7, "tV" to 8, "tC" to 9, "tG" to 10),
+            )
+            // 8-bit targets hold light, whatever the film
+            val source = if (rgba8) null else makeProgram(vertexShader, TableShaders.glowSource(shaders, filter), mapOf("uBase" to 0, "uEmis" to 1, "tE" to 4))
+            Tables(filter, source, develop).also { tables = it }
+        } finally {
+            GLES30.glDeleteShader(vertexShader)
+        }
+    }
+
+    /** A texture of numbers, bound to the active unit: half floats, or bytes for the noise (tableTexture in engine.js). */
+    private fun tableTexture(w: Int, h: Int, d: Int, channels: Int, half: ShortArray?, bytes: ByteArray?, wrapX: Int, wrapY: Int): Int {
+        val kind = if (d > 1) GLES30.GL_TEXTURE_3D else GLES30.GL_TEXTURE_2D
+        val format = if (channels == 1) GLES30.GL_RED else GLES30.GL_RGBA
+        val store = if (bytes != null) GLES30.GL_RGBA8 else if (channels == 1) GLES30.GL_R16F else GLES30.GL_RGBA16F
+        val type = if (bytes != null) GLES30.GL_UNSIGNED_BYTE else GLES30.GL_HALF_FLOAT
+        val data = ByteBuffer.allocateDirect(bytes?.size ?: (half!!.size * 2)).order(ByteOrder.nativeOrder())
+        if (bytes != null) data.put(bytes) else data.asShortBuffer().put(half!!)
+        data.position(0)
+        val pixels: Buffer = data
+        val tex = genTexture()
+        GLES30.glBindTexture(kind, tex)
+        if (d > 1) {
+            GLES30.glTexStorage3D(kind, 1, store, w, h, d)
+            GLES30.glTexSubImage3D(kind, 0, 0, 0, 0, w, h, d, format, type, pixels)
+            GLES30.glTexParameteri(kind, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        } else {
+            GLES30.glTexStorage2D(kind, 1, store, w, h)
+            GLES30.glTexSubImage2D(kind, 0, 0, 0, w, h, format, type, pixels)
+        }
+        GLES30.glTexParameteri(kind, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(kind, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(kind, GLES30.GL_TEXTURE_WRAP_S, wrapX)
+        GLES30.glTexParameteri(kind, GLES30.GL_TEXTURE_WRAP_T, wrapY)
+        return tex
+    }
+
+    /** Binds a table; its texture is made at its first use in this context. */
+    private fun bindTable(unit: Int, t: Table, wrapX: Int = GLES30.GL_CLAMP_TO_EDGE) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+        val textures = tables().textures
+        val tex = textures[t]
+        if (tex != null) GLES30.glBindTexture(if (t.depth > 1) GLES30.GL_TEXTURE_3D else GLES30.GL_TEXTURE_2D, tex)
+        else textures[t] = tableTexture(t.width, t.height, t.depth, t.channels, t.half, null, wrapX, GLES30.GL_CLAMP_TO_EDGE)
+    }
+
+    /** Nobody will draw with this table any more. */
+    fun drop(t: Table) { tables?.textures?.remove(t)?.let(::deleteTexture) }
+
+    /** Reads between two texels of a table, for flat ones or for cubes (filterOf in engine.js). */
+    private fun filterOf(vertexShader: Int, cube: Boolean): TableFilter.Ramp {
+        val p = makeProgram(vertexShader, TableShaders.probe(shaders, cube), mapOf("uTex" to 0))
+        // 1 in the second half of the texels: along x of a flat table, along z of a cube
+        val half = ShortArray(if (cube) 32 else 8) { if (it >= (if (cube) 16 else 4)) Half.ONE else 0 }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        val edge = if (cube) 2 else 1
+        val tex = tableTexture(2, edge, edge, 4, half, null, GLES30.GL_CLAMP_TO_EDGE, GLES30.GL_CLAMP_TO_EDGE)
+        val kind = if (cube) GLES30.GL_TEXTURE_3D else GLES30.GL_TEXTURE_2D
+        val side = 64
+        val out = genTexture()
+        bindTexture(1, out)
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA32UI, side, side)
+        setFilter(GLES30.GL_NEAREST, GLES30.GL_NEAREST)
+        val fbo = genFramebuffer()
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, out, 0)
+        GLES30.glViewport(0, 0, side, side)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
+        GLES30.glBindVertexArray(vao)
+        bindTexture(0, tex, kind)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+        val bits = ByteBuffer.allocateDirect(TableFilter.PLACES * 16).order(ByteOrder.nativeOrder())
+        GLES30.glReadPixels(0, 0, side, side, GLES30.GL_RGBA_INTEGER, GLES30.GL_UNSIGNED_INT, bits)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        deleteFramebuffer(fbo)
+        deleteTexture(out)
+        deleteTexture(tex)
+        GLES30.glDeleteProgram(p.id)
+        clearErrors()
+        return TableFilter.ramp(FloatArray(TableFilter.PLACES) { bits.getFloat(it * 16) })
     }
 
     // --- source ------------------------------------------------------------------------------
@@ -476,7 +603,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     private fun setGlowRange(src: GlSource) {
         if (!rgba8) return
         val range = LookMaths.glowRange(src.s).toFloat()
-        for (p in arrayOf(pSource, pDown, pUp, pDevelop)) {
+        for (p in listOfNotNull(pSource, pDown, pUp, pDevelop, tables?.pDevelop)) {
             GLES30.glUseProgram(p.id)
             GLES30.glUniform1f(p.loc("uGlowRange"), range)
         }
@@ -517,14 +644,23 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     }
 
     /** What the glow targets depend on (glowState in engine.js); the source is not part of the keys, it owns the pyramid. */
-    private class GlowState(val cam: DoubleArray, val radius: Double, val downKey: String, val halKey: String)
+    private class GlowState(val cam: DoubleArray, val radius: Double, val downKey: String, val halKey: String, val layers: FilmProfile?)
 
-    private fun glowState(p: Params): GlowState {
+    /** With [layers] the targets hold the exposures of that film's layers, not light, and depend on the film. */
+    private fun glowState(p: Params, layers: FilmProfile?): GlowState {
         val cam = LookMaths.cameraGain(p)
         val radius = LookMaths.clamp(p.halationRadius.toDouble(), 0.25, 4.0)
-        val downKey = if (rgba8) "${p.vignette}" else "${cam[0]},${cam[1]},${cam[2]},${p.vignette}"
-        return GlowState(cam, radius, downKey, "$downKey,$radius")
+        var downKey = if (rgba8) "${p.vignette}" else "${cam[0]},${cam[1]},${cam[2]},${p.vignette}"
+        if (layers != null) downKey += ",${layers.name}"
+        return GlowState(cam, radius, downKey, "$downKey,$radius", layers)
     }
+
+    /**
+     * The film whose layers' exposures the glow targets hold. A blur of exposures is exact, the exposure of a blurred colour
+     * is not. But thumbnails share one pyramid between films, and 8-bit targets hold light: null there, and the develop pass
+     * exposes what it reads.
+     */
+    private fun layersOf(own: Measured?, forThumb: Boolean): FilmProfile? = if (own == null || forThumb || rgba8) null else own.set.film
 
     private fun hasGlow(p: Params) = p.bloom > 0 || p.halation > 0
 
@@ -533,10 +669,11 @@ internal class GlRenderer(private val shaders: ShaderSources) {
      * them (updateGlow in engine.js): screen, export and histogram share one, thumbnails get their
      * own when their glow differs, so that neither makes the other rebuild.
      */
-    private fun updateGlow(src: GlSource, p: Params, forThumb: Boolean = false): Pyramid {
+    private fun updateGlow(src: GlSource, p: Params, own: Measured?, forThumb: Boolean = false): Pyramid {
+        if (own != null) tables()                            // before the caller binds his target
         val main = src.pyramid!!
         if (!hasGlow(p)) return main                         // nothing will be read from it
-        val state = glowState(p)
+        val state = glowState(p, layersOf(own, forThumb))
         // a main pyramid that holds nothing yet may as well be filled for the thumbnail
         if (forThumb && main.downKey != "" && (main.downKey != state.downKey || main.halKey != state.halKey)) {
             val own = src.thumbPyramid ?: allocPyramid(main.w, main.h).also { src.thumbPyramid = it }
@@ -560,8 +697,9 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         setGlowRange(src)
         if (downKey != py.downKey) {
             // what the film sees, small
-            var pr = pSource
+            var pr = if (state.layers != null) tables().pSource!! else pSource
             GLES30.glUseProgram(pr.id)
+            if (state.layers != null) bindTable(4, state.layers.exposure)
             val d0 = py.down[0]!!
             drawInto(d0)
             bindTexture(0, src.texBase)
@@ -601,16 +739,20 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     private fun uniform3(p: Program, name: String, v: DoubleArray) =
         GLES30.glUniform3f(p.loc(name), v[0].toFloat(), v[1].toFloat(), v[2].toFloat())
 
-    /** Draws the developed picture into the framebuffer and viewport that are bound now. */
-    private fun develop(src: GlSource, py: Pyramid, job: Job) {
-        val pr = pDevelop
-        val p = job.p
-        val film = job.film
-        val d = LookMaths.deriveLook(film, job.paper, p)
-
+    /** Draws the developed picture into the framebuffer and viewport that are bound now; [py] is from updateGlow(). */
+    private fun develop(src: GlSource, py: Pyramid, job: Job, forThumb: Boolean = false) {
+        val pr = if (job.own != null) tables().pDevelop else pDevelop
         setGlowRange(src)      // per source here: the screen's picture and an export's own may differ
         GLES30.glUseProgram(pr.id)
         GLES30.glBindVertexArray(vao)
+        setPicture(pr, src, py, job)
+        if (job.own != null) setProfile(pr, job, job.own, forThumb) else setLookByHand(pr, job)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+    }
+
+    /** What both programs share: the picture, the camera, the glow targets, grain, display. */
+    private fun setPicture(pr: Program, src: GlSource, py: Pyramid, job: Job) {
+        val p = job.p
         bindTexture(0, src.texBase)
         bindTexture(1, if (src.texEmis != 0) src.texEmis else texBlack)
         bindTexture(2, py.hal[0]!!.tex)
@@ -619,12 +761,27 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         setSceneUniforms(pr, src, LookMaths.cameraGain(p), p.vignette.toDouble())
         GLES30.glUniform4f(pr.loc("uUv"), job.uv[0].toFloat(), job.uv[1].toFloat(), job.uv[2].toFloat(), job.uv[3].toFloat())
         GLES30.glUniform2f(pr.loc("uCell"), job.cellX.toFloat(), job.cellY.toFloat())
+        GLES30.glUniform2f(pr.loc("uGlowSize"), py.hal[0]!!.w.toFloat(), py.hal[0]!!.h.toFloat())
+
+        val g = LookMaths.grainSettings(job.film, p, job.pxPerWidth)
+        val long = max(src.width, src.height).toDouble()
+        GLES30.glUniform4f(pr.loc("uGrain"), g.cells.toFloat(), g.rms.toFloat(), g.chroma.toFloat(), g.norm.toFloat())
+        GLES30.glUniform2f(pr.loc("uGrainAxis"), (src.width / long).toFloat(), (src.height / long).toFloat())
+
+        GLES30.glUniform1f(pr.loc("uOriginal"), LookMaths.clamp(job.original, 0.0, 1.0).toFloat())
+        GLES30.glUniform1f(pr.loc("uDither"), if (job.dither && dither) 1f / 255f else 0f)
+        GLES30.glUniform2f(pr.loc("uPixelOffset"), job.pixelOffsetX.toFloat(), job.pixelOffsetY.toFloat())
+    }
+
+    /** Film and print from the curves of the catalogue. */
+    private fun setLookByHand(pr: Program, job: Job) {
+        val p = job.p
+        val d = LookMaths.deriveLook(job.film, job.paper, p)
 
         val bloomMix = LookMaths.clamp(0.35 * p.bloom, 0.0, 1.0)
         val halGain = 0.15 * max(0.0, p.halation.toDouble()).pow(1.5)
-        val tint = film.look.halationTint
+        val tint = job.film.look.halationTint
         GLES30.glUniform2f(pr.loc("uGlow"), bloomMix.toFloat(), halGain.toFloat())
-        GLES30.glUniform2f(pr.loc("uGlowSize"), py.hal[0]!!.w.toFloat(), py.hal[0]!!.h.toFloat())
         uniform3(pr, "uHalTint", tint)
         GLES30.glUniform3f(
             pr.loc("uHalNorm"), (1 / (1 + halGain * tint[0])).toFloat(),
@@ -637,11 +794,6 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         uniform3(pr, "uToe", d.toe)
         uniform3(pr, "uRange", d.range)
         GLES30.glUniform2f(pr.loc("uFilmK"), d.toeK.toFloat(), d.shoulderK.toFloat())
-
-        val g = LookMaths.grainSettings(film, p, job.pxPerWidth)
-        val long = max(src.width, src.height).toDouble()
-        GLES30.glUniform4f(pr.loc("uGrain"), g.cells.toFloat(), g.rms.toFloat(), g.chroma.toFloat(), g.norm.toFloat())
-        GLES30.glUniform2f(pr.loc("uGrainAxis"), (src.width / long).toFloat(), (src.height / long).toFloat())
 
         GLES30.glUniform1f(pr.loc("uSat"), d.sat.toFloat())
         GLES30.glUniformMatrix3fv(pr.loc("uCouple"), 1, false, columns(d.matrix ?: IDENTITY), 0)
@@ -659,11 +811,46 @@ internal class GlRenderer(private val shaders: ShaderSources) {
             uniform3(pr, "uPaperTone", d.paperTone)
             uniform3(pr, "uPaperBase", d.paperBase)
         }
+    }
 
-        GLES30.glUniform1f(pr.loc("uOriginal"), LookMaths.clamp(job.original, 0.0, 1.0).toFloat())
-        GLES30.glUniform1f(pr.loc("uDither"), if (job.dither) 1f / 255f else 0f)
-        GLES30.glUniform2f(pr.loc("uPixelOffset"), job.pixelOffsetX.toFloat(), job.pixelOffsetY.toFloat())
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
+    /** Film and print from a measured profile: its tables and the numbers beside them. */
+    private fun setProfile(pr: Program, job: Job, own: Measured, forThumb: Boolean) {
+        val p = job.p
+        val set = own.set
+        val u = set.uniforms(p.grade, p.print)
+
+        bindTable(4, set.exposure)
+        bindTable(5, set.strip.table)
+        // a slide has no paper, but no sampler may point at nothing
+        bindTable(6, set.print ?: set.view)
+        bindTable(7, set.paper ?: set.strip.table)
+        bindTable(8, set.view)
+        bindTable(9, set.chroma, GLES30.GL_REPEAT)
+        if (p.grain > 0 && job.pxPerWidth > 0) bindNoise(10, own) else bindTexture(10, texBlack)
+
+        GLES30.glUniform1f(pr.loc("uBloom"), LookMaths.clamp(0.35 * p.bloom, 0.0, 1.0).toFloat())
+        uniform3(pr, "uHal", own.halation(LookMaths.clamp(p.halation.toDouble(), 0.0, 1.0).toFloat(), job.film.defaults.halation))
+        GLES30.glUniform1i(pr.loc("uGlowRgb"), if (layersOf(own, forThumb) == null) 1 else 0)
+
+        GLES30.glUniform1i(pr.loc("uSlide"), if (u.slide) 1 else 0)
+        uniform3(pr, "uFilmOff", u.filmOff)
+        uniform3(pr, "uSilver", u.silver)
+        // by rows, a row to the layer that holds back: laid down as columns it is what the shader multiplies by
+        GLES30.glUniformMatrix3fv(pr.loc("uCouplers"), 1, false, FloatArray(9) { u.couplers[it].toFloat() }, 0)
+        uniform3(pr, "uReach", if (set.print != null) SpectralTables.printTop(set.film) else ONES)
+        uniform3(pr, "uGrey", u.grey)
+        uniform3(pr, "uOff", DoubleArray(3) { u.off[it] - u.grey[it] })
+        uniform3(pr, "uDmax", u.dmax)
+        GLES30.glUniform4f(pr.loc("uPrint"), u.grade.toFloat(), u.spread.toFloat(), (LookMaths.STOP * u.print).toFloat(), u.lamp.toFloat())
+        GLES30.glUniformMatrix3fv(pr.loc("uView"), 1, false, columns(u.view), 0)
+        GLES30.glUniform2f(pr.loc("uFinish"), u.finishScale.toFloat(), u.finishShift.toFloat())
+    }
+
+    private fun bindNoise(unit: Int, own: Measured) {
+        val t = tables()
+        if (t.noise != 0) return bindTexture(unit, t.noise)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+        t.noise = tableTexture(Noise.SIZE, Noise.SIZE, 1, 4, null, own.noise, GLES30.GL_REPEAT, GLES30.GL_REPEAT)
     }
 
     /**
@@ -678,15 +865,16 @@ internal class GlRenderer(private val shaders: ShaderSources) {
      *                           for an off-screen target that is read back top row first
      *   background              cleared first when given (the screen); null leaves the target alone
      *   original                share of the untouched original (LookMaths.originalShare)
+     *   own                     the tables of the film's measured profile, if it is drawn by one
      *   pixelOffset             where the target lies in a larger picture, for the dither
      */
     fun render(
         src: GlSource?, film: Film, paper: Paper?, p: Params,
         fbo: Int, targetW: Int, targetH: Int,
-        rect: DoubleArray, flipY: Boolean, background: FloatArray?, original: Double,
+        rect: DoubleArray, flipY: Boolean, background: FloatArray?, original: Double, own: Measured?,
         pixelOffsetX: Int = 0, pixelOffsetY: Int = 0, dither: Boolean = true,
     ) {
-        val pyramid = if (src != null && src.uploaded) updateGlow(src, p) else null
+        val pyramid = if (src != null && src.uploaded) updateGlow(src, p, own) else null
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
         GLES30.glViewport(0, 0, targetW, targetH)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
@@ -712,7 +900,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
             GLES30.glScissor(x0, y0, x1 - x0, y1 - y0)
             uv = doubleArrayOf(1 / rect[2], 1 / rect[3], -rect[0] / rect[2], -rect[1] / rect[3])
         }
-        develop(src, pyramid, Job(film, paper, p, uv, max(rect[2], rect[3]), original, pixelOffsetX, pixelOffsetY, dither = dither))
+        develop(src, pyramid, Job(film, paper, p, own, uv, max(rect[2], rect[3]), original, pixelOffsetX, pixelOffsetY, dither = dither))
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
     }
 
@@ -739,8 +927,10 @@ internal class GlRenderer(private val shaders: ShaderSources) {
 
     // --- thumbnails --------------------------------------------------------------------------
 
-    /** What one thumbnail shows: a complete look and parameter set, grain off already (thumbJob in engine.js). */
-    class ThumbJob(val film: Film, val paper: Paper?, val p: Params)
+    /** What one thumbnail shows: a complete look and parameter set, grain off already (thumbJob in engine.js); [own] as in [Job]. */
+    class ThumbJob(val film: Film, val paper: Paper?, val p: Params, val own: Measured? = null) {
+        fun with(own: Measured?) = ThumbJob(film, paper, p, own)
+    }
 
     /** The scratch target when the sheet fits in it, else a larger one that is kept; null when the GPU has no room. */
     private fun sheetTarget(w: Int, h: Int): Target? {
@@ -781,7 +971,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         val su = side / src.width
         val sv = side / src.height
         val uv = doubleArrayOf(su / size, sv / size, 0.5 - su / 2, 0.5 - sv / 2)
-        val keys = list.map { if (hasGlow(it.p)) glowState(it.p).halKey else "" }
+        val keys = list.map { if (hasGlow(it.p)) glowState(it.p, null).halKey else "" }
         val out = ArrayList<Bitmap>(list.size)
         val cell = ByteBuffer.allocateDirect(size * size * 4).order(ByteOrder.nativeOrder())
         clearErrors()
@@ -794,12 +984,12 @@ internal class GlRenderer(private val shaders: ShaderSources) {
                 val job = list[first + n]
                 val x = n % cols * step
                 val y = n / cols * step
-                val pyramid = updateGlow(src, job.p, forThumb = true)       // may draw into the pyramid: the sheet is bound after it
+                val pyramid = updateGlow(src, job.p, job.own, forThumb = true)       // may draw into the pyramid: the sheet is bound after it
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target.fbo)
                 GLES30.glViewport(x, y, size, size)
                 GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
                 GLES30.glScissor(x, y, size, size)
-                develop(src, pyramid, Job(job.film, job.paper, job.p, uv, 0.0, 0.0, cellX = x, cellY = y))
+                develop(src, pyramid, Job(job.film, job.paper, job.p, job.own, uv, 0.0, 0.0, cellX = x, cellY = y), forThumb = true)
             }
             GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
             val pixels = readTarget(target, w, h)
@@ -836,7 +1026,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     }
 
     /** [bitmap] whole through a look, its long edge at most [edge] px. It is uploaded for this one picture; the screen's source is not touched. */
-    fun drawSmall(bitmap: Bitmap, film: Film, paper: Paper?, p: Params, original: Double, edge: Int): Bitmap {
+    fun drawSmall(bitmap: Bitmap, film: Film, paper: Paper?, p: Params, own: Measured?, original: Double, edge: Int): Bitmap {
         if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) throw FilmEngineException("the picture holds no pixels")
         val src = GlSource(Source(bitmap))
         try {
@@ -844,7 +1034,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
             val size = Tiles.exportSize(src.width, src.height, edge, src.heldEdge)
             val w = size[0]
             val h = size[1]
-            val pixels = renderTile(src, film, paper, p, original, doubleArrayOf(0.0, 0.0, w.toDouble(), h.toDouble()), Tiles.Tile(0, 0, w, h))
+            val pixels = renderTile(src, film, paper, p, own, original, doubleArrayOf(0.0, 0.0, w.toDouble(), h.toDouble()), Tiles.Tile(0, 0, w, h))
             return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.copyPixelsFromBuffer(pixels) }
         } finally {
             src.pyramid = null                                // it stays for the next one
@@ -869,7 +1059,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
      * what surrounds it. The returned buffer is reused by the next call.
      */
     fun renderTile(
-        src: GlSource, film: Film, paper: Paper?, p: Params, original: Double,
+        src: GlSource, film: Film, paper: Paper?, p: Params, own: Measured?, original: Double,
         rect: DoubleArray, tile: Tiles.Tile, background: FloatArray? = null, dither: Boolean = true,
     ): ByteBuffer {
         val t = scratchTarget()
@@ -877,7 +1067,7 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         render(
             src, film, paper, p, t.fbo, tile.w, tile.h,
             doubleArrayOf(rect[0] - tile.x, rect[1] - tile.y, rect[2], rect[3]),
-            flipY = false, background = background, original = original,
+            flipY = false, background = background, original = original, own = own,
             pixelOffsetX = tile.x, pixelOffsetY = tile.y, dither = dither,
         )
         return readTarget(t, tile.w, tile.h)
@@ -912,7 +1102,9 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         sheet = null
         reduced = null
         deleteTexture(texBlack)
-        for (p in listOfNotNull(pSource, pDown, pUp, pDevelop, pMip)) GLES30.glDeleteProgram(p.id)
+        tables?.let { t -> t.textures.values.forEach(::deleteTexture); deleteTexture(t.noise) }
+        for (p in listOfNotNull(pSource, pDown, pUp, pDevelop, pMip, tables?.pSource, tables?.pDevelop)) GLES30.glDeleteProgram(p.id)
+        tables = null
         GLES30.glDeleteBuffers(1, intArrayOf(vbo), 0)
         GLES30.glDeleteVertexArrays(1, intArrayOf(vao), 0)
     }
@@ -920,6 +1112,8 @@ internal class GlRenderer(private val shaders: ShaderSources) {
     /** After a context loss: the names mean nothing any more. */
     fun forgetAll() {
         built = false
+        liveTextures = 0
+        tables = null
         smallPyramids.clear()
         scratch = null
         sheet = null
@@ -930,5 +1124,6 @@ internal class GlRenderer(private val shaders: ShaderSources) {
         /** Proportions of small pictures whose glow targets are kept: about 5 MB each. */
         const val SMALL_KINDS = 4
         val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+        val ONES = doubleArrayOf(1.0, 1.0, 1.0)
     }
 }

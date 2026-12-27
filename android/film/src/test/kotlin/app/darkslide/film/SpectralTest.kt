@@ -1,5 +1,11 @@
 package app.darkslide.film
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +21,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -520,6 +529,38 @@ class TableCacheTest {
         assertEquals((4..TableCache.PRINTS + 3).map { it.toFloat() }, cache.printKeys().map { it.a })
     }
 
+    @Test fun `a table that is let go of is reported once, one that is kept never`() {
+        val gone = ArrayList<Table>()
+        val cache = TableCache(pack) { gone.add(it) }
+        val open = cache.get(portra)
+        val sets = (1..TableCache.STRIPS + 2).map { i -> cache.get(portra.copy(push = i / 10f)).also { it.close() } }
+        // the open one stands first in the order of use and is stepped over
+        assertEquals(sets.take(3).map { it.strip.table }, gone)
+        assertEquals(TableCache.STRIPS + 3, cache.count().first)               // with the print cube, the paper and its view
+        assertEquals(4, cache.count().second)
+        open.close()
+        assertEquals(0, cache.count().second)
+        assertEquals(3, gone.size)
+        assertTrue(gone.none { it === open.strip.table })
+    }
+
+    @Test fun `media nobody has asked for are built one at a time`() {
+        val cache = TableCache(pack)
+        cache.get(portra).close()
+        var n = 0
+        while (cache.ahead()) n++
+        assertEquals(pack.papers.size + pack.films.values.count { it.positive } - 1, n)
+        for (paper in pack.papers.values) if (portra.film in paper.filters) assertEquals(paper.name == portra.paper, cache.ready(portra.copy(paper = paper.name)))
+        assertTrue(cache.ready(slide))
+        // the finish built ahead is the one a film would have built
+        val other = TableCache(pack)
+        cache.get(portra.copy(paper = "kodak_2383")).use { a -> other.get(portra.copy(paper = "kodak_2383")).use { b ->
+            assertArrayEquals(b.finish.grey, a.finish.grey, 0.0)
+            assertEquals(b.finish.scale, a.finish.scale, 0.0)
+            assertTrue(a.view.half.contentEquals(b.view.half))
+        } }
+    }
+
     @Test fun `tables in use are not dropped`() {
         val cache = TableCache(pack)
         fun push(i: Int) = portra.copy(push = i / 10f)
@@ -588,5 +629,130 @@ class TableCacheTest {
         } finally {
             pool.shutdownNow()
         }
+    }
+}
+
+class ProfileTablesTest {
+    private val portra = Order(ProfilePair("kodak_portra_400", "kodak_portra_endura", null), Params())
+    private val opened = ArrayList<String>()
+    private fun tables(dropped: (Table) -> Unit = {}) = ProfileTables({ synchronized(opened) { opened.add(it) }; File("src/main/assets/$it").readBytes() }, dropped)
+
+    /** The worker holds tables too, while it goes on with the other media. */
+    private fun nobodyHolds(t: ProfileTables): Boolean {
+        repeat(2000) { if (t.count().second == 0) return true else Thread.sleep(5) }
+        return false
+    }
+
+    @Test fun `the pack is read with the first order, and the next one does not wait`() = runBlocking {
+        val t = tables()
+        assertEquals(listOf(Profiles.ASSET), opened.toList())
+        assertEquals(null, t.now(portra))
+        t.take(portra).use { a ->
+            assertEquals(portra, a.order)
+            // a strip is no reason to wait
+            val pushed = portra.copy(choice = portra.choice.copy(push = 1f))
+            t.now(pushed)!!.use { b ->
+                assertNotSame(a.set.strip, b.set.strip)
+                assertSame(a.set.print, b.set.print)
+            }
+            val order = async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { t.take(pushed).close() }
+            assertTrue("it did not suspend", order.isCompleted)
+        }
+        assertTrue(nobodyHolds(t))
+        assertEquals(listOf(Profiles.ASSET, SpectralPack.ASSET), opened.toList())
+        t.shut()
+    }
+
+    @Test fun `who does not wait gets the newest order`() {
+        val t = tables()
+        val wanted = AtomicReference(portra)
+        val busy = CountDownLatch(1)
+        val done = CountDownLatch(3)
+        val got = ArrayList<Any?>()
+        t.later({ busy.await(5, TimeUnit.SECONDS); null }) { o, r -> got.add(o); got.add(r); done.countDown() }
+        t.later({ wanted.get() }) { o, r -> got.add(o); r!!.getOrThrow().close(); done.countDown() }
+        wanted.set(portra.copy(choice = portra.choice.copy(magenta = 5f)))
+        val wrong = portra.copy(choice = portra.choice.copy(paper = "none"))
+        t.later({ wrong }) { _, r -> got.add(r!!.exceptionOrNull()); done.countDown() }
+        busy.countDown()
+        assertTrue(done.await(20, TimeUnit.SECONDS))
+        assertEquals(listOf(null, null, wanted.get()), got.take(3))
+        assertTrue(got[3] is FilmEngineException)
+        t.shut()
+    }
+
+    @Test fun `tables of a call that was cancelled are given back`() = runBlocking {
+        val t = tables()
+        val job = launch(Dispatchers.Default) { t.take(portra).use { throw AssertionError("nobody waits for them any more") } }
+        while (opened.size < 2) Thread.sleep(1)                                 // the worker is at the pack
+        job.cancel()
+        job.join()
+        t.take(portra).close()
+        assertTrue(nobodyHolds(t))
+        t.shut()
+    }
+
+    /** Everything built that belongs to a medium alone, and the worker at rest: a strip and a cube for each paper, a cube for each slide. */
+    private fun allMedia(t: ProfileTables, more: Int): Boolean {
+        val all = pack.papers.size * 2 + pack.films.values.count { it.positive } + more
+        repeat(4000) { if (t.count() == all to 0) return true else Thread.sleep(5) }
+        return false
+    }
+
+    @Test fun `after the first order the other papers and slides are built unasked`() = runBlocking {
+        val t = tables()
+        t.take(portra).close()
+        assertTrue("${t.count()}", allMedia(t, more = 2))
+        t.now(Order(ProfilePair("fujifilm_velvia_100", null, null), Params())).let { assertTrue("a slide finds its cube", it != null); it!!.close() }
+        t.shut()
+    }
+
+    @Test fun `tables are held for as long as the picture is drawn, however it ends`() = runBlocking {
+        val t = tables()
+        t.take(portra).close()
+        assertTrue(allMedia(t, more = 2))
+        val pushed = portra.copy(choice = portra.choice.copy(push = 1f))
+        val drawn = t.holding(listOf(portra, null, pushed)) { (a, b, c) ->
+            yield()                                                              // as between two tiles
+            assertEquals(listOf(portra, null, pushed), listOf(a?.order, b, c?.order))
+            assertEquals("strips, cube, paper and view", 5, t.count().second)
+            "drawn"
+        }
+        assertEquals("drawn", drawn)
+        assertEquals(0, t.count().second)
+        val error = runCatching { t.holding(listOf(portra)) { assertEquals(4, t.count().second); throw FilmEngineException("the context is gone") } }
+        assertEquals("the context is gone", error.exceptionOrNull()!!.message)
+        assertEquals(0, t.count().second)
+        val wrong = portra.copy(choice = portra.choice.copy(paper = "none"))
+        assertTrue(runCatching { t.holding(listOf(portra, wrong)) { } }.exceptionOrNull() is FilmEngineException)
+        assertEquals(0, t.count().second)
+        val none: ProfileTables? = null
+        assertEquals(listOf(null, null), none.holding(listOf(null, null)) { it })
+        t.shut()
+    }
+
+    @Test fun `what fails on the worker does not end the process`() {
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        val loud = AtomicReference<Throwable>()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> loud.set(e) }
+        try {
+            val t = tables()
+            val done = CountDownLatch(1)
+            t.later({ throw OutOfMemoryError("for a test") }) { _, _ -> }
+            t.later({ portra }) { _, r -> r!!.getOrThrow().close(); done.countDown() }
+            assertTrue(done.await(20, TimeUnit.SECONDS))
+            assertEquals(null, loud.get())
+            t.shut()
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
+    @Test fun `halation follows the class of the pair before that of the profile`() = runBlocking {
+        val t = tables()
+        val own = SpectralLook.halation(pack.film("kodak_vision3_500t").antihalation, 0.5f, 0.2f)
+        for ((cls, wanted) in listOf(null to own, "none" to SpectralLook.halation("none", 0.5f, 0.2f)))
+            t.take(Order(ProfilePair("kodak_vision3_500t", "kodak_2383", cls), Params())).use { assertArrayEquals(wanted, it.halation(0.5f, 0.2f), 0.0) }
+        t.shut()
     }
 }

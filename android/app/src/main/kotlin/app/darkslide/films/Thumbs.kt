@@ -121,7 +121,7 @@ object Thumbs {
     private fun jobOf(entry: String, rank: Int): Job? {
         val look = State.lookFor(entry) ?: return null
         val p = look.params.filterKeys { it != "grain" && it != "grainSize" }
-        return Job(entry, look, "$turn|${look.film?.id}|${look.paper?.id}|$p", rank)
+        return Job(entry, look, "$turn|${Stage.engine.model}|${look.film?.id}|${look.paper?.id}|$p", rank)
     }
 
     /** What still needs drawing, the most urgent first; what is in the cache is shown on the way. */
@@ -173,7 +173,7 @@ object Thumbs {
             lastRun = runCount to SystemClock.uptimeMillis() - runFrom
             runCount = 0
             Log.i("darkslide", "thumbs: ${lastRun.first} in ${lastRun.second} ms, the last at $lastMs ms each")
-            if (ok) schedule()                               // something may have changed meanwhile
+            if (ok || now != turn) schedule()                // something may have changed meanwhile, the photo too: then the call has failed
         }
     }
 }

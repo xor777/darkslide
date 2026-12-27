@@ -19,16 +19,25 @@ import app.darkslide.shell.renderThumbs
 import app.darkslide.shell.setPixelRatio
 import app.darkslide.stage.Stage
 import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * Tests without touches. FilmDebug's extras drive the engine past the model (the next change of the model puts its own
  * values back). The extra "ui" drives the interface: commands separated by ";", for example
  *     --es ui "film gold200; select light exposure; set exposure 0.5; sheet more; state"
+ * The extras model, glow, tableFilter, dither and tableDelay of FilmDebug count with "ui" too, and come before its commands.
+ * light <file name> writes what decodedLight() found, a list in JSON, into the app's external files folder.
  * drag <id> <from> <to> moves a value live, one step per frame for 60 frames, between the two edges of 'drag', and commits.
  * engine asks for two thumbnails, the histogram and the render scale and logs what came. mode keypad shows the keypad's rows, mode tape ends them. A name unknown here is looked up in Debug (the modules' commands).
  * state writes one line about the page to the log (tag darkslide).
  */
 fun debugIntent(intent: Intent) {
+    // thumbnails and neighbours are kept by the model they were drawn by: they look again
+    if (FilmDebug.model(intent.extras, Stage.engine)) UI.emit("engine", "model")
+    intent.getStringExtra("light")?.let { name ->
+        thread { File(Shell.app.getExternalFilesDir(null), File(name).name).writeText(decodedLight().joinToString(",", "[", "]")) }
+    }
     val ui = intent.getStringExtra("ui")
     if (ui == null) { FilmDebug.handle(intent.extras, Stage.engine); return }
     for (line in ui.split(";")) {

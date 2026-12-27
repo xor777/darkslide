@@ -297,6 +297,12 @@ interface FilmEngine {
     val catalogue: Catalogue
 
     /**
+     * What films are drawn from: "hand", the curves of the catalogue, or "profile", measured profiles where there are any.
+     * Whoever keeps pictures keeps them for the model they were drawn by. It changes only by a debug command.
+     */
+    val model: String get() = "hand"
+
+    /**
      * Binds the engine to a SurfaceView: the engine draws into it whenever it has a surface, on its
      * own render thread, and follows its size. One view at a time; attaching another one detaches
      * the first. Look, parameters and source are kept across detach and attach.
