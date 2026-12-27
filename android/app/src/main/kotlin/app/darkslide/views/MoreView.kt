@@ -76,8 +76,9 @@ internal object MoreView {
         Tiles(UI.t("more.size"), sizes(), mono = true, across = 2)
         val type = settled { State.settings.exportType }
         Choice(UI.t("more.type"), listOf("jpeg", "png").map { t -> Tile(UI.t("more.type.$t"), t == type) { State.setting("exportType", t) } }, mono = true)
-        // how much of an HDR photo's brightness the file keeps; a PNG has no place for it
-        if (type == "jpeg") Choice(UI.t("more.hdr"), Hdr.LEVELS.map { n -> Tile(UI.t("more.hdr.$n"), n == Hdr.level) { Hdr.level = n } }, mono = true)
+        // whether the file keeps an HDR photo's brightness: a switch as the others are; a PNG has no place for it, and the row says so
+        if (type == "jpeg") Line(UI.t("more.hdr"), UI.t(if (Hdr.on) "more.on" else "more.off")) { Hdr.on = !Hdr.on }
+        else Line(UI.t("more.hdr"), UI.t("more.hdr.jpeg"), inert = true) {}
 
         // How the instrument behaves
         Rule()

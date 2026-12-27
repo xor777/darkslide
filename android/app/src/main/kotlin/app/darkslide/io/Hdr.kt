@@ -35,16 +35,25 @@ internal fun asOne(v: FloatArray, ratios: Boolean): FloatArray {
 }
 
 internal object Hdr {
-    /** Percent of the photo's stops that a saved JPEG keeps; 0: the file is an ordinary one. */
+    /** Percent of the photo's stops that a saved JPEG keeps; 0: the file is an ordinary one. The half is for checks alone. */
     val LEVELS = listOf(0, 50, 100)
     private const val KEY = "hdr"
     private val prefs get() = Shell.app.getSharedPreferences("io", Context.MODE_PRIVATE)
-    private val kept by lazy { mutableIntStateOf(prefs.getInt(KEY, 100).takeIf { it in LEVELS } ?: 100) }
+    private val kept by lazy { mutableIntStateOf(if (prefs.getInt(KEY, 100) == 0) 0 else 100) }
 
-    /** Kept across the end of the process. */
+    /** All or nothing is kept across the end of the process; a share between lives as long as the process. */
     var level: Int
         get() = kept.intValue
-        set(v) { if (v in LEVELS && v != kept.intValue) { kept.intValue = v; prefs.edit().putInt(KEY, v).apply() } }
+        set(v) {
+            if (v !in LEVELS || v == kept.intValue) return
+            kept.intValue = v
+            if (v != 50) prefs.edit().putInt(KEY, v).apply()
+        }
+
+    /** The switch of «Ещё». */
+    var on: Boolean
+        get() = level > 0
+        set(v) { level = if (v) 100 else 0 }
 
     /**
      * Gives [picture] the brightness layer of [photo] at [level] percent of its stops. [grey]: the film is black-and-white,

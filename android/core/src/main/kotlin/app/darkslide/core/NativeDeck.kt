@@ -48,9 +48,7 @@ internal object NativeDeck {
 
         "more.mock" to "Настройки",
         "more.hdr" to "HDR",                                         // only here: the brightness layer of the photo in a saved JPEG
-        "more.hdr.0" to "выкл",
-        "more.hdr.50" to "50\u202F%",
-        "more.hdr.100" to "100\u202F%",
+        "more.hdr.jpeg" to "только JPEG",                            // the word of that row while the file is a PNG
         "more.licences" to "Шрифты и\u00A0лицензии",                  // only here: the last row of «Ещё»
         // the lines of that text, over the licences themselves
         "licences.own" to "Код Darkslide\u00A0— GPL-3.0, каталог плёнок\u00A0— CC\u00A0BY-SA\u00A04.0. Кривые цветных негативов\u00A0— с\u00A0опорой на\u00A0профили spektrafilm (Andrea Volpato, CC\u00A0BY-SA\u00A04.0).",

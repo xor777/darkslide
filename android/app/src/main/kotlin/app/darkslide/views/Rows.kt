@@ -63,7 +63,7 @@ internal fun Line(label: String, word: String? = null, main: Boolean = false, in
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Txt(label, Type.word.free(), p.ink(if (inert) ink3 else if (main) T.ink else T.ink2), Modifier.weight(1f), wrap = true)
-        if (word != null) Txt(word, Type.word.free(), T.ink2)
+        if (word != null) Txt(word, Type.word.free(), if (inert) ink3 else T.ink2)
     }
 }
 
