@@ -7,8 +7,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -236,6 +238,19 @@ class LookMathsTest {
         assertTrue(s["FS_DEVELOP"].contains("uniform vec4 uGrain"))
         assertTrue(s["FS_DEVELOP_TABLES"].contains("uniform vec4 uGrain"))
         assertTrue(s["FS_GLOW_SOURCE"].contains("#ifdef GLOW_LAYERS"))
+    }
+
+    @Test fun `the assets were generated from the mockup as it is now`() {
+        // unit tests run with the module folder as the working directory
+        val root = sequenceOf(File("../.."), File("..")).firstOrNull { File(it, "prototype/js/engine.js").exists() }
+        assumeTrue("the mockup is not beside the module", root != null)
+        val lines = asset("SOURCES.txt").lines().filter { "  prototype/" in it }
+        assertEquals(5, lines.size)
+        for (line in lines) {
+            val (sum, name) = line.split("  ", limit = 2)
+            val now = MessageDigest.getInstance("SHA-256").digest(File(root, name).readBytes()).joinToString("") { "%02x".format(it) }
+            assertEquals("$name has changed: run android/tools/gen-assets.mjs", sum, now)
+        }
     }
 
     @Test fun `halation weights sum to one and slide with the radius`() {
