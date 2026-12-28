@@ -50,6 +50,7 @@ import app.darkslide.core.Recipe
 import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.t
+import app.darkslide.shell.Back
 import app.darkslide.shell.Edge
 import app.darkslide.shell.Page
 import app.darkslide.shell.Sheets
@@ -68,6 +69,8 @@ internal object RecipeView {
     /** The field is empty and waits for typing: it takes the focus, and the keyboard comes. */
     private var asks = false
 
+    /** Back from the field is the recipe, as from a text of «Ещё» its list. */
+    fun init() = Back.on(15, { pasting && Sheets.name == "recipe" }) { pasting = false }
     fun opened() { place.top(); shown = TextFieldValue() }
     fun closed() { pasting = false }
 

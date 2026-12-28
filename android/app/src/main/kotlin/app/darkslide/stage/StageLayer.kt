@@ -115,11 +115,12 @@ internal fun StageLayer(L: Layout) {
 private fun ZoomTag(modifier: Modifier) {
     val top = riding(Stage.vis.top, Stage.visAway.top)
     val right = riding(Stage.vis.right, Stage.visAway.right)
-    val seen by fading(Stage.zoomOn, 100)
+    val on = Stage.zoomOn && !Stage.bandOn                   // the small tape runs to the same corner
+    val seen by fading(on, 100)
     val p = rememberPress()
     Box(modifier.offset { IntOffset(-(right() + 8.dp.toPx()).toInt(), (top() + 8.dp.toPx()).toInt()) }
         .graphicsLayer { alpha = seen }
-        .then(if (Stage.zoomOn) Modifier.press(p, UI.t("aria.zoom")) { Stage.fit() } else Modifier)
+        .then(if (on) Modifier.press(p, UI.t("aria.zoom")) { Stage.fit() } else Modifier)
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp), Alignment.TopEnd) {
         Box(Modifier.background(T.veil).padding(8.dp, 4.dp)) { Txt(Stage.zoomText, Type.code.fixed(), p.ink(T.ink2)) }
     }

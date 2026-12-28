@@ -91,11 +91,14 @@ object Proba {
     /** The press that is on began within [TWICE] of the opening: the second of two quick taps on «Проба» does nothing. */
     private var hasty = false
     private var openedAt = 0L
+    /** «Формат»: the photo is on its way to the scale the strip is shown at. */
+    private var coming = false
 
     fun init() {
         Back.on(20, { isOpen }) { shut() }
         // whatever changes the picture or its place makes the copies untrue
-        for (type in listOf("frame", "look", "value", "select", "history", "layout", "sheet", "hidden", "view", "engine")) UI.on(type) { shut() }
+        for (type in listOf("frame", "look", "value", "select", "history", "layout", "sheet", "hidden", "engine")) UI.on(type) { shut() }
+        UI.on("view") { if (!coming) shut() }
         // any press elsewhere closes it unchanged; whose the press was is known a moment later (see Gestures)
         var n = 0
         UI.on("pointers") {
@@ -122,6 +125,8 @@ object Proba {
         val t0 = SystemClock.uptimeMillis()
         // a hold or «Проявление» may have view-only values in the engine, the interface may still be on its way back:
         // the photo stands where it will stay before it is measured
+        val close = id == Stage.FORMAT
+        if (close) Stage.probe(true)
         Stage.settle()
         Stage.pad()
 
@@ -131,12 +136,16 @@ object Proba {
         val looks = values.map { UI.toEngine(UI.frameWith(frame, id, it)) }
         val prints = id == "vignette"
         val pads = if (prints) Places.prints(Stage.cw.toInt(), Stage.ch.toInt(), free, d) else emptyList()
-        val bands = if (prints) emptyList() else Places.bands(engine.imageRect(), free, d)
-        if (pads.isEmpty() && bands.isEmpty()) return false
-        val asked = looks.mapIndexed { i, l ->
-            if (prints) ViewPart(padding = pads[i], params = l.toParams(), strength = l.strength.toFloat())
-            else ViewPart(rect = bands[i], params = l.toParams(), strength = l.strength.toFloat())
+        fun parts(): List<ViewPart>? {
+            val bands = if (prints) emptyList() else Places.bands(engine.imageRect(), free, d)
+            if (pads.isEmpty() && bands.isEmpty()) return null
+            return looks.mapIndexed { i, l ->
+                if (prints) ViewPart(padding = pads[i], params = l.toParams(), strength = l.strength.toFloat())
+                else ViewPart(rect = bands[i], params = l.toParams(), strength = l.strength.toFloat())
+            }
         }
+        val ready = if (close) null else parts() ?: return false
+        coming = close
 
         isOpen = true
         openedAt = SystemClock.uptimeMillis()
@@ -144,7 +153,9 @@ object Proba {
         Stage.tag(UI.t("tag.proba", "CODE" to UI.fmt.name(id, film)))
         job = Shell.scope.launch {
             try {
-                val got = engine.renderView(asked)
+                if (close) Stage.arrived()
+                coming = false
+                val got = engine.renderView(ready ?: parts() ?: return@launch shut())
                 val L = Page.layout
                 strip = Strip(
                     id,
@@ -174,7 +185,9 @@ object Proba {
     internal fun shut() {
         if (!isOpen) return
         isOpen = false
+        coming = false
         job?.cancel()
+        Stage.probe(false)
         Stage.tag(null)
         UI.emit("busy", BusyEvent(false, "proba"))
     }

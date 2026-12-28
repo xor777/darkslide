@@ -140,7 +140,7 @@ internal object Gestures {
         // a finger that rests elsewhere on the page (a tape drag): the photo ignores this one
         if (fingers.isEmpty() && Pointers.n > 1) { Check.count("cancelled"); return }
         fingers[id] = P(x, y)
-        Loop.stop("zoom")
+        Stage.touched()
         if (fingers.size == 2) {
             // a second finger ends a hold, takes a turn or a choice back, drops the tap and starts a pinch
             endOwn(false)
@@ -208,7 +208,7 @@ internal object Gestures {
                 is Down -> {
                     s.x = x; s.y = y
                     val far = hypot(x - s.x0, y - s.y0) / d
-                    val canPan = Stage.zoomed && s.guard
+                    val canPan = Stage.enlarged && s.guard
                     // an engaged hold on a photo at fit ignores travel, like every hold of the page
                     if (s.held && !canPan) continue
                     if (!canPan && (s.moved || far >= 8)) {
@@ -248,7 +248,7 @@ internal object Gestures {
         val clear = s.guard && s.y0 >= L.inset.top * L.density && s.y0 <= Stage.ch - L.inset.bottom * L.density
         val f = Stage.free
         val free = s.x0 >= f.left * L.density && s.x0 <= Stage.cw - f.right * L.density && s.y0 >= f.top * L.density && s.y0 <= Stage.ch - f.bottom * L.density
-        return clear && free && !Pull.behind && !Stage.zoomed && Turn.may() && Stage.engine.hasSource()
+        return clear && free && !Pull.behind && !Stage.enlarged && Turn.may() && Stage.engine.hasSource()
     }
 
     private fun decide(s: Down, x: Float, y: Float) {
@@ -283,7 +283,7 @@ internal object Gestures {
         if (was is Turning) Turn.move((x - was.x0) / d) else if (was is Choosing) Choose.move((y - was.y0) / d)
         endOwn(true)
         // after a pinch the finger that stays pans on
-        g = if (fingers.isEmpty()) null else if (Stage.zoomed) Pan else Dead
+        g = if (fingers.isEmpty()) null else if (Stage.enlarged) Pan else Dead
         if (was === Pinch || was is Two) { val shrunk = Pull.shrunk; Pull.closed(); Stage.pinched(shrunk) }
         if (was !is Down) return
         main.removeCallbacks(was.timer)

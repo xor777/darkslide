@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import app.darkslide.io.Hdr
 import app.darkslide.core.EngineLook
 import app.darkslide.core.FrameEvent
+import app.darkslide.core.SelectEvent
 import app.darkslide.core.SettingEvent
 import app.darkslide.core.State
 import app.darkslide.core.UI
@@ -161,7 +162,8 @@ object Stage {
         Turn.init()
         Choose.init()
         Pull.init()
-        Back.on(4, { zoomOn }) { fit() }                          // an enlarged photo goes back to the whole one first
+        Back.on(4, { zoomOn && near == Near.NO }) { fit() }       // an enlarged photo goes back to the whole one first
+        Back.on(40, { holding != null }) { release() }            // the finger that holds does nothing more
         Back.on(5, { Drawer.out }) { hide(false) }                // before that: Back over the bare photo brings the interface, not the launcher
 
         UI.on("value") { onValue(it as ValueEvent) }
@@ -174,6 +176,7 @@ object Stage {
         // proba reads the engine right after saying so: no hold or «Проявление» may be in it then. A file has a look and a source of its own
         UI.on("busy") { it as BusyEvent; if (it.on && it.why == "proba") settle(); if (it.why == "open") waiting(it.on) }
         UI.on("commit") { histSoon() }
+        UI.on<SelectEvent> { if (it.control != FORMAT) farther() }
         UI.on("pointers") { if (it == 0) histSoon() else endDevelop() }
         UI.on<SettingEvent> { if (it.key == "histogram") histSoon(); if (it.key == "exportType") bright() }
         Hdr.changed = { bright() }
@@ -369,6 +372,10 @@ object Stage {
         endTimed()
         sync()
         if (!e.live) histSoon()
+        if (e.id == FORMAT && !dragging && !e.cancelled) {
+            nearer()
+            main.postDelayed(fartherLater, NEAR_STAYS)
+        }
     }
 
     // ---- Opening a frame
@@ -383,6 +390,7 @@ object Stage {
 
     private fun onFrame(f: FrameEvent) {
         endDevelop()
+        nearOver()
         Pull.changed(f)
         if (held != null) { held = null; holding = null; showTag(null); busy(false, "hold") }
         snapBack()
@@ -496,6 +504,7 @@ object Stage {
                 return@launch
             }
             if (own != null && id != "own" && State.ownPhoto() == null) { own = null; shots.remove("own") }
+            nearOver()
             Loop.stop("zoom")
             want = null
             readTruth()
@@ -676,6 +685,12 @@ object Stage {
     /** Everything view-only out of the engine now, without a glide: a module is about to read the engine. */
     fun settle() {
         endDevelop()
+        if (near != Near.NO && !probing) {
+            nearOver()
+            engine.getView().let { engine.setView(1f, it.cx, it.cy) }
+            showZoom(false)
+            keepView()
+        }
         main.removeCallbacks(letGo)
         timed = false
         if (held != null) { held = null; holding = null; showTag(null) }
@@ -756,6 +771,9 @@ object Stage {
         private set
     internal val zoomed get() = zoomNow > 1.001f
 
+    /** The same for a finger: a photo on its way back from [nearer] is whole already. */
+    internal val enlarged get() = zoomed && near != Near.LEAVING
+
     /** One image pixel per pixel of the screen. */
     private fun whole() = 1 / fitOf(padNow)
 
@@ -792,20 +810,22 @@ object Stage {
 
     internal fun zoomAbout(x: Float, y: Float, zoom: Float) { zoomAbout(x, y, zoom, under(x, y) ?: return) }
 
-    /** The zoom [zoom] with the point [p] of the picture under x, y, as far as the edges of the picture allow. */
-    private fun zoomAbout(x: Float, y: Float, zoom: Float, p: Offset) {
+    /** The zoom [zoom] with the point [p] of the picture under x, y, as far as the edges of the picture allow. [store]: as in [showZoom]. */
+    private fun zoomAbout(x: Float, y: Float, zoom: Float, p: Offset, store: Boolean = true) {
         val v = engine.getView()
         val r = engine.imageRect()
         if (r.isEmpty) return
         val a = centre()
         val z = min(max(zoom, 1f), v.maxZoom)
         engine.setView(z, p.x - (x - a.x) / (r.width() / v.zoom * z), p.y - (y - a.y) / (r.height() / v.zoom * z))
-        showZoom(true)
+        showZoom(store)
+        if (!store) keepView()
         Loop.request()
     }
 
     internal fun panBy(dx: Float, dy: Float) {
         if (!zoomed) return
+        nearOver()
         val v = engine.getView()
         val r = engine.imageRect()
         if (r.isEmpty) return
@@ -833,6 +853,7 @@ object Stage {
         val was = zoomNow
         val left = Pull.close(ratio, nx, ny)                      // what makes the photo smaller than its place is not a zoom
         if (Pull.behind) return
+        if (nx != mx || ny != my || ratio != 1f) nearOver()
         pinch(mx, my, nx, ny, left)
         far = max(far, zoomNow)
         val top = engine.getView().maxZoom * .9999f
@@ -871,13 +892,13 @@ object Stage {
     /**
      * A zoom that glides: geometric in the zoom, so the picture grows evenly. The point of the picture is taken once, at the
      * start: while a photo is still smaller than the free rectangle it stays centred, and a point taken anew in every frame
-     * would slip away from the finger (a landscape photo on the phone: by a hundred dp).
+     * would slip away from the finger (a landscape photo on the phone: by a hundred dp). [store]: the user asked for it.
      */
-    private fun zoomTo(x: Float, y: Float, z: Float) {
+    private fun zoomTo(x: Float, y: Float, z: Float, store: Boolean = true, done: (() -> Unit)? = null) {
         val from = engine.getView().zoom
         if (from <= 0 || kotlin.math.abs(z - from) < 1e-6f) return
         val p = under(x, y) ?: return
-        Loop.tween("zoom", 200f, Loop.STD, { k -> zoomAbout(x, y, from * (z / from).pow(k), p) })
+        Loop.tween("zoom", 200f, Loop.STD, { k -> zoomAbout(x, y, from * (z / from).pow(k), p, store) }, done)
     }
 
     private const val HAIR = 1.03f
@@ -886,23 +907,81 @@ object Stage {
     internal fun pinched(shrunk: Boolean = false) { if (zoomed && zoomNow < if (shrunk) 1.1f else HAIR) fit() }
 
     /** Back to the whole photo. */
-    fun fit() {
+    fun fit() { if (near != Near.NO) farther() else fitted(store = true) }
+
+    /** [store], [done]: as in [zoomTo]. */
+    private fun fitted(store: Boolean, done: (() -> Unit)? = null) {
         if (!zoomed) return
         val a = centre()
         val r = engine.imageRect()
         // about the point of the picture that stands in the middle now, so the way back is straight
-        zoomTo(min(max(a.x, r.left), r.right), min(max(a.y, r.top), r.bottom), 1f)
+        zoomTo(min(max(a.x, r.left), r.right), min(max(a.y, r.top), r.bottom), 1f, store, done)
     }
 
     /** Fit ↔ 1:1 about a point of the window, px, or about the middle. A small picture goes to twice the fit instead. */
     fun zoomToggle(at: Offset? = null) {
         if (!engine.hasSource() || Pull.behind) return
         endDevelop()
-        if (zoomed) { fit(); return }
+        if (enlarged) { fit(); return }
+        nearOver()
         val a = at ?: centre()
-        val z = whole()
-        zoomTo(a.x, a.y, if (z < 1.25f) 2f else z)
+        zoomTo(a.x, a.y, closer())
     }
+
+    /** The zoom of the double tap. */
+    private fun closer() = whole().let { if (it < 1.25f) 2f else it }
+
+    // ---- «Формат» is seen at 100 %: on a whole photo a grain of any format is about one pixel of the screen
+
+    /** SEEN: the stage has enlarged the photo by itself, the model knows nothing of it. LEAVING: it is on its way back. */
+    private enum class Near { NO, SEEN, LEAVING }
+    private var near by mutableStateOf(Near.NO)
+    private val fartherLater = Runnable { farther() }
+    internal const val FORMAT = "grainSize"
+    /** A change without a finger on the scale is looked at for so long, ms. */
+    private const val NEAR_STAYS = 1200L
+
+    /** «Формат» is being changed: a whole photo comes to the scale of the double tap; one the user has enlarged stays. */
+    private fun nearer() {
+        main.removeCallbacks(fartherLater)
+        if (near == Near.SEEN || near == Near.NO && zoomed || !engine.hasSource() || opens || Pull.behind) return
+        endDevelop()
+        near = Near.SEEN
+        Loop.stop("zoom")                                         // a way back that has just begun
+        val a = centre()
+        zoomTo(a.x, a.y, closer(), store = false)
+    }
+
+    /** The change is over. */
+    private fun farther() {
+        main.removeCallbacks(fartherLater)
+        if (near != Near.SEEN) return
+        if (!zoomed) return nearOver()                            // it had not set out yet
+        near = Near.LEAVING
+        fitted(store = false) { near = Near.NO }
+    }
+
+    /** The test strip of «Формат» is open: its bands differ at that scale only. */
+    private var probing = false
+    internal fun probe(on: Boolean) {
+        if (on == probing) return
+        probing = on
+        if (on) nearer() else farther()
+    }
+
+    /** Over when the photo stands at that scale. */
+    internal suspend fun arrived() { while (Loop.runs("zoom")) awaitFrame() }
+
+    /** The view is the user's from here on, or another photo's: nothing returns. */
+    private fun nearOver() {
+        main.removeCallbacks(fartherLater)
+        if (near == Near.NO) return
+        near = Near.NO
+        Loop.stop("zoom")
+    }
+
+    /** A finger came down on the photo: a glide the user had asked for stops under it. */
+    internal fun touched() { if (near == Near.NO) Loop.stop("zoom") }
 
     // ---- The render scale of a drag
 
@@ -913,11 +992,13 @@ object Stage {
     private fun onDrag(d: DragEvent) {
         dragging = d.on
         if (!d.on) {
+            farther()
             if (engine.getRenderScale() != 1f) { engine.setRenderScale(1f); Loop.request() }
             return
         }
         Gestures.dropTap()
         endTimed()
+        if (d.id == FORMAT) nearer()
         val tier = min(Perf.tier, ownTier)
         // grain is drawn true (its contrast follows the scale), and so is a photo at 1:1 or closer
         if (tier >= 2f || d.id == "grain" || d.id == "grainSize" || zoomNow >= whole() - 1e-6f) return
@@ -946,7 +1027,7 @@ object Stage {
     }
 
     /** One line about the stage for the tests. */
-    internal fun report() = "zoom ${engine.getView()} tag $zoomOn ${zoomText} | hold $holding '$tagText' $tagOn band $bandOn | photo ${engine.imageRect()} hair $hairOn" +
+    internal fun report() = "zoom ${engine.getView()} near $near tag $zoomOn ${zoomText} | hold $holding '$tagText' $tagOn band $bandOn | photo ${engine.imageRect()} hair $hairOn" +
         " | free $free | vis $vis pic $pic | cmp $cmp | scale ${engine.getRenderScale()} tier $ownTier | frame ${engine.frameMs()} ms | away ${Drawer.away} out ${Drawer.out} hidden ${Page.hidden}" +
         " | ${Pull.report()} | shots ${shots.keys.toList()} | proba ${Proba.isOpen} ${Proba.ms} ms | busy $busyWhy"
 

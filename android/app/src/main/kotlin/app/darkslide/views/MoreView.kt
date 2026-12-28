@@ -68,7 +68,7 @@ internal object MoreView {
     @Composable
     private fun List() {
         // The frame: what is done with it. Two rows of two, all four in sight when the sheet opens.
-        Acts(Act(UI.t("more.recipe")) { Sheets.open("recipe") }, Act(UI.t("more.history")) { Sheets.open("history") }, top = 4f)
+        Acts(Act(UI.t("more.recipe")) { Views.beyond("recipe") }, Act(UI.t("more.history")) { Views.beyond("history") }, top = 4f)
         Resets()
 
         // The file that «Сохранить» writes

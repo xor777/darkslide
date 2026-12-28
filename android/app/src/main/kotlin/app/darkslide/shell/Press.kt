@@ -74,8 +74,8 @@ object Check {
 
 /**
  * Back and Escape: the links are asked from the highest order down, the first that is open is closed and ends it.
- * Orders: 50 what is open on the sheet «Кадры», 40 a drag in progress, 30 the keypad, 20 «Проба», 10 the open view, 5 the
- * interface that is away, 4 an enlarged photo, 0 the editor itself, whose way back is the sheet. While the sheet is on the
+ * Orders: 50 what is open on the sheet «Кадры», 40 a drag in progress, 30 the keypad, 20 «Проба», 15 a page over the first one of a view, 12 a view opened from «Ещё», 10 the open view, 5 the
+ * interface that is away, 4 an enlarged photo, 3 a second face or «Сила», 0 the editor itself, whose way back is the sheet. While the sheet is on the
  * screen only its own links count: from there Back leaves the app. [isOpen] must read Compose state, so that the system
  * knows whether Back belongs to the app.
  */

@@ -47,6 +47,8 @@ internal object Loop {
         if (list.isNotEmpty()) kick()
     }
 
+    fun runs(name: String) = list.any { it.name == name }
+
     fun stop(name: String) { list.removeAll { it.name == name } }
 
     /** Replaces a tween of the same name; over at once without a duration or with animations removed. */

@@ -1,6 +1,7 @@
 package app.darkslide.shell
 
 import android.os.SystemClock
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -63,8 +64,16 @@ object Panel {
         UI.emit("mode", ModeEvent(m, prev))
     }
 
+    /** The control Back selects: the first face behind the second one, the film behind «Сила». Places are peers, so null elsewhere. */
+    private val behind by derivedStateOf {
+        Live.marks
+        val sel = State.frame.sel
+        if (sel.control == "strength") "film" else State.place().cells.find { it.face == sel.control }?.id
+    }
+
     internal fun init() {
         mode = modeOf()
+        Back.on(3, { behind != null }) { behind?.let { State.select(State.frame.sel.place, it) } }
         UI.on("frame") { renderMode() }
         UI.on("look") { renderMode() }
         UI.on<SelectEvent> { s ->
