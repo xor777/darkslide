@@ -71,6 +71,10 @@ class ModelVectorsTest {
         fun n(i: Int) = (a[i] as Number).toDouble()
         fun k(i: Int) = (a[i] as Number).toInt()
         return when (name) {
+            "filmOf" -> UI.filmOf(a[0])?.let {
+                linkedMapOf("id" to it.id, "name" to it.name, "short" to it.short, "code" to it.code, "group" to it.group, "type" to it.type, "iso" to it.iso,
+                    "paper" to it.paper, "papers" to it.papers, "defaults" to it.defaults)
+            }
             "t" -> UI.t(s(0))
             "tv" -> UI.t(s(0), (a[1] as Map<*, *>).entries.associate { it.key.toString() to it.value })
             "max" -> UI.copy.max(s(0))
@@ -283,7 +287,7 @@ class ModelVectorsTest {
             "openFrame" -> s.openFrame(str(0)!!, (a[1] as List<*>?)?.let { FrameSource(null, (it[0] as Double).toInt(), (it[1] as Double).toInt()) })
             "closeOwn" -> s.closeOwn()
             "toggleStrip" -> s.toggleStrip(str(0))
-            "saveOwn" -> s.saveOwn().toJson()
+            "saveOwn" -> s.saveOwn()?.toJson()
             "deleteOwn" -> s.deleteOwn(int(0))?.let { x.tokens.add(it); linkedMapOf("own" to it.own.toJson(), "index" to it.index, "strip" to it.strip, "frames" to it.frames) }
             "restoreOwn" -> s.restoreOwn(x.tokens.getOrNull(int(0)))
             "setting" -> s.setting(str(0)!!, a[1])
@@ -295,7 +299,7 @@ class ModelVectorsTest {
                 off = x.bus.on(str(0)!!) { off(); x.log.add(Json.stringify(listOf("hook", a[1], act(x, a[1] as String, a[2] as List<Any?>)))) }
                 null
             }
-            "lookFor" -> look(s.lookFor(str(0)))
+            "lookFor" -> look(s.lookFor((a[0] as? Map<*, *>)?.get("film") as String? ?: a[0] as? String))
             "ui" -> { s.ui.hidden = a[0] as Boolean; s.ui.view = str(1); null }
             "flush" -> { s.flush(); null }
             "break" -> { x.broken = a[0] as Boolean; null }

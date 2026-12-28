@@ -98,4 +98,56 @@ class ModelTest {
         for (t in texts) assertEquals(t, jsNumber(t.toDouble()))
         assertEquals("""{"a":[1,"\u2028\n\u0001",null]}""".replace("\\u2028", "\u2028"), Json.stringify(Json.parse("""{"a":[1.0,"\u2028\n\u0001",null]}""")))
     }
+
+    private fun said(l: EngineLook) = listOf(l.film?.id, l.paper?.id, l.strength, l.params)
+
+    @Test fun anOriginalIsTheUntouchedPhoto() {
+        val s = StateModel()
+        s.load()
+        s.set("exposure", 1.0)
+        s.set("grain", 60)
+        val was = s.frame.toJson(withSel = false)
+        assertEquals("Оригинал", UI.partsText(UI.stepLabel(s.applyFilm(UI.NONE)!!)))
+        assertEquals("ОРИГИНАЛ", s.formula().text)
+        assertEquals(UI.frameNew(UI.NONE)!!.toJson(withSel = false), s.frame.toJson(withSel = false))
+        assertEquals(StepSel("film", "film"), s.frame.sel.let { StepSel(it.place, it.control) })
+        val look = UI.toEngine(s.frame)
+        assertEquals(0.0, look.strength, 0.0)
+        assertTrue(FilmLab.filmById(look.film!!.id) != null)
+        for (id in listOf("grain", "halation", "bloom", "vignette")) assertEquals(id, 0.0, look.params.getValue(id), 0.0)
+        assertEquals(said(look), said(s.lookFor(UI.NONE)!!))
+        assertNull(s.applyFilm(UI.NONE))
+        val n = s.history().steps.size
+        s.set("exposure", 2.0)
+        s.reset("grain")
+        assertNull(s.saveOwn())
+        assertTrue(!s.select("light") && !s.select("film", "strength"))
+        assertEquals(n, s.history().steps.size)
+        s.undo()
+        assertEquals(was, s.frame.toJson(withSel = false))
+    }
+
+    @Test fun aRecipeIsPutOnAFrameWhoseLightStays() {
+        val s = StateModel()
+        s.load()
+        s.applyFilm("gold200")
+        s.set("grain", 44)
+        s.set("exposure", 1.0)
+        val kept = UI.frameCopy(s.frame)
+        s.openFrame("golden")
+        assertEquals("a frame never opened is as shot", UI.NONE, s.frame.film)
+        val look = s.lookForRecipe(kept)
+        assertEquals("Прошлая", UI.partsText(UI.stepLabel(s.applyRecipe(kept, UI.t("strip.last"))!!)))
+        assertEquals(said(look), said(UI.toEngine(s.frame)))
+        assertEquals("gold200", s.frame.film)
+        assertEquals(44.0, s.num("grain"), 0.0)
+        assertEquals("the light of the other frame stays there", 0.0, s.num("exposure"), 0.0)
+        assertEquals(2, s.history().steps.size)
+        assertNull("the same again is no step", s.applyRecipe(kept, "x"))
+        s.applyFilm("trix400")
+        s.set("exposure", -0.5)
+        s.applyRecipe(kept, "x")
+        assertEquals(-0.5, s.num("exposure"), 0.0)
+        assertNull(s.applyRecipe(UI.frameNew(UI.NONE)!!, "x"))
+    }
 }

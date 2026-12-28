@@ -47,6 +47,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.darkslide.core.FilmLab
+import app.darkslide.core.FrameEvent
 import app.darkslide.core.OwnToken
 import app.darkslide.core.Recipe
 import app.darkslide.core.State
@@ -77,7 +78,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * «Все плёнки»: the row «Свои», the films five across, a pinned footer; and «Этикетка».
+ * «Все плёнки»: the row of «Оригинал» and «Свои», the films five across, a pinned footer; and «Этикетка».
  * «Вернуть» runs the inverse of what raised it, never undo(): the own recipes are not part of a frame's
  * history.
  */
@@ -104,17 +105,21 @@ object FilmViews {
                 main.post { if (Sheets.name == null && !Page.layout.wide) Sheets.open("films") }
             }
         }) { Label() })
+        // the card is of a film: at «Оригинал» there is none
+        fun gone() { if (Sheets.name == "label" && State.frame.film == UI.NONE) { fromFilms = false; Sheets.close() } }
+        UI.on("look") { gone() }
+        UI.on<FrameEvent> { gone() }
     }
 
     // ---- What both views share
 
     @Composable
-    private fun FootButton(text: String, on: Boolean, modifier: Modifier = Modifier, tap: () -> Unit) {
+    private fun FootButton(text: String, on: Boolean, modifier: Modifier = Modifier, inert: Boolean = false, tap: () -> Unit) {
         val p = rememberPress()
         // 84 dp as in the mockup; on a window narrower than 360 the name on the left needs the room
-        Box(modifier.widthIn(min = if (Page.layout.W < 360f) 70.dp else 84.dp).height(48.dp).press(p, tap = tap).padding(horizontal = 4.dp),
+        Box(modifier.widthIn(min = if (Page.layout.W < 360f) 70.dp else 84.dp).height(48.dp).press(p, inert = inert, tap = tap).padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center) {
-            Txt(text, Type.name.bound(), p.ink(if (on) T.ink else T.ink2))
+            Txt(text, Type.name.bound(), p.ink(if (on) T.ink else T.ink2, inert))
         }
     }
 
@@ -202,7 +207,7 @@ object FilmViews {
         if (u != null) {
             FootButton(UI.t("act.undo"), true, first) { restore(u); Edge.clear() }
         } else {
-            FootButton(UI.t(if (own) "films.delete" else "win.about"), false) {
+            FootButton(UI.t(if (own) "films.delete" else "win.about"), false, inert = entry == UI.NONE) {
                 if (State.applied().startsWith("own:")) deleteOwn()
                 else { fromFilms = !Page.layout.wide; Sheets.open("label") }
             }
@@ -213,16 +218,18 @@ object FilmViews {
     private fun OwnRow(g: Geometry, z: FrameSize) {
         val list = settled { State.own() }
         val row = Modifier.width((5 * g.c + 16).dp).height((g.s + 20).dp)
-        if (list.size > 4) {
+        if (list.size > 3) {
             // the applied one stands fourth, so that the cell «Сохранить как свою» or the next frame shows after it
-            fun first() = max(0, list.indexOfFirst { "own:" + it.id == State.applied() } - 3)
+            fun first() = max(0, list.indexOfFirst { "own:" + it.id == State.applied() } - 2)
             val state = rememberLazyListState(first())
             LaunchedEffect(list) { if ("own:" in State.applied()) state.animateScrollToItem(first()) }
             LazyRow(row, state, horizontalArrangement = Arrangement.spacedBy(4.dp), flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start)) {
+                item(key = UI.NONE) { FilmFrame(UI.NONE, z, rank = 1, tap = ::tapFrame) }
                 items(list, key = { it.id }) { o -> OwnFrame(o.id, z, o === list.first()) }
                 item(key = "save") { Save(g) }
             }
         } else Row(row, Arrangement.spacedBy(4.dp)) {
+            FilmFrame(UI.NONE, z, rank = 1, tap = ::tapFrame)
             for (o in list) key(o.id) { OwnFrame(o.id, z, o === list.first()) }
             Save(g)
             if (list.isEmpty()) Box(Modifier.weight(1f).fillMaxHeight().padding(start = 8.dp, end = 4.dp), contentAlignment = Alignment.CenterStart) {
@@ -238,13 +245,12 @@ object FilmViews {
     /** «Сохранить как свою». */
     @Composable
     private fun Save(g: Geometry) {
+        val inert = settled { State.frame.film == UI.NONE }
         val p = rememberPress()
         val words = UI.t("films.save").split(" ", limit = 2)
         val style = remember(g.c) { Role(Fonts.text, 500, min(12f, (g.c - 6f) / 5f), 14f, tracking = if (g.c < 76f) -.03f else 0f) }.fixed()
-        Column(Modifier.size(g.c.dp, (g.s + 16).dp).border(1.dp, T.line).press(p, UI.t("films.save"), scroll = true) {
-            Edge.note(UI.t("own.saved", "name" to State.saveOwn().name))
-        }, Arrangement.Center, Alignment.CenterHorizontally) {
-            val ink = p.ink()
+        Column(Modifier.size(g.c.dp, (g.s + 16).dp).border(1.dp, T.line).press(p, UI.t("films.save"), inert = inert, scroll = true) { Lenta.saveOwn() }, Arrangement.Center, Alignment.CenterHorizontally) {
+            val ink = p.ink(inert = inert)
             Ico("plus", { ink.value }, Modifier.padding(bottom = 2.dp))
             for (w in words) Txt(w, style, ink)
         }

@@ -216,7 +216,8 @@ class StateModel(private val bus: Bus = Bus()) {
 
     private fun snap(f: Frame): Frame = Frame(f.film).also { it.put(f) }
     private fun cur(): Frame = store.frames.getValue(store.frame)
-    private fun curFilm(): FilmRecord = FilmLab.filmById(cur().film)!!
+    private fun curFilm(): FilmRecord = filmRec(cur().film)!!
+    private fun bare(): Boolean = cur().film == UI.NONE           // «Оригинал»: no film
     private fun paperId(f: Frame): String? = UI.paperOf(f)?.id
 
     // ---- History
@@ -243,7 +244,7 @@ class StateModel(private val bus: Bus = Bus()) {
     // Writes a step, or continues a run of steps on one control. It tells nobody: the caller first emits what
     // changed and then calls tellStep, so that every listener finds the frame and its history complete.
     private fun writeStep(label: StepLabel, sel: StepSel, after: Frame, runId: String?): Written {
-        pendingOwn = null                         // work has gone on: a photo opened now starts from this frame
+        pendingOwn = null                         // work has gone on: a photo opened now is a new one
         val h = hist()
         val t = env.now()
         var top = h.list[h.i]
@@ -290,8 +291,8 @@ class StateModel(private val bus: Bus = Bus()) {
         return true
     }
 
-    // After a film change the selected control may not exist any more.
-    private fun reselect(f: Frame): Boolean = setSel(f, f.sel.place, UI.selResolve(f, f.sel.place, f.sel.control)!!)
+    // After a film change the selected control may not exist any more; without a film there is one.
+    private fun reselect(f: Frame): Boolean = if (f.film == UI.NONE) setSel(f, "film", "film") else setSel(f, f.sel.place, UI.selResolve(f, f.sel.place, f.sel.control)!!)
 
     private fun tellSelect() = cur().sel.let { emit("select", SelectEvent(it.place, it.control)) }
 
@@ -315,12 +316,13 @@ class StateModel(private val bus: Bus = Bus()) {
     /**
      * live: a move of a gesture, no step yet. Otherwise set and committed at once; such steps on one control less
      * than 800 ms apart are one step (one that must stand alone: set(id, v, true), then commit()). Returns the shown
-     * value, clamped and rounded to the fine step; null for an unknown control.
+     * value, clamped and rounded to the fine step; null for an unknown control. Without a film there is nothing to set.
      */
     fun set(id: String, v: Any?, live: Boolean = false): Any? {
         val c = UI.control(id) ?: return null
         if (c.kind == "film") { applyFilm(v as? String); return cur().film }
         if (c.kind == "paper") { setPaper(v as? String); return paperId(cur()) }
+        if (bare()) return UI.frameGet(cur(), id)
         if (gesture.let { it != null && it.id != id }) finish()       // another control: the open gesture ends first
         val g = begin(id)
         if (live) g.live = true
@@ -361,11 +363,11 @@ class StateModel(private val bus: Bus = Bus()) {
         return tellStep(w)
     }
 
-    /** A film change, one step «Плёнка Gold 200»; also takes "own:<n>". Null if nothing changed. */
+    /** A film change, one step «Плёнка Gold 200»; also takes "own:<n>" and UI.NONE (the step «Оригинал»). Null if nothing changed. */
     fun applyFilm(id: String?): Step? {
         if (id != null && id.startsWith("own:")) return applyOwn(ownNumber(id) ?: return null)
-        val film = FilmLab.filmById(id) ?: return null
-        return bulk({ UI.t("step.film", "short" to film.short) }, StepSel("film", "film")) { it.put(UI.frameWithFilm(it, film)) }
+        val film = filmRec(id) ?: return null
+        return bulk({ if (film.id == UI.NONE) film.short else UI.t("step.film", "short" to film.short) }, StepSel("film", "film")) { it.put(UI.frameWithFilm(it, film)) }
     }
 
     /** A paper the film lists; the usual one lets go of the hand-picked one. Quick successive choices are one step. */
@@ -380,10 +382,19 @@ class StateModel(private val bus: Bus = Bus()) {
         return bulk({ own.name }, StepSel("film", "film")) { it.put(UI.frameWithOwn(it, own)) }
     }
 
+    /** The recipe of [kept] on the frame in hand, whose light stays; one step named [label] (the app only: «Прошлая»). Null if nothing changed, or for a frame without a film. */
+    fun applyRecipe(kept: Frame, label: String): Step? =
+        if (kept.film == UI.NONE) null else bulk({ label }, StepSel("film", "film")) { it.put(withRecipe(it, kept)) }
+
+    private fun withRecipe(f: Frame, kept: Frame): Frame = UI.frameCopy(kept).also { n ->
+        for (id in Ids.light) n.light[id] = f.light[id]
+        n.ownId = n.ownId?.takeIf { carries(n, ownRec(it)) }
+    }
+
     /** The default returns, the touched flag clears; joins an open gesture on the same control; one step. */
     fun reset(id: String): Step? {
         val c = UI.control(id, curFilm()) ?: return null
-        if (c.kind == "film") return null
+        if (c.kind == "film" || bare()) return null
         if (c.kind == "paper") {
             return bulk({ UI.t("step.paper", "short" to (UI.paperOf(it)?.short ?: "")) }, StepSel("print", "paper")) { UI.frameSet(it, "paper", null) }
         }
@@ -426,7 +437,7 @@ class StateModel(private val bus: Bus = Bus()) {
         val f = cur()
         f.put(state)
         f.ownId?.let { if (!carries(f, ownRec(it))) f.ownId = null }          // the own recipe was deleted since
-        val moved = if (sel != null && UI.place(sel.place, f.film) != null) setSel(f, sel.place, UI.selResolve(f, sel.place, sel.control)!!) else reselect(f)
+        val moved = if (sel != null && f.film != UI.NONE && UI.place(sel.place, f.film) != null) setSel(f, sel.place, UI.selResolve(f, sel.place, sel.control)!!) else reselect(f)
         noMerge = true
         scheduleSave()
         emit("look", LookEvent(f.film, paperId(f)))
@@ -500,11 +511,14 @@ class StateModel(private val bus: Bus = Bus()) {
 
     // ---- Selection
 
-    /** control omitted: the place's remembered control («Плёнка»: the film), and nothing if the place is open already. */
+    /**
+     * control omitted: the place's remembered control («Плёнка»: the film), and nothing if the place is open already, but
+     * from «Сила» a tap on «Плёнка» leads back to the films. False for a place that waits for a film.
+     */
     fun select(place: String, control: String? = null): Boolean {
         val f = cur()
-        if (UI.place(place, f.film) == null) return false
-        if (control == null && f.sel.place == place) return false             // a tap on the open place does nothing
+        if (UI.place(place, f.film)?.waits != false) return false
+        if (control == null && f.sel.place == place && !(place == "film" && f.sel.control != "film")) return false
         finish()
         val want = control ?: if (place == "film") "film" else f.sel.last[place]
         if (!setSel(f, place, UI.selResolve(f, place, want)!!)) return false
@@ -536,8 +550,10 @@ class StateModel(private val bus: Bus = Bus()) {
 
     // ---- Frames
 
-    // A frame that starts its life: the recipe of the frame just left, neutral light.
-    private fun frameFrom(prev: Frame): Frame = UI.frameCopy(prev).also { f -> Ids.light.forEach { f.light[it] = 0.0 } }
+    // A frame that starts its life is the photo as shot: nothing comes from the frame just left. Only an own photo that the
+    // end of the process took away has a state of its own to go on from: its recipe, with neutral light.
+    private fun freshFrame(kept: Frame?): Frame =
+        if (kept == null) UI.frameNew(UI.NONE)!! else UI.frameCopy(kept).also { f -> Ids.light.forEach { f.light[it] = 0.0 } }
 
     /** A scene id, or "own": with a source a NEW own photo, without one the photo held is opened again. */
     fun openFrame(id: String, source: FrameSource? = null): Boolean {
@@ -549,7 +565,7 @@ class StateModel(private val bus: Bus = Bus()) {
         val prev = store.frame
         val fresh = (isOwn && source != null) || store.frames[id] == null
         if (fresh) {
-            store.frames[id] = frameFrom((if (isOwn) pendingOwn else null) ?: cur())
+            store.frames[id] = freshFrame(if (isOwn) pendingOwn else null)
             histories.remove(id)
             views.remove(id)
             if (isOwn) {
@@ -596,7 +612,7 @@ class StateModel(private val bus: Bus = Bus()) {
     private fun validEntry(entry: String): Boolean =
         if (entry.startsWith("own:")) ownNumber(entry)?.let { ownRec(it) } != null else FilmLab.filmById(entry) != null
 
-    /** The applied look: a film id or "own:<n>". */
+    /** The applied look: a film id, UI.NONE or "own:<n>". */
     fun applied(): String = cur().let { f -> if (f.ownId.let { it != null && ownRec(it) != null }) "own:" + f.ownId else f.film }
 
     /** entry defaults to applied(); whether it is on the strip now; null: unknown entry. «Вернуть» is this call again. */
@@ -614,8 +630,9 @@ class StateModel(private val bus: Bus = Bus()) {
         store.own.sortBy { it.id }
     }
 
-    /** Stores the current recipe as «Своя N», the smallest free N, and links the frame to it. */
-    fun saveOwn(): Own {
+    /** Stores the current recipe as «Своя N», the smallest free N, and links the frame to it; null without a film: «Оригинал» is no recipe. */
+    fun saveOwn(): Own? {
+        if (bare()) return null
         finish()
         val n = generateSequence(1) { it + 1 }.first { ownRec(it) == null }
         val f = cur()
@@ -744,7 +761,7 @@ class StateModel(private val bus: Bus = Bus()) {
             val id = finite(prop(o, "id"))?.let { wholeId(it) } ?: return@forEach
             if (id in own) return@forEach
             val f = UI.frameNormal(linkedMapOf("film" to prop(o, "film"), "paperHand" to prop(o, "paperHand"), "strength" to prop(o, "strength"),
-                "recipe" to prop(o, "recipe"), "touched" to prop(o, "touched"))) ?: return@forEach
+                "recipe" to prop(o, "recipe"), "touched" to prop(o, "touched")))?.takeIf { it.film != UI.NONE } ?: return@forEach
             own[id] = Own.of(id, (prop(o, "name") as? String)?.takeIf { it.isNotEmpty() } ?: UI.t("own.name", "n" to id), f)
         }
 
@@ -943,12 +960,15 @@ class StateModel(private val bus: Bus = Bus()) {
         else views[store.frame] = ViewPos(if (v.zoom.isNaN() || v.zoom == 0.0) 1.0 else v.zoom, finite(v.cx) ?: 0.5, finite(v.cy) ?: 0.5)
     }
 
-    /** Another look on the current frame, for thumbnails and the film peek: a film id or "own:<n>"; null if unknown. */
+    /** Another look on the current frame, for thumbnails and the film peek: a film id, UI.NONE or "own:<n>"; null if unknown. */
     fun lookFor(entry: String?): EngineLook? {
         if (entry != null && entry.startsWith("own:")) return lookForOwn(ownNumber(entry) ?: return null)
-        val film = FilmLab.filmById(entry) ?: return null
+        val film = filmRec(entry) ?: return null
         return UI.toEngine(UI.frameWithFilm(cur(), film))
     }
+
+    /** What [applyRecipe] would give the engine. */
+    fun lookForRecipe(kept: Frame): EngineLook = UI.toEngine(withRecipe(cur(), kept))
 
     fun lookForOwn(n: Int): EngineLook? = ownRec(n)?.let { UI.toEngine(UI.frameWithOwn(cur(), it)) }
 }

@@ -23,7 +23,6 @@ import app.darkslide.io.Io
 import app.darkslide.roll.Access
 import app.darkslide.roll.Block
 import app.darkslide.roll.Gallery
-import app.darkslide.roll.Looks
 import app.darkslide.roll.Roll
 import app.darkslide.roll.Shot
 import app.darkslide.roll.Sight
@@ -74,12 +73,7 @@ object Kadry {
         aim()
         share = 1f
         val photo = from ?: Stage.engine.imageRect().let { Rect(it.left, it.top, it.right, it.bottom) }
-        val shot = Roll.current
-        // a frame nobody developed lies on the sheet as it was shot
-        val id = State.frameId
-        val plain = if (shot != null) { if (shot.key in Roll.marks) null else suspend { Roll.picture(shot) } }
-            else if (id in Demos.developed) null else suspend { snapshotFlow { Demos.picture(id) }.first { it != null } }
-        flight = Flight(false, handKey(), null, photo, picture, plain)
+        flight = Flight(false, handKey(), null, photo, picture)
     }
 
     /** Away without a journey: the editor is there. */
@@ -94,18 +88,11 @@ object Kadry {
 
     /**
      * [out]: to the editor. [key]: of the cell. [photo]: its place in the editor, px. The picture and the cell of a way in are
-     * found when the sheet has been laid out. [other]: gives what the picture turns into on the way, for a frame nobody
-     * developed: out the same through the loaded recipe, asked for at once, in the frame as it was shot.
+     * found when the sheet has been laid out.
      */
-    internal class Flight(val out: Boolean, val key: String?, val cell: Rect?, val photo: Rect?, picture: Bitmap? = null, other: (suspend () -> Bitmap?)? = null) {
+    internal class Flight(val out: Boolean, val key: String?, val cell: Rect?, val photo: Rect?, picture: Bitmap? = null) {
         var picture by mutableStateOf(picture)
         var cellAt by mutableStateOf(cell)
-        val coming = other?.let { Shell.scope.async(start = CoroutineStart.UNDISPATCHED) { it() } }
-        /** What [coming] gave, and how far the picture has turned into it, 0 to 1. */
-        var other by mutableStateOf<Bitmap?>(null)
-        var turned by mutableFloatStateOf(0f)
-        /** How much of the picture still covers the photo, which has come; 1 before. */
-        var cover by mutableFloatStateOf(1f)
     }
     internal var flight by mutableStateOf<Flight?>(null)
     /** A picture is on its way from its cell to the editor, or stands there until the photo has come. */
@@ -114,17 +101,17 @@ object Kadry {
     internal var share by mutableFloatStateOf(0f)
 
     /** A tap on a cell. */
-    internal fun go(shot: Shot) = go(shot.key, Roll.ready(shot), shot.w, shot.h, if (shot.key in Roll.marks) null else suspend { Looks.of(shot) }) { Roll.open(shot) }
-    internal fun demo(id: String) = Demos.size(id).let { go(DEMO + id, Demos.picture(id), it.width, it.height, if (id in Demos.developed) null else suspend { Demos.look(id) }) { State.openFrame(id) } }
+    internal fun go(shot: Shot) = go(shot.key, Roll.ready(shot), shot.w, shot.h) { Roll.open(shot) }
+    internal fun demo(id: String) = Demos.size(id).let { go(DEMO + id, Demos.picture(id), it.width, it.height) { State.openFrame(id) } }
 
-    private fun go(key: String, picture: Bitmap?, w: Int, h: Int, look: (suspend () -> Bitmap?)?, open: () -> Unit) {
+    private fun go(key: String, picture: Bitmap?, w: Int, h: Int, open: () -> Unit) {
         if (!on || flight != null) return
         val same = handKey() == key
         on = false
         held = null
         val ratio = if (w > 0 && h > 0) w.toFloat() / h else picture?.let { it.width.toFloat() / it.height }
         val photo = if (same) Stage.engine.imageRect().let { Rect(it.left, it.top, it.right, it.bottom) } else ratio?.let(::place)
-        flight = Flight(true, key, rect(key), photo, picture, look.takeIf { picture != null })
+        flight = Flight(true, key, rect(key), photo, picture)
         open()
     }
 

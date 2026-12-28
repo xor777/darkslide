@@ -70,25 +70,26 @@ internal fun PanelRows(L: Layout) {
 
 @Composable
 private fun FilmLine(L: Layout) {
+    val bare = settled { State.frame.film == UI.NONE }
     Row(Modifier.fillMaxWidth().height(L.filmLine.dp)) {
         val about = rememberPress()
-        Box(Modifier.weight(1f).fillMaxHeight().press(about) { Sheets.open("label") }.padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
-            Txt(UI.t("win.about"), Type.winFilm.bound(), about.ink())
+        Box(Modifier.weight(1f).fillMaxHeight().press(about, inert = bare) { Sheets.open("label") }.padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Txt(UI.t("win.about"), Type.winFilm.bound(), about.ink(inert = bare))
         }
         val all = rememberPress()
         Box(Modifier.weight(1f).fillMaxHeight().press(all) { Sheets.open("films") }, contentAlignment = Alignment.Center) {
             Txt(UI.t("strip.all"), Type.winFilm.bound(), all.ink())
         }
         val strength = rememberPress()
-        Box(Modifier.weight(1f).fillMaxHeight().press(strength) { State.select("film", "strength") }.padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) {
-            StrengthText(strength)
+        Box(Modifier.weight(1f).fillMaxHeight().press(strength, inert = bare) { State.select("film", "strength") }.padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) {
+            StrengthText(strength, bare)
         }
     }
 }
 
 @Composable
-private fun StrengthText(p: Press) {
-    val ink = p.ink()
+private fun StrengthText(p: Press, inert: Boolean) {
+    val ink = p.ink(inert = inert)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Txt(UI.t("ctl.strength"), Type.winFilm.bound(), ink)
         LiveTxt("strength", Type.winFilmNum.bound(), ink) { State.cell("strength") }
@@ -127,6 +128,7 @@ private fun WinButton(L: Layout, modifier: Modifier, content: @Composable () -> 
 @Composable
 private fun WindowRow(L: Layout, modifier: Modifier) {
     val film = settled { State.frame.sel.let { it.place == "film" && it.control == "film" } }
+    val bare = settled { State.frame.film == UI.NONE }
     Row(modifier.height(L.win.dp)) {
         val was = rememberPress()
         WinButton(L, Modifier.width(64.dp).press(was, holdMs = 250,
@@ -135,14 +137,14 @@ private fun WindowRow(L: Layout, modifier: Modifier) {
         }
         if (film) {
             val about = rememberPress()
-            WinButton(L, Modifier.weight(1f).press(about) { Sheets.open("label") }) { Txt(UI.t("win.about"), Type.winFilm.bound(), about.ink()) }
+            WinButton(L, Modifier.weight(1f).press(about, inert = bare) { Sheets.open("label") }) { Txt(UI.t("win.about"), Type.winFilm.bound(), about.ink(inert = bare)) }
             if (L.low) {                                  // else «Все плёнки» rests in the column
                 val all = rememberPress()
                 WinButton(L, Modifier.weight(.7f).press(all) { Sheets.open("films") }) { Txt(UI.t("strip.all"), Type.winFilm.bound(), all.ink()) }
             }
             val strength = rememberPress()
-            WinButton(L, Modifier.weight(1.2f).press(strength) { State.select("film", "strength") }) {
-                StrengthText(strength)
+            WinButton(L, Modifier.weight(1.2f).press(strength, inert = bare) { State.select("film", "strength") }) {
+                StrengthText(strength, bare)
             }
         } else {
             ReadoutBox(L, Modifier.weight(1f).clearsEdge())
@@ -316,14 +318,16 @@ private fun RailRow(L: Layout, modifier: Modifier) {
         places.forEachIndexed { i, place -> key(place.id) {
             val p = rememberPress()
             val on = place.id == open
+            // at «Оригинал» the others wait for a film: pale, and a tap says so
+            val waits = place.waits
             Box(
                 Modifier.weight(weights[i]).fillMaxHeight().press(p, selected = on,
                     // the frame without this place's corrections; «Плёнка» shows the original
-                    hold = { if (place.id == "film") Stage.hold("was", felt = true) else Stage.hold("place", place.id, felt = true) },
-                    release = { Stage.release() }) { State.select(place.id) },
+                    hold = if (waits) null else ({ if (place.id == "film") Stage.hold("was", felt = true) else Stage.hold("place", place.id, felt = true) }),
+                    release = { Stage.release() }) { if (waits) Edge.note(UI.t("none.first")) else State.select(place.id) },
                 contentAlignment = Alignment.Center,
             ) {
-                Txt(place.label, if (on) Type.railOn.bound() else Type.rail.bound(), p.ink(if (on) T.ink else T.ink2))
+                Txt(place.label, if (on) Type.railOn.bound() else Type.rail.bound(), p.ink(if (on) T.ink else T.ink2, waits))
                 if (settled { State.placeModified(place.id) }) Dot(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
             }
         } }

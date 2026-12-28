@@ -63,6 +63,7 @@ internal object Choose {
     }
 
     fun begin(): Boolean {
+        if (State.frame.film == UI.NONE) return false            // there is one control
         val film = State.film()
         val list = State.places().flatMap { p ->
             p.controls.mapIndexed { i, id -> Row(p.id, id, UI.label(id, film), if (i == 0) p.label.uppercase() else null) }

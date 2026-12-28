@@ -139,7 +139,9 @@ private fun hundredths(v: Double): Double = jsRound(v * 100)
 /** Does this film show this control? */
 internal fun available(id: String, film: FilmRecord?): Boolean {
     val c = CONTROLS[id] ?: return false
-    if (film == null || film.type !in c.types) return false
+    if (film == null) return false
+    if (id == "film") return true
+    if (film.type !in c.types) return false
     return id != "paper" || film.papers.size > 1
 }
 
@@ -227,11 +229,14 @@ data class Place(
     /** In walking order, second faces included. */
     val controls: List<String>,
     val cells: List<Cell>,
-    /** The control selected when nothing is remembered. */
-    val first: String,
+    /** The control selected when nothing is remembered; null in a place that waits for a film. */
+    val first: String?,
     /** Copy id of the passive note ("slide.note") or null. */
     val note: String?,
-)
+) {
+    /** Nothing in it until the frame has a film: every place but «Плёнка» at [UI.NONE]. */
+    val waits: Boolean get() = controls.isEmpty()
+}
 
 /** The five places of this film, in rail order. */
 fun UI.places(film: Any?): List<Place> {
@@ -239,11 +244,14 @@ fun UI.places(film: Any?): List<Place> {
     val type = f?.type ?: "negative"
     val many = f != null && f.papers.size > 1
     return placesCache.getOrPut(type + if (many) "+" else "") {
-        fun place(id: String, labelId: String, ids: List<String>, first: String, note: String? = null) = Place(
+        fun place(id: String, labelId: String, ids: List<String>, first: String?, note: String? = null) = Place(
             id, t(labelId), labelId, ids,
             ids.filter { CONTROLS.getValue(it).faceOf == null }.map { Cell(it, CONTROLS.getValue(it).face) }, first, note)
         val bw = type == "bw"
         val slide = type == "slide"
+        // the five stations stay on the rail; without a film only the first one has anything
+        if (type == UI.NONE) return@getOrPut listOf(place("film", "place.film", listOf("film"), "film")) +
+            listOf("light", "dev", "print", "texture").map { place(it, "place.$it", emptyList(), null) }
         val print = if (slide) listOf("lamp") else if (many) listOf("paper", "density", "grade") else listOf("density", "grade")
         listOf(
             place("film", "place.film", listOf("film", "strength"), "film"),

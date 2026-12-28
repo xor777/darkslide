@@ -92,7 +92,7 @@ internal object Turn {
         steps?.end()
         SmallTape.seat(from)
         over()
-        if (!Page.hidden) Edge.hint("choose")
+        if (!Page.hidden && State.frame.film != UI.NONE) Edge.hint("choose")        // at «Оригинал» there is nothing to choose
     }
 
     /** What stood before returns. */
@@ -180,6 +180,8 @@ internal object Turn {
                 val told = if (!films) Lenta.stepPaper(dir) else if (Lenta.stepFilm(dir)) Signal.TOOTH else Signal.WALL
                 val moved = now() != was
                 if (moved) taken++
+                // «Оригинал» keeps no value: from it the way goes on as from where it began
+                if (moved && films && was == UI.NONE && first != was) now().let { State.restore(mark); if (it != first) State.applyFilm(it) }
                 told to moved
             }
             met?.let { Feel.play(it) }

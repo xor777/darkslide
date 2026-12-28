@@ -36,6 +36,7 @@ class NativeDeckTest {
         val s = StateModel(Bus())
         s.load()
         s.openFrame("own", FrameSource(null, 40, 30))
+        s.applyFilm("gold200")
         s.set("exposure", 0.7)
         s.set("grain", 66)
         val hot = Json.stringify(s.dump())
@@ -47,10 +48,10 @@ class NativeDeckTest {
         assertTrue(next.reviveOwn(Json.parse(own), FrameSource(null, 40, 30)))
         assertEquals("own", next.frameId)
         assertEquals(0.7, next.num("exposure"), 0.0)
-        assertEquals(3, next.history().steps.size)
+        assertEquals(4, next.history().steps.size)
         next.openFrame("night")
         next.openFrame("own", FrameSource(null, 41, 31))
-        assertEquals("a new photo follows the frame in hand", 31.0, next.num("grain"), 0.0)
+        assertEquals("a new photo is as shot", UI.NONE, next.frame.film)
 
         // without the snapshot of the frame the stored state is what the photo gets: the recipe, with neutral light
         val last = StateModel(Bus())

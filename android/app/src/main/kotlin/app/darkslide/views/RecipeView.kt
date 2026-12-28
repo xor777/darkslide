@@ -101,6 +101,8 @@ internal object RecipeView {
     }
 
     fun apply(text: String = draft.text.toString()) {
+        // values without a film have nothing to stand on
+        if (State.frame.film == UI.NONE && Recipe.parse(text).let { it.understood > 0 && "film" !in it.patch }) { Edge.note(UI.t("none.first")); return }
         val r = State.paste(text)
         if (r.understood == 0) { Edge.note(UI.t("paste.fail")); return }
         pasting = false
@@ -176,7 +178,7 @@ internal object RecipeView {
                     for (l in top) Txt(l, style.copy(lineBreak = LineBreak.Heading), T.ink, wrap = true)
                     Block(0, lines.size, T.ink)
                     Spacer(Modifier.height(8.dp))
-                    One(UI.t("recipe.frame"), ink3)
+                    if (light.isNotEmpty()) One(UI.t("recipe.frame"), ink3)
                     for (l in light.take(alone)) One(l, ink3)
                     Block(lines.size + lines.size % 2, all.size, ink3)
                 }

@@ -25,4 +25,13 @@ class PlacesTest {
     @Test fun positionsReadBack() {
         for (scroll in listOf(0, 69, 70, 153, 154, 176)) p.at(scroll).let { (i, dx) -> assertEquals(scroll, p.left(i) + dx) }
     }
+
+    /** 320 dp: the frames are 66 dp, the strip begins 24 dp from the edge and is seen as far as the other one. */
+    @Test fun aNarrowWindowCutsNoFrameAtRest() {
+        for (own in 0..3) {
+            val kinds = listOf("last", "last") + List(own + 1) { "own" } + listOf("neg", "neg")
+            val p = Places(kinds, 66, Lenta.GAP.toInt(), Lenta.WIDE.toInt(), Lenta.FIRST.toInt())
+            for (i in kinds.indices) (24 + p.left(i)).let { x -> assertEquals("$own: $i", x < 320, x + 66 <= 320) }
+        }
+    }
 }

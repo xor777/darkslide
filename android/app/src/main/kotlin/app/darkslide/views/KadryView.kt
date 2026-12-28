@@ -3,7 +3,6 @@ package app.darkslide.views
 import android.graphics.Bitmap
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -96,15 +95,12 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What «Кадры» looks like (views/Kadry.kt). */
 internal object KadryView {
     private const val WAY = 220
     private const val FADE = 160
-    /** A picture turns into the other one in this time: over before it lands, if that was at hand. */
-    private const val TURN = 140
     /** So far under the head, dp, a heading gives its words to it. */
     private const val SWAP = 8f
     private val PAPER = Color(0xFFF4F1EA)
@@ -114,17 +110,17 @@ internal object KadryView {
     fun Layer() {
         val f = Kadry.flight
         if (!Kadry.on && f == null) return
-        LaunchedEffect(f) { if (f != null) try { fly(f) } finally { f.coming?.cancel() } }
+        LaunchedEffect(f) { if (f != null) fly(f) }
         Box(Modifier.fillMaxSize().solid()) {
             Canvas(Modifier.fillMaxSize()) {
                 // under the travelling picture the photo itself is out of sight; the rows of the editor come and go with the sheet
-                if (f?.picture == null || f.photo == null || f.cellAt == null || f.cover < 1f) return@Canvas
+                if (f?.picture == null || f.photo == null || f.cellAt == null) return@Canvas
                 val e = Stage.free
                 val d = density
                 drawRect(T.field, Offset(e.left * d, e.top * d), Size(size.width - (e.left + e.right) * d, size.height - (e.top + e.bottom) * d))
             }
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Kadry.flight == null) 1f else 1f - Kadry.share }) { Sheet() }
-            if (f != null) Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = f.cover }) {
+            if (f != null) Canvas(Modifier.fillMaxSize()) {
                 val b = f.picture ?: return@Canvas
                 val to = f.photo ?: return@Canvas
                 val r = lerp(f.cellAt ?: return@Canvas, to, Kadry.share)
@@ -135,7 +131,6 @@ internal object KadryView {
                 val seen = if (to.left >= stage.left - 1 && to.top >= stage.top - 1 && to.right <= stage.right + 1 && to.bottom <= stage.bottom + 1) all else lerp(all, stage, Kadry.share)
                 clipRect(seen.left, seen.top, seen.right, seen.bottom) {
                     picture(b.asImageBitmap(), r.left, r.top, r.width, r.height)
-                    f.other?.let { picture(it.asImageBitmap(), r.left, r.top, r.width, r.height, f.turned) }
                 }
             }
         }
@@ -146,30 +141,17 @@ internal object KadryView {
             if (Loop.still) set(to) else AnimationState(from).animateTo(to, tween(ms, easing = easing)) { set(value) }
         }
         suspend fun way(to: Float, ms: Int) = glide(Kadry.share, to, ms, Ease.std) { Kadry.share = it }
-        fun turn() = f.coming?.let { launch {
-            val b = it.await() ?: return@launch
-            f.other = b
-            glide(0f, 1f, TURN, LinearEasing) { f.turned = it }
-        } }
         if (f.out) {
-            val turn = turn()
             way(1f, if (f.picture == null) FADE else WAY)
             // the picture stands in for the photo until that is there
             withTimeoutOrNull(1500) { snapshotFlow { Kadry.arrived }.first { it } ; if (f.picture != null) { Stage.sync(); Stage.drawn() } }
-            if (turn != null) {
-                if (f.other != null) turn.join()
-                else { turn.cancel(); glide(1f, 0f, TURN, LinearEasing) { f.cover = it } }       // the photo brings the look
-            }
         } else {
             val photo = async(start = CoroutineStart.UNDISPATCHED) { Kadry.photograph() }
             withFrameNanos { }
             withFrameNanos { }                                   // the list has been laid out
             f.cellAt = Kadry.rect(f.key)
             if (f.picture == null && f.cellAt != null && f.photo?.isEmpty == false) f.picture = withTimeoutOrNull(250) { photo.await() }
-            val turn = turn()
             way(0f, if (f.picture == null) FADE else WAY)
-            if (f.picture != null) withTimeoutOrNull(250) { turn?.join() }
-            turn?.cancel()
         }
         if (Kadry.flight === f) { Kadry.flight = null; Kadry.share = 0f }
     }
@@ -291,7 +273,7 @@ internal object KadryView {
         // as it was shot, or as developed; the old picture stays until the new one is there; what waits for it leaves with the cell
         var picture by remember { mutableStateOf(Roll.ready(shot)) }
         LaunchedEffect(shot, mark == null, mark?.stamp) { Roll.picture(shot)?.let { picture = it } }
-        val text = if (mark == null) "$number" else if (slice == Slice.DONE) edgeDate(shot.at, Kadry.today, ZoneId.systemDefault()) else FilmLab.filmById(mark.film)?.short?.uppercase() ?: "$number"
+        val text = if (mark == null) "$number" else if (slice == Slice.DONE) edgeDate(shot.at, Kadry.today, ZoneId.systemDefault()) else mark.film?.let(::film)?.takeIf { it.isNotEmpty() } ?: "$number"
         Box(Modifier.press(p, shot.name, selected = hand, scroll = true, hold = { Kadry.hold(shot) }) { Kadry.go(shot) }
             .drawBehind { frame(picture, shot.key, mark?.printed == true, hand) }) {
             EdgeText(text, if (hand) T.safe else if (mark == null) T.ink3 else T.ink, wide, Modifier.align(Alignment.BottomStart))
@@ -312,7 +294,7 @@ internal object KadryView {
 
     /** A film's name over its frames, as its edge has it. */
     internal val FILM = Role(Fonts.mono, 500, 14f, 20f)
-    internal fun film(id: String) = FilmLab.filmById(id)?.short.orEmpty().uppercase()
+    internal fun film(id: String) = UI.filmOf(id)?.short.orEmpty().uppercase()
 
     // a film's name stands whole under a narrow frame too
     private val PRINTS = listOf(11f, 10f, 9f).map { Role(Fonts.mono, 400, it, 14f) }
@@ -355,10 +337,10 @@ internal object KadryView {
         if (hand) drawRect(T.safe, Offset(0f, h + (1.5f * density).roundToInt()), Size(size.width, (1.5f * density).roundToInt().toFloat()))
     }
 
-    private fun DrawScope.picture(b: ImageBitmap, x: Float, y: Float, w: Float, h: Float, alpha: Float = 1f) {
+    private fun DrawScope.picture(b: ImageBitmap, x: Float, y: Float, w: Float, h: Float) {
         val x0 = x.roundToInt()
         val y0 = y.roundToInt()
-        drawImage(b, dstOffset = IntOffset(x0, y0), dstSize = IntSize((x + w).roundToInt() - x0, (y + h).roundToInt() - y0), alpha = alpha, filterQuality = FilterQuality.Medium)
+        drawImage(b, dstOffset = IntOffset(x0, y0), dstSize = IntSize((x + w).roundToInt() - x0, (y + h).roundToInt() - y0), filterQuality = FilterQuality.Medium)
     }
 
     // ---- Words and buttons

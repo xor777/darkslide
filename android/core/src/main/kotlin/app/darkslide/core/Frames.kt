@@ -137,6 +137,7 @@ fun UI.frameSet(frame: Frame, id: String, v: Any?): Any? {
     val c = CONTROLS[id] ?: return null
     val film = filmRec(frame.film)
     if (c.store == "film") return frame.film
+    if (frame.film == UI.NONE) return frameGet(frame, id)      // the photo as shot takes no values
     if (c.store == "paper") {
         val hand = (v as? String)?.takeIf { film != null && it != film.paper && FilmLab.paperById(it) != null }
         if (hand != frame.paperHand) { frame.paperHand = hand; frame.ownId = null }
@@ -167,10 +168,14 @@ fun UI.frameSet(frame: Frame, id: String, v: Any?): Any? {
 
 fun UI.frameWith(frame: Frame, id: String, v: Any?): Frame = frameCopy(frame).also { frameSet(it, id, v) }
 
-/** Film change: untouched film-given values take the new film's defaults; all else stays; ownId clears. */
+/**
+ * Film change: untouched film-given values take the new film's defaults; all else stays; ownId clears. «Оригинал» takes
+ * everything away; what is selected is not part of that.
+ */
 fun UI.frameWithFilm(frame: Frame, filmId: Any?): Frame {
     val f = frameCopy(frame)
     val film = filmRec(filmId) ?: return f
+    if (film.id == NONE) return frameNew(film)!!.also { it.sel = f.sel }
     f.film = film.id
     f.ownId = null
     Ids.given.forEach { if (it !in f.touched) f.recipe[it] = givenDefault(it, film) }
@@ -180,7 +185,7 @@ fun UI.frameWithFilm(frame: Frame, filmId: Any?): Frame {
 /** An own recipe replaces exactly the recipe: film, paper, strength, values, touched flags. The light stays. */
 fun UI.frameWithOwn(frame: Frame, own: Own?): Frame {
     val f = frameCopy(frame)
-    if (own == null) return f
+    if (own == null || own.film == NONE) return f
     val src = frameNormal(own.toJson()) ?: return f
     f.film = src.film
     f.paperHand = src.paperHand
@@ -224,7 +229,7 @@ fun UI.frameModified(frame: Frame, id: String): Boolean {
 fun UI.placeModified(frame: Frame, placeId: String): Boolean =
     place(placeId, frame.film)?.controls?.any { frameModified(frame, it) } ?: false
 
-/** The control to select in a place: the wanted one when the film has it; density and lamp stand in for each other. */
+/** The control to select in a place: the wanted one when the film has it; density and lamp stand in for each other; null where there is none. */
 fun UI.selResolve(frame: Frame, placeId: String, wanted: String?): String? {
     val pl = place(placeId, frame.film) ?: return null
     return when {
@@ -240,6 +245,7 @@ fun UI.frameNormal(data: Any?): Frame? {
     if (!isObject(data)) return null
     val film = filmRec(prop(data, "film") as? String) ?: return null
     val f = frameNew(film)!!
+    if (film.id == NONE) return f                 // it has one form, whatever else was stored
     val light = prop(data, "light")
     val recipe = prop(data, "recipe")
     val touched = prop(data, "touched")
@@ -273,9 +279,13 @@ internal fun Selection.turn(control: String) {
     if (control == "halation" || control == "halationRadius") faces["halation"] = control
 }
 
-/** Shown values become the engine's units; tint and chroma are 0 for black-and-white film. */
+/**
+ * Shown values become the engine's units; tint and chroma are 0 for black-and-white film. Without a film the engine still
+ * wants one: the catalogue's first, at strength 0, which it draws as the untouched original.
+ */
 fun UI.toEngine(frame: Frame): EngineLook {
-    val film = filmRec(frame.film)
+    val none = frame.film == NONE
+    val film = if (none) FilmLab.films[0] else filmRec(frame.film)
     val bw = film?.type == "bw"
     val l = frame.light
     val r = frame.recipe
@@ -293,5 +303,5 @@ fun UI.toEngine(frame: Frame): EngineLook {
         "halationRadius" to r["halationRadius"],
         "bloom" to r["bloom"] / 100,
         "vignette" to r["vignette"] / 100,
-    ), frame.strength / 100)
+    ), if (none) 0.0 else frame.strength / 100)
 }

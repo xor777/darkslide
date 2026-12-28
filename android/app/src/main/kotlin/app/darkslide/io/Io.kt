@@ -46,13 +46,12 @@ import app.darkslide.core.FrameEvent
 import app.darkslide.core.FrameSource
 import app.darkslide.core.State
 import app.darkslide.core.UI
+import app.darkslide.core.frameNew
 import app.darkslide.core.has
 import app.darkslide.core.t
 import app.darkslide.core.toEngine
 import app.darkslide.film.Source
 import app.darkslide.roll.Gallery
-import app.darkslide.roll.Loaded
-import app.darkslide.roll.Looks
 import app.darkslide.roll.Roll
 import app.darkslide.roll.Shot
 import app.darkslide.shell.BusyEvent
@@ -141,7 +140,6 @@ object Io {
 
     private var opening: Job? = null
     private var reviving = false
-    private var late = false                         // the loaded recipe is to be taken over when the finger lifts
     private var badOpen = false                      // the failure in the edge line is a photo that did not open
     private var launch: (() -> Unit)? = null
     /** The frame that was asked for and does not stand on the stage yet. */
@@ -183,9 +181,6 @@ object Io {
     fun init() {
         Shell.app.registerActivityLifecycleCallbacks(sight)
         tidied = Shell.scope.launch(Dispatchers.IO) { tidy(Shell.app) }
-        Looks.init()
-        // an untouched frame in hand goes with the loaded recipe; under the sheet not before that is left, by a tap or without
-        Shell.scope.launch { snapshotFlow { Loaded.stamp to Kadry.on }.collect { if (!it.second && Pointers.n == 0) follow() } }
         // the failure line names a frame as it is seen from the one in hand, by its number in the view in sight
         Shell.scope.launch {
             snapshotFlow { Live.marks; inHand() to missed.lastOrNull()?.slip?.print?.let(Roll::number) }.collect { reword() }
@@ -213,14 +208,12 @@ object Io {
                 if (s != null) load(s, Lost(e.own, State.storedOwn())) else openFailed(UI.t("src.lost"))
             }
         }
-        // after the finger's own step has been written
-        UI.on("pointers") { if (it == 0 && late) { late = false; main.post { if (!Kadry.on && Pointers.n == 0) follow() } } }
         UI.on("away") { if (it == 0f) say() }
         // the interface went away before the note could be read: once more on the return
         UI.on("hidden") { if (it == true) { said?.let { (text, t) -> if (now() - t < UNREAD_MS) unsaid.addFirst(text) }; said = null } }
         UI.on<FrameEvent> {
             if (it.id != "own" && (reviving || aim != null)) { reviving = false; aim = null; opening?.cancel(); quick() }      // the user has moved on
-            if (it.id == "own" && it.source == null) { Roll.back(); follow() }
+            if (it.id == "own" && it.source == null) Roll.back()
             if (it.id == "own" && own?.thin == true && opening?.isActive != true) sharpen()
             if (badOpen) { badOpen = false; clear() }
         }
@@ -243,7 +236,7 @@ object Io {
         // state, a file may not have it yet. So nothing is read; the other one stays away.
         if (own != null && shot.key == Roll.hand?.key && State.ownPhoto() != null) {
             if (aim != null) { aim = null; opening?.cancel(); quick() }
-            if (State.frameId != "own") State.openFrame("own") else follow()
+            if (State.frameId != "own") State.openFrame("own")
             if (own?.thin == true && opening?.isActive != true) sharpen()
             return
         }
@@ -268,10 +261,7 @@ object Io {
     }
 
     /** What the process that died left of the photo in hand: all of it, or its frame alone. */
-    private class Lost(val hot: Any?, val stored: Any?) {
-        /** What was open and selected in it. */
-        val sel: Any? get() = (((hot ?: stored) as? Map<*, *>)?.get("frame") as? Map<*, *>)?.get("sel")
-    }
+    private class Lost(val hot: Any?, val stored: Any?)
 
     /** Two at a time: one that is not wanted any more cannot be stopped inside, and must not hold up the next. */
     private val decoder = Dispatchers.IO.limitedParallelism(2)
@@ -334,7 +324,7 @@ object Io {
                 if (thumb != null) {
                     val state = state()
                     begun = true
-                    begin(Own(shot, FrameSource(thumb, shot.w, shot.h), reduced = true, facts = null, thin = true), state, lost?.sel)
+                    begin(Own(shot, FrameSource(thumb, shot.w, shot.h), reduced = true, facts = null, thin = true), state)
                     time("first picture of ${shot.name}", t0)
                     Roll.prefetch()
                 }
@@ -344,7 +334,7 @@ object Io {
                 if (!begun) {
                     val state = state()
                     begun = true
-                    begin(fine, state, lost?.sel)
+                    begin(fine, state)
                     Roll.prefetch()
                 } else refine(fine)
                 Roll.opened(shot)
@@ -370,36 +360,24 @@ object Io {
 
     private fun alike(w: Int, h: Int, ofW: Int, ofH: Int) = ofW > 0 && ofH > 0 && kotlin.math.abs(w.toFloat() * ofH / (h.toFloat() * ofW) - 1) < .02f
 
-    /** [state] null: an untouched frame. [sel]: what is selected in it, else what is now. */
-    private fun begin(next: Own, state: Any?, sel: Any? = null) {
+    /** [state] null: an untouched frame. */
+    private fun begin(next: Own, state: Any?) {
         reviving = false
         aim = null
         Roll.leave()
         own = next
         Roll.arrive(next.shot)
-        if (state == null || !State.reviveOwn(state, next.source)) fresh(next.source, sel)
+        if (state == null || !State.reviveOwn(state, next.source)) fresh(next.source)
         quick()
     }
 
-    /** The own photo as an untouched frame: the loaded recipe, neutral light, a history that begins. */
-    internal fun fresh(source: FrameSource, sel: Any? = null) {
-        val f = Loaded.fresh()?.let { if (sel == null) it else it + ("sel" to sel) }
-        if (f == null || !State.reviveOwn(mapOf("frame" to f), source)) State.openFrame("own", source)
-    }
+    /** The own photo as an untouched frame: as it was shot, a history that begins. Not by openFrame: that would go on from what the last process left. */
+    internal fun fresh(source: FrameSource) { State.reviveOwn(mapOf("frame" to UI.frameNew(UI.NONE)!!.toJson()), source) }
 
-    /** What the last process left of a frame shows work: steps, or light (an untouched frame has none). */
+    /** What the last process left of a frame shows work: steps, or light. A film alone does not: an older version showed an untouched frame through one. */
     private fun worked(state: Any?): Boolean {
         val m = state as? Map<*, *> ?: return false
         return ((m["steps"] as? List<*>)?.size ?: 0) > 1 || ((m["frame"] as? Map<*, *>)?.get("light") as? Map<*, *>).orEmpty().values.any { (it as? Number)?.toDouble() != 0.0 }
-    }
-
-    /** The untouched frame in hand takes the loaded recipe over if that has changed while it was not looked at; no step of its history. */
-    private fun follow() {
-        val source = own?.source ?: return
-        if (aim != null || State.frameId != "own" || Roll.hand?.key.let { it == null || it in Roll.marks }) return
-        // light without a mark: work from a version without the roll
-        if (State.history().i > 0 || State.frame.light.toMap().values.any { it != 0.0 } || Loaded.fits(State.frame)) return
-        fresh(source)
     }
 
     /** The photo itself has come for the frame that opened with its thumbnail. */
@@ -451,21 +429,28 @@ object Io {
     fun save() { if (Pointers.n == 0) tapped() }
 
     /** Stops the file being made without a word; the ones that wait go on. */
-    fun cancel() { if (stop() && !Kadry.on) follow() }
+    fun cancel() { stop() }
 
     private fun tapped() {
         val asked = aim                              // it is seen already, small, and will stand on the stage in a moment
         val key = inHand() ?: return
+        if (still() && bare()) return   // no film, nothing to print
         when (saves.tap(key, now())) {
             Tap.NOTHING -> Unit
-            Tap.STOP -> if (stop()) { Edge.note(UI.t("save.stopped")); follow() }
-            Tap.DROP -> if (recall(key)) { Edge.note(UI.t("save.stopped")); follow() }
+            Tap.STOP -> if (stop()) Edge.note(UI.t("save.stopped"))
+            Tap.DROP -> if (recall(key)) Edge.note(UI.t("save.stopped"))
             Tap.TAKE -> if (asked != null) ahead(asked) else take()
         }
     }
 
     /** The frame the plate speaks of and a tap on it means: the one asked for, else the one on the stage. */
     private fun inHand(): String? = aim?.key ?: if (State.frameId == "own") own?.shot?.key else State.frameId
+
+    /** No file of the frame in hand is being made or waited for: a tap could only ask for one. */
+    private fun still() = says().let { it == Plate.IDLE || it == Plate.DONE }
+
+    /** The frame [inHand] speaks of is the photo as shot. */
+    private fun bare(): Boolean = aim?.let(Roll::bare) ?: (State.frame.film == UI.NONE)
 
     /** The files of the frame [key] that wait are called back; the one being made goes on. False: none waited. */
     private fun recall(key: String): Boolean {
@@ -492,9 +477,8 @@ object Io {
         val edge = State.settings.exportEdge
         val png = State.settings.exportType == "png"
         val hdr = if (png) 0 else Hdr.level
-        val fresh = Loaded.fresh()
         Shell.scope.launch {
-            val (print, look) = Roll.printing(shot, fresh) ?: return@launch failed(null)
+            val (print, look) = Roll.printing(shot) ?: return@launch
             take(Slip(shot.key, shot.uri, look, edge, png, print = print, hdr = hdr), !Stage.engine.isLost())
         }
     }
@@ -630,8 +614,6 @@ object Io {
             if (run === r) over(false)
             Shell.fail("the picture of ${s.key} was not saved", e)
             failed(s, e)
-            if (Pointers.n > 0) late = true                  // not under a finger that turns a value: when it has lifted
-            else if (!Kadry.on) follow()
         } finally {
             file.delete()
         }
@@ -701,9 +683,10 @@ object Io {
     fun SavePlate(L: Layout, low: Modifier) {
         val p = rememberPress()
         val says = settled { says() }
-        Box(Modifier.fillMaxSize().press(p) { tapped() }.then(low), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxWidth().height(L.plate.dp).border(1.dp, T.ink3, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
-                Txt(UI.t(says.word), Type.top.bound(), if (says == Plate.IDLE) p.ink() else p.ink(T.ink))
+        val inert = settled { still() && bare() }
+        Box(Modifier.fillMaxSize().press(p, inert = inert) { tapped() }.then(low), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(L.plate.dp).border(1.dp, if (inert) T.line else T.ink3, RoundedCornerShape(2.dp)), contentAlignment = Alignment.Center) {
+                Txt(UI.t(says.word), Type.top.bound(), if (says == Plate.IDLE) p.ink(inert = inert) else p.ink(T.ink))
                 Bar(says == Plate.PRINT)
             }
         }

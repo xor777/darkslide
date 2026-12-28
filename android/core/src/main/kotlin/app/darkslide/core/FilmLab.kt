@@ -51,9 +51,17 @@ object FilmLab {
     fun paperById(id: String?): PaperRecord? = papers.firstOrNull { it.id == id }
 }
 
-/** 'film' arguments take a film record or a film id. */
+/** «Оригинал»: what stands in place of a film record while the frame has no film. The catalogue does not know it. */
+private val NO_FILM: FilmRecord by lazy {
+    val name = UI.t("film.none")
+    FilmRecord(UI.NONE, name, name, name.uppercase(), group = UI.NONE, type = UI.NONE, iso = 0, paper = null, papers = emptyList(),
+        defaults = linkedMapOf("grain" to 0.0, "grainSize" to 1.0, "halation" to 0.0, "halationRadius" to 1.0, "bloom" to 0.0), label = emptyMap())
+}
+
+/** 'film' arguments take a film record or a film id, UI.NONE too. */
 internal fun filmRec(film: Any?): FilmRecord? = when (film) {
     is FilmRecord -> film
+    UI.NONE -> NO_FILM
     is String -> FilmLab.filmById(film)
     else -> null
 }

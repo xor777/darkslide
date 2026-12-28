@@ -35,6 +35,8 @@ internal object NativeDeck {
         "roll.close" to "Закрыть фото",
         "roll.remove" to "Убрать",
 
+        "strip.last" to "Прошлая",                                  // only here: the recipe changed by hand last, on the tape
+
         "save.nohost" to "Нет места",
         "save.nohost.more" to "На устройстве нет места",
         "save.fail.of" to "Кадр\u00A0{n} не сохранился",           // only here: of a frame that is not in hand

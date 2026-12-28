@@ -42,6 +42,8 @@ import app.darkslide.film.Padding
 import app.darkslide.film.Params
 import app.darkslide.film.Source
 import app.darkslide.film.Thumb
+import app.darkslide.film.ViewPart
+import app.darkslide.films.Lenta
 import app.darkslide.shell.Back
 import app.darkslide.shell.BusyEvent
 import app.darkslide.shell.DragEvent
@@ -482,6 +484,17 @@ object Stage {
         return job.await().getOrThrow()
     }
 
+    /** The middle of the photo in hand as it was shot, [size] px square: its strip picture at «Оригинал». */
+    internal suspend fun original(size: Int): Bitmap {
+        val k = min(size / min(srcW, srcH), min(cw / srcW, ch / srcH))
+        val w = max(1, Math.round(srcW * k))
+        val h = max(1, Math.round(srcH * k))
+        // the whole photo stands [w] x [h] in the corner of the view
+        val all = engine.renderView(listOf(ViewPart(padding = Padding(0f, cw - w, ch - h, 0f), strength = 0f))).first().bitmap
+        val side = min(all.width, all.height)
+        return Bitmap.createBitmap(all, (all.width - side) / 2, (all.height - side) / 2, side, side)
+    }
+
     /** For the measurements: over when the frame asked for last has been drawn. */
     internal suspend fun drawn() {
         repeat(2) { suspendCancellableCoroutine { go -> Choreographer.getInstance().postFrameCallback { go.resume(Unit) } } }
@@ -581,7 +594,7 @@ object Stage {
     private fun developStart() {
         developing = null
         val look = truth ?: return
-        if (!visible || Loop.still) return
+        if (!visible || Loop.still || State.frame.film == UI.NONE) return      // what was shot was not developed
         val to = look.toParams()
         val from = if (look.film?.type == "slide") to.copy(exposure = to.exposure + 1f) else to.copy(print = to.print + 1.2f, grade = to.grade - .4f)
         developing = from
@@ -618,7 +631,7 @@ object Stage {
     private fun endTimed() { if (timed) release() }
 
     private fun target(kind: String, arg: String): EngineLook? = try {
-        if (kind == "film") State.lookFor(arg) else UI.toEngine(UI.frameWithout(State.frame, kind, arg))
+        if (kind == "film") Lenta.look(arg) else UI.toEngine(UI.frameWithout(State.frame, kind, arg))
     } catch (e: Exception) { Shell.fail("a hold could not be worked out", e); null }
 
     private fun mix(a: Params, b: Params, k: Float): Params {
@@ -646,7 +659,7 @@ object Stage {
         return when (kind) {
             "was" -> UI.t("tag.was")
             "film" -> UI.t("tag.proba", "CODE" to
-                if (arg.startsWith("own:")) State.ownById(arg.drop(4).toIntOrNull() ?: -1)?.name.orEmpty().uppercase() else UI.fmt.code("film", arg))
+                if (arg.startsWith("own:") || arg == Lenta.LAST) Lenta.name(arg).uppercase() else UI.fmt.code("film", arg))
             "place" -> UI.t("tag.without", "NAME" to (UI.place(arg, film)?.label ?: arg).uppercase())
             else -> {
                 val name = UI.fmt.name(arg, film)

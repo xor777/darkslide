@@ -5,6 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +28,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.darkslide.core.State
+import app.darkslide.core.UI
+import app.darkslide.core.t
 import app.darkslide.shell.Fonts
+import app.darkslide.shell.Ico
 import app.darkslide.shell.Role
 import app.darkslide.shell.T
 import app.darkslide.shell.Txt
@@ -52,7 +56,7 @@ internal data class FrameSize(
 }
 
 /**
- * A film frame of the strip or of the contact sheet. [entry]: a film id or "own:<n>". A tap calls [tap] with whether
+ * A film frame of the strip or of the contact sheet. [entry]: a film id, "none", "own:<n>" or Lenta.LAST. A tap calls [tap] with whether
  * the look was the applied one when the finger came down; a hold shows the photo through it.
  */
 @Composable
@@ -84,6 +88,22 @@ internal fun FilmFrame(entry: String, z: FrameSize, rank: Int, tab: String? = nu
         })
         Txt(Lenta.name(entry).uppercase(), z.name.fixed(), p.ink(if (on) T.ink else T.ink2),
             Modifier.height(z.label.dp).wrapContentSize(unbounded = true))
+    }
+}
+
+/** The plus of the strip: the look of the frame in hand becomes an own film. */
+@Composable
+internal fun PlusFrame(z: FrameSize) {
+    val inert = settled { State.frame.film == UI.NONE }
+    val p = rememberPress()
+    val ink = p.ink(inert = inert)
+    Column(
+        Modifier.width(z.width.dp).height(z.height.dp).press(p, UI.t("films.save"), inert = inert, scroll = true) { Lenta.saveOwn() }.padding(top = z.top.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(z.side.dp).border(1.dp, T.line), contentAlignment = Alignment.Center) { Ico("plus", { ink.value }) }
+        Box(Modifier.size(z.side.dp, z.bar.dp))
+        Txt(UI.t("strip.add").uppercase(), z.name.fixed(), ink, Modifier.height(z.label.dp).wrapContentSize(unbounded = true))
     }
 }
 

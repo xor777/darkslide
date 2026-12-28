@@ -2,10 +2,7 @@ package app.darkslide.roll
 
 import android.content.Context
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import app.darkslide.core.EngineLook
+import app.darkslide.core.FilmLab
 import app.darkslide.core.Frame
 import app.darkslide.core.FrameEvent
 import app.darkslide.core.HistoryEvent
@@ -16,54 +13,41 @@ import app.darkslide.core.State
 import app.darkslide.core.UI
 import app.darkslide.core.formula
 import app.darkslide.core.frameCopy
+import app.darkslide.core.frameNew
 import app.darkslide.core.frameNormal
 import app.darkslide.core.frameWithOwn
-import app.darkslide.core.toEngine
 import app.darkslide.shell.Debug
 import app.darkslide.shell.Shell
 
 /**
- * The loaded recipe: the recipe (everything but light) last changed by hand. The editor shows an untouched frame through it;
- * the sheet does not. Looking at a frame never loads its recipe. Kept across the end of the process. Main thread.
+ * The loaded recipe: the recipe (everything but light) last changed by hand. It is put on no frame by itself: it stands on
+ * the strip as «Прошлая» (films/Lenta.kt). Looking at a frame never loads its recipe, and «Оригинал» is none. Kept across
+ * the end of the process. Main thread.
  */
 object Loaded {
-    /** Changes whenever the loaded recipe does (Compose state): whoever shows it reads this. */
-    var stamp by mutableIntStateOf(0)
-        private set
     private var hand = Hand(State.frame)
+    /** The recipe as a frame with neutral light and a film. Read only. */
+    val frame: Frame get() = hand.frame
     private val prefs get() = Shell.app.getSharedPreferences("roll", Context.MODE_PRIVATE)
 
     internal fun init() {
         val kept = runCatching { prefs.getString("loaded", null)?.let { UI.frameNormal(Json.parse(it)) } }.getOrNull()
         // the first launch: the demo frame in hand; after a version without the loaded recipe: the own photo that was open
-        hand = Hand(kept ?: UI.frameNormal(State.storedOwn()?.get("frame")) ?: State.frame)
+        hand = Hand(listOf(kept, UI.frameNormal(State.storedOwn()?.get("frame")), State.frame).firstOrNull { it != null && it.film != UI.NONE } ?: UI.frameNew(FilmLab.films[0])!!)
         hand.named(State.own())
         hand.arrived(State.frame, State.history().i, State.history().steps.size)
         if (kept == null) keep()
         UI.on<FrameEvent> { State.history().let { h -> hand.arrived(State.frame, h.i, h.steps.size) } }
-        UI.on<HistoryEvent> { if (hand.stepped(State.frame, it.i, it.n, it.kind)) changed() }
+        UI.on<HistoryEvent> { if (hand.stepped(State.frame, it.i, it.n, it.kind)) keep() }
         UI.on<OwnEvent> {
             hand.arrived(State.frame, State.history().i, State.history().steps.size)      // a name came or went: no step of the hand
-            if (hand.named(State.own(), it.id.takeIf { _ -> it.kind != "deleted" })) changed()
+            if (hand.named(State.own(), it.id.takeIf { _ -> it.kind != "deleted" })) keep()
         }
         // "loaded"
-        Debug.on("loaded") { Log.i("darkslide", "loaded ${UI.formula(hand.frame).text.uppercase()} | stamp $stamp | ${Json.stringify(recipeOf(hand.frame))}") }
+        Debug.on("loaded") { Log.i("darkslide", "loaded ${UI.formula(hand.frame).text.uppercase()} | ${Json.stringify(recipeOf(hand.frame))}") }
     }
 
     private fun keep() = prefs.edit().putString("loaded", Json.stringify(recipeOf(hand.frame))).apply()
-    private fun changed() { keep(); stamp++ }
-
-    /**
-     * The model's frame of an untouched photo: the loaded recipe with neutral light, for State.reviveOwn(mapOf("frame" to it), source).
-     * The place and the control in hand stay open, as from frame to frame ever.
-     */
-    fun fresh(): Map<String, Any?>? = hand.frame.toJson(withSel = false) + ("sel" to State.frame.sel.toJson())
-
-    /** Whether [f] is what [fresh] would give. */
-    internal fun fits(f: Frame) = recipeOf(f) == recipeOf(hand.frame) && f.light.toMap().values.all { it == 0.0 }
-
-    /** The same for the engine. */
-    internal fun look(): EngineLook = UI.toEngine(hand.frame)
 }
 
 /** Everything of a frame but its light and what is selected. */
@@ -87,7 +71,7 @@ internal class Hand(first: Frame) {
     /** Another frame is in hand, or this one was given another name: nothing is loaded. */
     fun arrived(f: Frame, i: Int, n: Int) { seen = recipeOf(f); this.i = i; this.n = n; trail.clear() }
 
-    /** A step was written, undone, redone or jumped to ([kind] of the event). True when the loaded recipe has changed: a step of the light changes none. */
+    /** A step was written, undone, redone or jumped to ([kind] of the event). True when the loaded recipe has changed: a step of the light and one to «Оригинал» change none. */
     fun stepped(f: Frame, i: Int, n: Int, kind: String): Boolean {
         val now = recipeOf(f)
         val was = Was(this.i, seen, frame)
@@ -95,18 +79,20 @@ internal class Hand(first: Frame) {
         val undone = kind == "jump" && n != this.n
         this.i = i
         this.n = n
-        if (now == seen) return false
-        seen = now
         if (undone) {
             val at = trail.indexOfLast { it.i == i && it.seen == now }
             if (at >= 0) {
+                seen = now
                 frame = trail[at].loaded
                 while (trail.size > at) trail.removeLast()
                 return recipeOf(frame) != recipeOf(was.loaded)
             }
         }
+        if (now == seen) return false
+        seen = now
         trail.addLast(was)
         if (trail.size > 100) trail.removeFirst()
+        if (f.film == UI.NONE) return false
         frame = neutral(f)
         return recipeOf(frame) != recipeOf(was.loaded)
     }
@@ -121,3 +107,6 @@ internal class Hand(first: Frame) {
         return true
     }
 }
+
+/** A frame counts as developed when it has a film, or when it was saved. */
+internal fun untouched(f: Frame, m: Mark?) = f.film == UI.NONE && (m == null || m.saved == 0)

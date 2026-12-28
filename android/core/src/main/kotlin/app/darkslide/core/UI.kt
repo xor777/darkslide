@@ -15,6 +15,14 @@ object UI {
     val ids: Ids get() = Ids
     val formatStops: List<Named> get() = FORMAT_STOPS
 
+    /**
+     * The film id of a frame without a film: «Оригинал», the photo as shot. Every 'film' argument takes it. Such a frame
+     * has one form (UI.frameNew(UI.NONE)): every value neutral, the light too, nothing touched, strength 100.
+     */
+    const val NONE: String = "none"
+    /** The record of a film id, or the record given; for [NONE] one of the same shape: type "none", no papers, neutral defaults. */
+    fun filmOf(film: Any?): FilmRecord? = filmRec(film)
+
     /** Where warnings go (the mockup's console): an unknown copy id, a listener that failed. */
     var log: (String, Throwable?) -> Unit = { text, e -> System.err.println("[darkslide] $text" + if (e == null) "" else ": $e") }
 

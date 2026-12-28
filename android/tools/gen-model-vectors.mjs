@@ -84,7 +84,10 @@ function pure() {
   const FL = world(false, SCENES), UI = FL.ui, r = rng(SEED), P = {};
   const put = (name, args, answer) => { (P[name] = P[name] || []).push([args, answer === undefined ? null : plainOf(answer)]); };
   const films = FL.films.map(f => f.id), numeric = UI.ids.controls.filter(id => id !== 'film' && id !== 'paper');
+  const states = [...films, UI.NONE];                  // «Оригинал» stands where a film does
 
+  for (const f of [null, 'zzz', ...states]) { const x = UI.filmOf(f); put('filmOf', [f], x && { id: x.id, name: x.name, short: x.short, code: x.code, group: x.group, type: x.type, iso: x.iso, paper: x.paper || null, papers: x.papers, defaults: x.defaults }); }
+  for (const f of states) { put('cell', ['film', f, null], UI.fmt.cell('film', f)); put('code', ['film', f, null], UI.fmt.code('film', f)); put('read', ['film', f, null, true], UI.fmt.read('film', f)); }
   for (const id of UI.copy.ids()) { put('t', [id], UI.t(id)); put('max', [id], UI.copy.max(id)); put('paras', [id], UI.paras(id)); }
   put('t', ['no.such.id'], UI.t('no.such.id'));
   const vars = { n: 80, w: 1200, h: 1600, type: 'JPEG', name: 'Своя 2', NAME: 'ЗЕРНО', CODE: 'X', v: '+3', a: 1.5, b: null, step: '', short: 'Edge', place: 'Свет', min: '0', max: '9', iso: 800, group: 'Ч/Б', r: 0.5 };
@@ -104,7 +107,7 @@ function pure() {
   put('seats', [], UI.grade.seats);
   put('formatStops', [], UI.formatStops);
 
-  for (const f of [null, ...films]) {
+  for (const f of [null, ...states]) {
     put('places', [f], UI.places(f));
     put('papersOf', [f], UI.papersOf(f).map(p => p.id));
     for (const id of UI.ids.controls) {
@@ -154,6 +157,7 @@ function pure() {
     'градация: ~2½', 'градация: ½', 'градация: 0', 'градация: ~ 3 ½', 'градация: 2,2', 'градация: -1', 'градация: 5', 'градация: 1,5', 'контраст: −20', 'контраст: – 20', 'контраст: — 20', 'контраст: +20',
     'экспозиция: +1,00', 'тепло: 5\nфильтр: 5\nоттенок: 5', 'плотность: +0,50\nлампа: +0,30', 'лампа: 1', 'радиус: ×1,40', 'радиус: *0.71', 'радиус: x3', 'сила: 80\u202F%', 'сила: 80\u00A0%\u2009', 'пуш: 1.337', 'пуш: + 1', 'пуш: ++1', 'пуш: 1,2,3',
     'сила: ' + '9'.repeat(400), 'сила: .5', 'сила: 5.', 'сила: 1e2', '\uFEFFсила:\u30007', 'сила\t:\t40', 'constructor: 5', 'формат: constructor', 'формат: toString', '__proto__: 1', 'виньетка: ~≈5', 'виньетка: ≈5', 'насыщенность: 12\nнасыщенность: 13', 'зерно; 5', ': 5', 'свечение: 0x10'];
+  texts.push('плёнка: Оригинал', 'Darkslide · рецепт\nПЛЕНКА: ~ оригинал\nзерно: 35', 'плёнка: Оригинал 200', 'плёнка: none');
   for (const text of texts) put('parse', [text], UI.recipe.parse(text));
   const words = ['плёнка', 'Пленка', 'СИЛА', 'пуш', 'насыщенность', 'бумага', 'плотность', 'лампа', 'контраст', 'градация', 'зерно', 'формат', 'ореол', 'радиус', 'свечение', 'виньетка', 'тепло', 'чушь', ''];
   const bits = ['+', '−', '-', '~', '×', 'x', ' ', '\u202F', '1', '20', '0,5', '3.25', '½', '%', 'EV', 'Edge', 'Tri-X', '2383', '6×7', ':', 'мм', '35'];
@@ -168,7 +172,7 @@ function pure() {
   }
 
   // the arithmetic of a frame: every film, random values, every film as the next one
-  for (const id of films) {
+  for (const id of states) {
     for (let k = 0; k < 4; k++) {
       const f = UI.frameNew(id);
       for (let m = k * 3; m > 0; m--) {
@@ -176,7 +180,7 @@ function pure() {
         UI.frameSet(f, c, s.min + r() * (s.max - s.min) * (r() < 0.1 ? 2 : 1));
       }
       if (k > 1) UI.frameSet(f, 'paper', r.pick(FL.papers).id);
-      const to = r.pick(films), n = UI.frameWithFilm(f, to);
+      const to = k === 3 ? UI.NONE : r.pick(films), n = UI.frameWithFilm(f, to);
       put('frame', [f, to], {
         next: n, look: lookOf(UI.toEngine(n)), formula: UI.formula(n), text: UI.recipe.text(n), light: UI.recipe.lightLines(n), facts: UI.recipe.facts(n),
         back: UI.recipe.apply(f, UI.recipe.parse(UI.recipe.text(n)).patch),
@@ -188,14 +192,15 @@ function pure() {
     { film: 'gold200', strength: 1e9, light: { exposure: -99, temp: 0.4, tint: null }, recipe: { grain: 50.6, print: -7, grainSize: 0, halation: 33 }, touched: { grain: true, halation: 1 }, paperHand: 'multigrade', ownId: 3 },
     { film: 'velvia50', paperHand: 'edge', sel: { place: 'print', control: 'density', last: { print: 'grade', texture: 'exposure', light: 'tint' }, faces: { grain: 'grainSize', halation: 'x' } } },
     { film: 'trix400', sel: { place: 'dev', control: 'chroma', last: { dev: 'chroma' } } }, { film: 'trix400', sel: { place: 'zzz', control: 'zzz' } },
-    { film: 'cs800t', sel: { place: 'texture', control: 'halationRadius', faces: { halation: 'halation' } } }, { film: 'cs800t', sel: { place: 'texture', last: { texture: 'grainSize' } } }];
+    { film: 'cs800t', sel: { place: 'texture', control: 'halationRadius', faces: { halation: 'halation' } } }, { film: 'cs800t', sel: { place: 'texture', last: { texture: 'grainSize' } } },
+    { film: 'none' }, { film: 'none', strength: 40, light: { exposure: 1 }, recipe: { grain: 50, vignette: 9 }, touched: { grain: true }, paperHand: 'edge', ownId: 3, sel: { place: 'print', control: 'density', last: { light: 'tint' }, faces: { grain: 'grainSize' } } }];
   for (const b of bad) put('frameNormal', [b], UI.frameNormal(b));
 
   // Every value of every scale, every position of a finger: hashes of fifty answers each (exact, not to 1e-9).
   for (const f of [null, 'gold200', 'cs800t', 'velvia50', 'trix400']) for (const id of numeric) put('sweep', [id, f], sweep(UI, id, f));
 
   // every film into every film, with touched values, some of them the next film's own
-  for (const a of films) for (const b of films) {
+  for (const a of states) for (const b of states) {
     const f = UI.frameNew(a);
     for (const id of numeric) {
       const s = UI.scale(id, a), k = r();
@@ -401,12 +406,12 @@ session('own recipes and the strip', {}, s => run(s, [
   ['undo'], ['undo'], ['restoreOwn', 0], ['deleteOwn', 1], ['restoreOwn', 0], ['restoreOwn', 0], ['openFrame', 'night', null], ['undo'], ['undo'], ['undo'], ['redo'], ['lookFor', 'own:1'], ['lookFor', 'own:7'], ['lookFor', 'trix400'], ['lookFor', 'own: 1'], ['lookFor', null], ['resetAll'], ['saveOwn'], ['set', 'temp', 20, false], ['resetAll'], ['tick', 400]]));
 
 session('frames and the own photo', {}, s => run(s, [
-  ['openFrame', 'own', null], ['openFrame', 'zzz', null], ['openFrame', 'golden', null], ['set', 'exposure', -1, false], ['setView', { zoom: 2, cx: 0.2, cy: 0.7 }], ['openFrame', 'own', [4000, 3000]], ['set', 'grain', 5, true], ['openFrame', 'own', [100, 50]], ['set', 'temp', 9, false],
+  ['openFrame', 'own', null], ['openFrame', 'zzz', null], ['openFrame', 'golden', null], ['applyFilm', 'velvia50'], ['set', 'exposure', -1, false], ['setView', { zoom: 2, cx: 0.2, cy: 0.7 }], ['openFrame', 'own', [4000, 3000]], ['applyFilm', 'trix400'], ['set', 'grain', 5, true], ['openFrame', 'own', [100, 50]], ['set', 'temp', 9, false],
   ['openFrame', 'night', null], ['openFrame', 'own', null], ['tick', 500], ['dump'], ['set', 'temp', 11, true], ['closeOwn'], ['closeOwn'], ['openFrame', 'golden', null], ['openFrame', 'target', null], ['setView', null], ['loadDump'], ['openFrame', 'own', [10, 10]], ['openFrame', 'golden', null], ['closeOwn'], ['tick', 500]]));
 
 // the own photo's state after a restart: taken up by the next photo opened, dropped by the first step written
 session('an own photo and a restart', {}, s => {
-  const own = [['openFrame', 'golden', null], ['saveOwn'], ['openFrame', 'own', [4000, 3000]], ['set', 'exposure', 0.7, false], ['set', 'grain', 66, false], ['select', 'dev', null]];
+  const own = [['openFrame', 'golden', null], ['applyFilm', 'cs800t'], ['saveOwn'], ['openFrame', 'own', [4000, 3000]], ['applyFilm', 'gold200'], ['set', 'exposure', 0.7, false], ['set', 'grain', 66, false], ['select', 'dev', null]];
   const ends = [
     [['flush'], ['load', null], ['openFrame', 'own', [40, 30]], ['undo']],
     [['tick', 500], ['load', null], ['set', 'temp', 5, false], ['openFrame', 'own', [40, 30]]],
@@ -437,7 +442,7 @@ damaged.filter(d => typeof d === 'object').forEach((d, i) => session('snapshot '
 
 // histories of a snapshot, whole and damaged
 session('snapshot histories', {}, s => {
-  run(s, [['set', 'grain', 70, false], ['applyFilm', 'trix400'], ['set', 'grade', 29, false], ['saveOwn'], ['openFrame', 'golden', null], ['setPaper', 'crystal'], ['undo'], ['ui', true, 'history'], ['dump']]);
+  run(s, [['set', 'grain', 70, false], ['applyFilm', 'trix400'], ['set', 'grade', 29, false], ['saveOwn'], ['openFrame', 'golden', null], ['applyFilm', 'gold200'], ['setPaper', 'crystal'], ['undo'], ['ui', true, 'history'], ['dump']]);
   const base = s.dumped;
   const change = [h => h, h => { h.histories.night.i = 1; }, h => { h.histories.night.i = '3'; }, h => { h.histories.night.steps[1].label = {}; }, h => { h.histories.night.steps[1].label = { text: 7 }; }, h => { h.histories.night.steps[1].sel = null; }, h => { h.histories.night.steps[1].sel = {}; },
     h => { h.histories.night.steps[1].state.film = 'zzz'; }, h => { h.histories.night.steps[3].state.ownId = 8; }, h => { h.histories.night.steps[3].state.strength = 8; }, h => { h.histories.night.steps = []; }, h => { h.histories = 5; }, h => { h.v = 2; }, h => { delete h.store; }, h => { h.lostOwn = true; h.ui = null; },
@@ -448,6 +453,32 @@ session('snapshot histories', {}, s => {
   }
 });
 session('without a list of scenes', { scenes: null }, s => run(s, [['openFrame', 'any photo', null], ['set', 'grain', 3, false], ['tick', 500], ['load', null], ['openFrame', 'night', null], ['openFrame', '', null]]));
+
+// «Оригинал»: no film. What changes it, what does not, and how it is stored.
+session('the original', {}, s => {
+  run(s, [['applyFilm', 'gold200'], ['setPaper', 'crystal'], ['set', 'grain', 61, false], ['set', 'temp', 12, false], ['set', 'strength', 70, false], ['saveOwn'], ['select', 'texture', 'grainSize'], ['set', 'exposure', 1, true],
+    ['applyFilm', 'none'], ['applyFilm', 'none'], ['undo'], ['redo'], ['lookFor', 'none'], ['lookFor', { film: 'none' }], ['lookFor', 'own:1'], ['lookFor', 'gold200']]);
+  const nothing = [];
+  for (const id of s.UI.ids.controls) nothing.push(['set', id, id === 'film' ? 'none' : id === 'paper' ? 'edge' : 1, false], ['reset', id], ['pick', id]);
+  for (const id of ['exposure', 'grain', 'strength']) nothing.push(['set', id, 1, true], ['commit'], ['cancel']);
+  for (const p of s.UI.ids.places) nothing.push(['select', p, null], ['resetPlace', p]);
+  run(s, [...nothing, ['select', 'film', 'strength'], ['select', 'film', 'film'], ['select', 'light', 'exposure'], ['walk', 1], ['walk', -1], ['setPaper', 'edge'], ['setPaper', null], ['resetPlace', null], ['resetAll'],
+    ['saveOwn'], ['toggleStrip', null], ['toggleStrip', 'none'], ['toggleStrip', 'velvia50'], ['pasteOwnText'], ['paste', 'зерно: 35'], ['paste', 'плёнка: Оригинал\nзерно: 35'], ['tick', 1000],
+    ['applyOwn', 1], ['applyFilm', 'none'], ['applyFilm', 'trix400'], ['paste', 'плёнка: Оригинал\nзерно: 35'], ['paste', 'плёнка: Gold 200\nзерно: 35'], ['undo'], ['undo'], ['undo'], ['undo'], ['redo'], ['set', 'film', 'none', false],
+    ['tick', 1000], ['load', null], ['select', 'print', null], ['applyFilm', 'velvia50'], ['applyFilm', 'none'], ['dump'], ['loadDump'], ['undo'], ['redo'], ['jump', 0],
+    ['openFrame', 'golden', null], ['undo'], ['applyFilm', 'cs800t'], ['set', 'push', 1, false], ['openFrame', 'own', [400, 300]], ['applyFilm', 'gold200'], ['set', 'exposure', 0.5, false], ['openFrame', 'own', [40, 30]], ['tick', 500],
+    ['load', null], ['openFrame', 'own', [40, 30]], ['applyFilm', 'own:1'], ['applyFilm', 'none'], ['tick', 500], ['load', null], ['openFrame', 'own', [40, 30]], ['openFrame', 'golden', null], ['deleteOwn', 1], ['applyFilm', 'none'], ['restoreOwn', 0]]);
+});
+session('the original in stored data', { stored: J({ v: 1, frame: 'night', frames: { night: Object.assign({}, good, { film: 'none' }), golden: good }, own: [own2, { id: 5, name: 'Своя 5', film: 'none' }], strip: ['none', 'own:5', 'own:2', 'gold200'] }) }, s =>
+  run(s, [['undo'], ['applyOwn', 5], ['applyOwn', 2], ['undo'], ['tick', 500], ['openFrame', 'golden', null], ['applyFilm', 'none'], ['tick', 500], ['load', null], ['dump'], ['loadDump'], ['undo']]));
+session('«Сила» and a tap on the open place', {}, s => run(s, [
+  ['select', 'film', null], ['select', 'film', null], ['select', 'film', 'strength'], ['select', 'film', null], ['select', 'film', null], ['pick', 'strength'], ['set', 'strength', 50, true], ['select', 'film', null], ['select', 'film', 'strength'],
+  ['select', 'light', null], ['select', 'film', null], ['select', 'texture', 'grainSize'], ['select', 'texture', null], ['select', 'print', 'grade'], ['select', 'print', null]]));
+// a frame opened for the first time has no film: the same work as above goes on after one is chosen
+session('new frames, developed', {}, s => {
+  for (const id of ['golden', 'target']) run(s, [['openFrame', id, null], ['applyFilm', 'velvia50'], ['setPaper', 'crystal'], ['set', 'exposure', -1, false], ['saveOwn'], ['openFrame', 'own', [40, 30]], ['applyFilm', 'own:1'], ['set', 'grain', 66, false],
+    ['select', 'dev', null], ['openFrame', 'night', null], ['openFrame', 'own', null], ['undo'], ['tick', 500], ['dump'], ['load', null], ['openFrame', 'own', [40, 30]], ['undo'], ['loadDump'], ['undo'], ['redo'], ['closeOwn']]);
+});
 
 // ---- pseudo-random
 
@@ -472,7 +503,7 @@ for (let n = 0; n < RUNS; n++) {
       [14, () => { const id = here(); s.act('set', [id, value(id), false]); }],
       [6, () => { const id = here(); for (let k = 1 + r.int(4); k > 0; k--) { s.act('set', [id, value(id), false]); s.act('tick', [r.pick([10, 100, 300, 799, 800, 900])]); } }],
       [10, () => { const id = here(); for (let k = 1 + r.int(5); k > 0; k--) s.act('set', [id, value(id), true]); const e = r(); if (e < 0.6) s.act('commit', []); else if (e < 0.75) s.act('cancel', []); else if (e < 0.85) s.act('reset', [id]); }],
-      [10, () => s.act('applyFilm', [r() < 0.7 ? r.pick(often) : r.pick(films)])],
+      [10, () => s.act('applyFilm', [r() < 0.08 ? UI.NONE : r() < 0.7 ? r.pick(often) : r.pick(films)])],
       [5, () => s.act('setPaper', [r.pick(papers)])],
       [6, () => s.act('reset', [r.pick(controls)])],
       [4, () => s.act('resetPlace', [r.pick([null, 'film', 'light', 'dev', 'print', 'texture'])])],
@@ -487,8 +518,8 @@ for (let n = 0; n < RUNS; n++) {
       [3, () => s.act('applyFilm', ['own:' + (1 + r.int(4))])],
       [2, () => s.act('deleteOwn', [1 + r.int(4)])],
       [2, () => s.act('restoreOwn', [r.int(3)])],
-      [3, () => s.act('toggleStrip', [r.pick([null, 'own:1', 'own:2', ...often])])],
-      [3, () => s.act('lookFor', [r.pick(['own:1', 'own:2', ...films])])],
+      [3, () => s.act('toggleStrip', [r.pick([null, 'own:1', 'own:2', UI.NONE, ...often])])],
+      [3, () => s.act('lookFor', [r.pick(['own:1', 'own:2', UI.NONE, ...films])])],
       [3, () => { const o = UI.recipe.text(UI.frameWithFilm(S.frame, r.pick(films))).split('\n'); s.act('paste', [o.filter(() => r() < 0.6).join('\n')]); }],
       [1, () => s.act('pasteOwnText', [])],
       [3, () => s.act('openFrame', [r.pick([...SCENES, 'own']), null])],
@@ -552,7 +583,7 @@ session('steps with holes', {}, s => {
 // Stored text spoiled character by character, and stored objects spoiled member by member. Three things are left out, where
 // the JavaScript only stumbles over its own types: an object or a list in place of a film id, a list in place of a control id
 // (['grain'] passes for 'grain'), and an own recipe's number of a history step that is not a whole number from 1 on.
-const JUNK = [null, true, false, 0, 1, -1, 0.5, 1e9, -0.004, 33.335, 100, '', '5', 'grain', 'grainSize', 'trix400', 'crystal', 'own:1', 'own:0x2', 'own: 1 ', 'own:1e0', 'night', 'print', [], [7], [true, 5]];
+const JUNK = [null, true, false, 0, 1, -1, 0.5, 1e9, -0.004, 33.335, 100, '', '5', 'grain', 'grainSize', 'trix400', 'none', 'crystal', 'own:1', 'own:0x2', 'own: 1 ', 'own:1e0', 'night', 'print', [], [7], [true, 5]];
 function spoil(r, root) {
   const spots = [];
   const walk = (o, name) => { for (const k of Object.keys(o)) { spots.push([o, k, name + '.' + k]); if (o[k] && typeof o[k] === 'object') walk(o[k], name + '.' + k); } };
@@ -603,7 +634,7 @@ for (let n = 0; n < LONG; n++) {
     };
     const one = () => {
       const id = r() < 0.5 ? r.pick(UI.ids.given) : r.pick(numeric);
-      return r.pick([['set', [id, value(id), false]], ['set', [id, value(id), true]], ['applyFilm', [r.pick(few)]], ['applyFilm', ['own:' + (1 + r.int(3))]], ['setPaper', [r.pick(papers)]], ['reset', [r.pick(controls)]], ['resetPlace', [r.pick(UI.ids.places)]],
+      return r.pick([['set', [id, value(id), false]], ['set', [id, value(id), true]], ['applyFilm', [r() < 0.05 ? UI.NONE : r.pick(few)]], ['applyFilm', ['own:' + (1 + r.int(3))]], ['setPaper', [r.pick(papers)]], ['reset', [r.pick(controls)]], ['resetPlace', [r.pick(UI.ids.places)]],
         ['undo', []], ['undo', []], ['redo', []], ['redo', []], ['jump', [r.int(S.history().steps.length)]], ['select', [r.pick(UI.ids.places), r.pick([null, ...controls])]], ['pick', [r.pick(controls)]], ['walk', [r.pick([-1, 1])]],
         ['saveOwn', []], ['deleteOwn', [1 + r.int(3)]], ['restoreOwn', [r.int(4)]], ['toggleStrip', [r.pick([null, 'own:1', r.pick(films)])]], ['openFrame', [r.pick(SCENES), null]], ['commit', []], ['cancel', []]]);
     };

@@ -16,7 +16,6 @@ import app.darkslide.core.UI
 import app.darkslide.core.toEngine
 import app.darkslide.film.FilmEngine
 import app.darkslide.film.Thumb
-import app.darkslide.roll.Looks
 import app.darkslide.shell.BusyEvent
 import app.darkslide.shell.DragEvent
 import app.darkslide.shell.Shell
@@ -26,11 +25,11 @@ import app.darkslide.stage.Stage
 import kotlinx.coroutines.launch
 
 /**
- * The current photo through every film, as applying it would print it (js/thumbs.js). An entry (a film id or "own:<n>")
+ * The current photo through every film, as applying it would print it (js/thumbs.js). An entry (a film id, "none", "own:<n>", Lenta.LAST)
  * has one picture, which the strip and the sheet share.
  *
  * Queue: two pictures per call, one call at a time, never while a finger is down (and 120 ms after), a drag, a tween
- * or a frame change is on (a file is made between them, tile by tile), and after the pictures of other photos (roll/Looks.kt). Frames on screen first (strip, then sheet), then the rest of the strip ahead of
+ * or a frame change is on (a file is made between them, tile by tile). Frames on screen first (strip, then sheet), then the rest of the strip ahead of
  * time; within that by the radius of the halation, the photo's own first, so the glow is rebuilt once per radius.
  * An old picture stays until the new one is ready. The keys are signatures: only what changed is drawn.
  */
@@ -41,7 +40,7 @@ object Thumbs {
     private const val CACHE = 40
 
     internal class Pic(val key: String, val image: ImageBitmap)
-    private class Job(val entry: String, val look: EngineLook, val key: String, val rank: Int)
+    private class Job(val entry: String, val look: EngineLook, val key: String, val rank: Int) { val bare get() = entry == UI.NONE }
 
     /** Milliseconds per thumbnail of the last call, for «Скорость»; null until measured. */
     var lastMs: Int? = null
@@ -119,7 +118,8 @@ object Thumbs {
     }
 
     private fun jobOf(entry: String, rank: Int): Job? {
-        val look = State.lookFor(entry) ?: return null
+        val look = Lenta.look(entry) ?: return null
+        if (entry == UI.NONE) return Job(entry, look, "$turn|none", rank)
         val p = look.params.filterKeys { it != "grain" && it != "grainSize" }
         return Job(entry, look, "$turn|${look.film?.id}|${look.paper?.id}|$p", rank)
     }
@@ -128,7 +128,7 @@ object Thumbs {
     private fun pending(): List<Job> {
         val entries = LinkedHashMap<String, Int>()
         for ((entry, n) in wants) entries[entry] = if (n[0] > 0) 0 else 1
-        for (entry in Lenta.list) if (entry !in entries) entries[entry] = 2
+        for (entry in Lenta.list + Lenta.LAST) if (entry !in entries) entries[entry] = 2
         val out = ArrayList<Job>()
         for ((entry, rank) in entries) {
             val job = jobOf(entry, rank) ?: continue
@@ -147,7 +147,6 @@ object Thumbs {
         val engine = engine() ?: return later(150)          // at boot the photo is not there yet
         val list = pending()
         if (list.isEmpty()) return
-        if (Looks.busy) return later(40)                    // a picture on its way from the sheet or of a neighbour is waited for
         if (runCount == 0) runFrom = SystemClock.uptimeMillis()
         drawing = true
         val now = turn
@@ -156,7 +155,10 @@ object Thumbs {
             var ok = false
             try {
                 val t0 = System.nanoTime()
-                val out = engine.renderThumbs(jobs.map { Thumb(it.look.film?.id, it.look.paper?.id, it.look.toParams()) }, SIZE)
+                // a thumbnail knows no strength: the photo as shot is a piece of the view
+                val films = jobs.filter { !it.bare }
+                val drawn = if (films.isEmpty()) emptyList() else engine.renderThumbs(films.map { Thumb(it.look.film?.id, it.look.paper?.id, it.look.toParams()) }, SIZE)
+                val out = jobs.map { if (it.bare) Stage.original(SIZE) else drawn[films.indexOf(it)] }
                 lastMs = Math.round((System.nanoTime() - t0) / 1e6f / jobs.size)
                 ok = true
                 if (now == turn) for ((job, bitmap) in jobs.zip(out)) {

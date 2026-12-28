@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.darkslide.core.EngineLook
 import app.darkslide.core.FilmLab
 import app.darkslide.core.Own
 import app.darkslide.core.PaperRecord
@@ -54,6 +55,7 @@ import app.darkslide.core.has
 import app.darkslide.core.papersOf
 import app.darkslide.core.t
 import app.darkslide.feel.Signal
+import app.darkslide.roll.Loaded
 import app.darkslide.shell.Debug
 import app.darkslide.shell.Ease
 import app.darkslide.shell.Edge
@@ -71,9 +73,9 @@ import app.darkslide.shell.solid
 import kotlin.math.max
 import kotlin.math.min
 
-/** Where the frames of the strip stand, px: [side] a frame, [gap] after it, [wide] after the last frame of a kind. */
-internal class Places(private val kinds: List<String>, private val side: Int, private val gap: Int, private val wide: Int) {
-    fun gapAfter(i: Int) = if (i >= kinds.size - 1) 0 else if (kinds[i] != kinds[i + 1]) wide else gap
+/** Where the frames of the strip stand, px: [side] a frame, [gap] after it, [wide] after the last frame of a kind, [first] after that of the first kind. */
+internal class Places(private val kinds: List<String>, private val side: Int, private val gap: Int, private val wide: Int, private val first: Int = wide) {
+    fun gapAfter(i: Int) = if (i >= kinds.size - 1) 0 else if (kinds[i] == kinds[i + 1]) gap else if (kinds[i] == kinds[0]) first else wide
     fun left(i: Int): Int = (0 until i).sumOf { side + gapAfter(it) }
     /** From the first frame's left edge to the last one's right edge. */
     val length get() = if (kinds.isEmpty()) 0 else left(kinds.size - 1) + side
@@ -94,17 +96,23 @@ internal class Places(private val kinds: List<String>, private val side: Int, pr
 }
 
 /**
- * The strip «лента» and the paper tiles (js/lenta.js; the strip's list is native). The strip holds every look: the own
- * recipes, then all films in catalogue order, a wider gap where the kind changes. Applying a look never reorders it: the
- * mark moves. It scrolls just enough to show the applied look when the place is entered and when the look changed from
+ * The strip «лента» and the paper tiles (js/lenta.js; the strip's list is native). The strip holds every look: «Оригинал»
+ * and «Прошлая» (native only: the recipe changed by hand last, roll/Loaded.kt), the own recipes with the plus that saves
+ * one, then all films in catalogue order, a wider gap where the kind changes. Applying a look never reorders it: the mark moves. It scrolls just enough to show the applied look when the place is entered and when the look changed from
  * outside the strip; a tap on the strip itself never moves it.
  *
  * A touch that stops a gliding strip presses nothing: Compose's scroller consumes that "down" before the frames hear it.
  */
 object Lenta {
-    /** The strip's entries, in order. */
+    /** The cell «Прошлая» and the plus: they stand on the strip and are no looks of their own, so the mark never comes to them. */
+    internal const val LAST = "last"
+    internal const val PLUS = "plus"
+
+    /** The looks a step of the finger or of a key goes over, in order. */
     internal var list by mutableStateOf<List<String>>(emptyList())
         private set
+    /** Everything that stands on the strip. */
+    private var cells by mutableStateOf<List<String>>(emptyList())
     private var reveal by mutableIntStateOf(0)   // counts the changes from outside: the strip then shows the applied look
     private var at = 0 to 0                      // where the strip stood when it left the screen
     private var marked = ""
@@ -117,27 +125,38 @@ object Lenta {
         for (type in listOf("frame", "look", "own", "commit", "history")) UI.on(type) { follow() }
         Debug.on("step") { a -> stepFilm(a.firstOrNull()?.toInt() ?: 1) }
         // look save, look delete <n>: the own recipes
-        Debug.on("look") { a -> if (a[0] == "save") State.saveOwn() else State.deleteOwn(a[1].toInt()) }
+        Debug.on("look") { a -> if (a[0] == "save") saveOwn() else State.deleteOwn(a[1].toInt()) }
     }
 
     /** Reads the own recipes and the applied look again. */
     private fun follow() {
-        val now = State.own().map { "own:" + it.id } + FilmLab.films.map { it.id }
-        if (now != list) list = now
+        val own = State.own().map { "own:" + it.id }
+        val films = FilmLab.films.map { it.id }
+        val now = listOf(UI.NONE) + own + films
+        if (now != list) { cells = listOf(UI.NONE, LAST) + own + PLUS + films; list = now }
         val applied = State.applied()
         if (applied == marked) return
         marked = applied
         if (!self) reveal++
     }
 
-    private fun kind(entry: String): String = if (entry.startsWith("own:")) "own" else FilmLab.filmById(entry)?.group.orEmpty()
+    private fun kind(entry: String): String = when {
+        entry == UI.NONE || entry == LAST -> LAST
+        entry == PLUS || entry.startsWith("own:") -> "own"
+        else -> FilmLab.filmById(entry)?.group.orEmpty()
+    }
 
     // ---- Looks by their entry
 
     internal fun own(entry: String): Own? = if (entry.startsWith("own:")) entry.substring(4).toIntOrNull()?.let { State.ownById(it) } else null
     /** The short name of a look. */
-    fun name(entry: String): String = own(entry)?.name ?: FilmLab.filmById(entry)?.short.orEmpty()
-    internal fun fullName(entry: String): String = own(entry)?.name ?: FilmLab.filmById(entry)?.name.orEmpty()
+    fun name(entry: String): String = if (entry == LAST) UI.t("strip.last") else own(entry)?.name ?: UI.filmOf(entry)?.short.orEmpty()
+    internal fun fullName(entry: String): String = if (entry == LAST) UI.t("strip.last") else own(entry)?.name ?: UI.filmOf(entry)?.name.orEmpty()
+    /** What the frame in hand would look like through it. */
+    internal fun look(entry: String): EngineLook? = if (entry == LAST) State.lookForRecipe(Loaded.frame) else State.lookFor(entry)
+
+    /** «Сохранить как свою» of the sheet and the plus of the strip; at «Оригинал» there is nothing to save. */
+    fun saveOwn() { State.saveOwn()?.let { Edge.note(UI.t("own.saved", "name" to it.name)) } }
 
     /** Applies a look as the user's own action: one step, and after the first one the hint «peek». */
     fun applied(entry: String) = apply(entry, false)
@@ -146,7 +165,7 @@ object Lenta {
     private fun apply(entry: String, own: Boolean): Boolean {
         if (State.applied() == entry) return false
         self = own
-        val step = try { State.applyFilm(entry) } finally { self = false }
+        val step = try { if (entry == LAST) State.applyRecipe(Loaded.frame, UI.t("strip.last")) else State.applyFilm(entry) } finally { self = false }
         if (step == null) return false
         appliedAt = SystemClock.uptimeMillis()
         appliedCount++
@@ -189,19 +208,21 @@ object Lenta {
         else -> max(40f, h - 20f).let { FrameSize(it, it, 2f, 2f, 0f, 15f, it + 6f) }
     }
 
-    private const val GAP = 6f
-    private const val WIDE = 20f
+    internal const val GAP = 6f
+    /** With these a window of 320 dp shows four whole frames at rest and nothing of a fifth, however many own recipes there are. */
+    internal const val WIDE = 12f
+    internal const val FIRST = 14f
     private const val EDGE = 24f
 
     /** Fills the box it is given: L.cap wide at most, 84 to 136 dp high. */
     @Composable
     fun Strip(L: Layout) = BoxWithConstraints(Modifier.fillMaxSize()) {
         val z = size(maxHeight.value)
-        val now = list
+        val now = cells
         val density = LocalDensity.current
         val view = with(density) { constraints.maxWidth - 2 * EDGE.dp.roundToPx() }
         val places = remember(now, z, density) {
-            with(density) { Places(now.map(::kind), z.side.dp.roundToPx(), GAP.dp.roundToPx(), WIDE.dp.roundToPx()) }
+            with(density) { Places(now.map(::kind), z.side.dp.roundToPx(), GAP.dp.roundToPx(), WIDE.dp.roundToPx(), FIRST.dp.roundToPx()) }
         }
         val state = remember {
             val (i, dx) = places.at(places.show(now.indexOf(State.applied()), places.left(at.first) + at.second, view))
@@ -223,7 +244,7 @@ object Lenta {
             flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start)) {
             itemsIndexed(now, key = { _, e -> e }) { i, entry ->
                 Row {
-                    FilmFrame(entry, z, rank = 0, tap = ::tap)
+                    if (entry == PLUS) PlusFrame(z) else FilmFrame(entry, z, rank = 0, tap = ::tap)
                     Spacer(Modifier.width(with(density) { places.gapAfter(i).toDp() }))
                 }
             }

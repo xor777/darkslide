@@ -30,16 +30,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.darkslide.core.FilmLab
 import app.darkslide.core.FrameEvent
-import app.darkslide.core.Ids
 import app.darkslide.core.State
 import app.darkslide.core.UI
-import app.darkslide.core.frameCopy
+import app.darkslide.core.frameNew
 import app.darkslide.core.toEngine
 import app.darkslide.feel.Feel
 import app.darkslide.feel.Signal
 import app.darkslide.io.Io
-import app.darkslide.roll.Loaded
-import app.darkslide.roll.Looks
 import app.darkslide.roll.Roll
 import app.darkslide.roll.Shot
 import app.darkslide.shell.Ease
@@ -94,8 +91,8 @@ internal object Pull {
         /** Its place among the frames of the view in sight, and in its shoot. */
         val at = if (shot == null) -1 else Roll.shown.indexOfFirst { it.key == key }
         val place = shot?.let(::placeOf).orEmpty()
-        /** The loaded recipe it is seen through; null for a frame with its own. */
-        val look = if (shot != null && shot.key !in Roll.marks) Loaded.stamp else null
+        /** Seen as developed, not as shot. */
+        val developed = shot != null && shot.key in Roll.marks
         var load: Job? = null
         val onStage get() = Stage.shows(if (shot == null) key else "own") && (shot == null || Roll.hand?.key == key && Io.aim == null)
     }
@@ -171,23 +168,17 @@ internal object Pull {
             return listOf(prev, next, last).firstOrNull { it != null && it.shot == null && it.key == id } ?: demos[id]
         }
         val s = Roll.beside(-dir) ?: return null
-        // what is at hand already, unless it was seen through another recipe
-        val old = listOf(prev, next, last).firstOrNull { it != null && it.key == s.key && (it.look == null) == (s.key in Roll.marks) && (it.look == null || it.look == Loaded.stamp) }
+        // what is at hand already, unless it was developed or undeveloped since
+        val old = listOf(prev, next, last).firstOrNull { it != null && it.key == s.key && it.developed == (s.key in Roll.marks) }
         return (old ?: Pic(s.key, s, s.w.toFloat(), s.h.toFloat())).also(::load)
     }
 
-    /** Its small picture: at once if it is there, the one through the loaded recipe before the plain one. */
+    /** Its small picture as the sheet has it: at once if it is there. */
     private fun load(p: Pic) {
         val s = p.shot ?: return
         if (p.sharp || p.load?.isActive == true) return
-        val own = s.key in Roll.marks
-        val look = if (own) null else Looks.ready(s)
-        (look ?: Roll.ready(s))?.let { p.picture = it.asImageBitmap() }
-        if (look != null || own && p.picture != null) return
-        p.load = Shell.scope.launch {
-            if (p.picture == null) launch { Roll.picture(s)?.let { if (p.picture == null) p.picture = it.asImageBitmap() } }
-            if (!own) Looks.of(s)?.let { p.picture = it.asImageBitmap() }
-        }
+        Roll.ready(s)?.let { p.picture = it.asImageBitmap() }
+        if (p.picture == null) p.load = Shell.scope.launch { Roll.picture(s)?.let { p.picture = it.asImageBitmap() } }
     }
 
     // ---- The fingers
@@ -532,7 +523,7 @@ internal object Pull {
         if (near.isEmpty()) return
         Edge.hint("pull")                                          // once ever, on the first own frame that has a neighbour
         asking = Shell.scope.launch {
-            for (s in near) if (s.key in Roll.marks) { if (Roll.ready(s) == null) Roll.picture(s) } else if (Looks.ready(s) == null) Looks.of(s)
+            for (s in near) if (Roll.ready(s) == null) Roll.picture(s)
         }
     }
 
@@ -545,8 +536,8 @@ internal object Pull {
         for (id in listOfNotNull(all.getOrNull(i + 1), all.getOrNull(i - 1))) {
             val b = try {
                 val src = withContext(Dispatchers.IO) { sceneSource(id) }
-                // one that was never opened begins with the recipe in hand and neutral light
-                val f = State.frames[id] ?: UI.frameCopy(State.frame).also { f -> Ids.light.forEach { k -> f.light[k] = 0.0 } }
+                // one that was never opened is as it was shot
+                val f = State.frames[id] ?: UI.frameNew(UI.NONE)!!
                 Stage.small(src, UI.toEngine(f)).also { src.base.recycle(); src.emissive?.recycle() }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Shell.fail("no picture of a demo frame", e); continue }
             demos[id] = Pic(id, null, b.width.toFloat(), b.height.toFloat()).also { it.picture = b.asImageBitmap() }

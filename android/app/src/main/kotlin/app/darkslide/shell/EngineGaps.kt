@@ -6,6 +6,7 @@ import app.darkslide.film.Demo
 import app.darkslide.film.FilmEngine
 import app.darkslide.film.FilmEngineException
 import app.darkslide.film.Params
+import app.darkslide.film.Small
 import app.darkslide.film.Source
 import app.darkslide.film.Thumb
 
@@ -16,6 +17,9 @@ import app.darkslide.film.Thumb
 
 /** The look as the engine's order for a thumbnail: exactly these parameters. «Сила» and grain are not in thumbnails. */
 fun EngineLook.toThumb() = Thumb(film?.id, paper?.id, toParams())
+
+/** The order for a small picture of [b] through this look, its strength included; grain is never in it. */
+fun EngineLook.small(b: Bitmap) = Small(b, film?.id.orEmpty(), paper?.id, toParams(), strength.toFloat())
 
 /** A small picture of the current source through a look; null without a picture or a context. */
 suspend fun FilmEngine.renderThumb(look: EngineLook, size: Int): Bitmap? = renderThumbs(listOf(look), size).first()

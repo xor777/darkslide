@@ -27,6 +27,7 @@ fun UI.formula(frame: Frame): Formula {
     fun item(id: String) = add(id, " \u00B7 ", code(id))
 
     add("film", "", film.code)
+    if (film.id == NONE) return Formula(film.code, parts)
     val light = listOf("exposure", "temp", "tint").filter(::mod)     // the frame's own values, in parentheses
     light.forEachIndexed { i, id -> add(id, if (i == 0) " (" else " \u00B7 ", code(id), if (i == light.size - 1) ")" else "") }
     listOf("strength", "push", "chroma").forEach { if (mod(it)) item(it) }
@@ -152,7 +153,7 @@ object Recipe {
             // the mockup finds this word in every JavaScript object and counts the line as understood; it writes nothing
             if (id == "grainSize" && norm(value).replace(" ", "") == "constructor") { understood++; continue }
             var v: Any? = when (id) {
-                "film" -> findRecord(FilmLab.films.map { Entry(it.id, listOf(it.name, it.short, it.code, it.id)) }, value)
+                "film" -> findRecord((FilmLab.films + UI.filmOf(UI.NONE)!!).map { Entry(it.id, listOf(it.name, it.short, it.code, it.id)) }, value)
                 "paper" -> findRecord(FilmLab.papers.map { Entry(it.id, listOf(it.name, it.short, it.code, it.id)) }, value)
                 "grainSize" -> parseFormat(value)
                 "gradation" -> { id = "grade"; parseGradation(value) }
@@ -174,8 +175,9 @@ object Recipe {
         var f = UI.frameCopy(frame)
         if (patch == null) return f
         // the same film again is no film change: an own recipe stays applied until a value differs
+        // «Оригинал» takes no values: the lines after it, or on it, change nothing
         val film = patch["film"] as? String
-        if (film != null && film != f.film && FilmLab.filmById(film) != null) f = UI.frameWithFilm(f, film)
+        if (film != null && film != f.film && filmRec(film) != null) f = UI.frameWithFilm(f, film)
         for (id in listOf("strength", "push", "chroma", "density", "lamp", "grade") + TEXTURE) {
             (patch[id] as? Number)?.let { UI.frameSet(f, id, it) }
         }
@@ -183,9 +185,9 @@ object Recipe {
         return f
     }
 
-    /** The sentences of «В этом кадре» on the label card, in order. */
+    /** The sentences of «В этом кадре» on the label card, in order; none without a film. */
     fun facts(frame: Frame): List<String> {
-        val film = filmRec(frame.film) ?: return emptyList()
+        val film = filmRec(frame.film)?.takeIf { it.id != UI.NONE } ?: return emptyList()
         val out = ArrayList<String>()
         if (film.type == "slide") {
             out.add(UI.t("label.fact.slide"))
