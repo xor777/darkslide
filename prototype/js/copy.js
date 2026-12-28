@@ -105,6 +105,9 @@
   put(10, { 'top.frame': 'Кадр', 'top.save': 'Сохранить', 'top.more': 'Ещё' });
   put(10, { 'plate.print': 'Печать…', 'plate.pack': 'Сжатие…', 'plate.confirm': 'Подтверди…', 'plate.done': 'Готово' });
   put(10, { 'win.was': 'Было', 'win.about': 'О плёнке', 'win.strength': 'Сила {n} %' });
+  // «Оригинал»: the photo as shot, the first cell of the tape; 'strip.add' stands under the cell that saves an own film
+  put(8, { 'film.none': 'Оригинал', 'strip.add': 'Своя' });
+  put(16, { 'none.first': 'Сначала плёнка' });      // a tap on a place that needs a film
   put(8, {
     'place.film': 'Плёнка', 'place.light': 'Свет', 'place.dev': 'Проявка', 'place.print': 'Печать',
     'place.projector': 'Проектор', 'place.texture': 'Фактура'
