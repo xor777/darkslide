@@ -250,6 +250,7 @@ canvas { display: block; }
 #rail > button.is-on { color: var(--ink); font-weight: 600; }
 #rail > button .dot { left: 50%; bottom: 8px; margin-left: -2px; display: none; }
 #rail > button.is-mod .dot { display: block; }
+#rail > button.is-pale { color: var(--tick); }             /* waits for a film: a tap says so */
 
 /* a 320 px phone: «Vision 2383», «Проектор», «Виньетка» fill their slots at 100 % already, so these texts stop there */
 @media (max-width: 340px) {

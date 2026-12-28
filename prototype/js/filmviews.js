@@ -3,9 +3,10 @@
  * Owner: films. Both register themselves in js/sheets.js; frames come from UI.lenta.frame, pictures
  * from js/thumbs.js.
  *
- * «Все плёнки»: the row «Свои» (own recipes, then the cell «Сохранить как свою»), the twenty films in
+ * «Все плёнки»: «Оригинал» and the own recipes in one row with the cell «Сохранить как свою», the twenty films in
  * catalogue order five across with a tab on the first frame of each group, a pinned footer (the
- * applied look, «На ленту» / «На ленте», «О плёнке» or «Удалить», on the phone the close button).
+ * applied look, «На ленту» / «На ленте», «О плёнке» or «Удалить», on the phone the close button). At
+ * «Оригинал» the plus and the two words of the footer are pale: it is no recipe, no entry of the strip, no film.
  * Frame side s = clamp(40, min(c, ⌊(A − 8 − Fh) ÷ 5⌋ − 20), 96), c = ⌊(Wc − 32) ÷ 5⌋.
  * «Этикетка»: its own pinned head and foot (no standard head), rows only where the film has text.
  *
@@ -70,7 +71,7 @@
   // «Все плёнки»
   // ---------------------------------------------------------------------------
 
-  var cs = null;               // { root, own, grid, who, btnStrip, btnAbout, close }
+  var cs = null;               // { root, own, plus, grid, who, btnStrip, btnAbout, close }
   var undo = null;             // { token, name, timer }: «Своя N удалена · Вернуть» in the footer
   var fromFilms = false;       // the label card was opened from the contact sheet (phone)
 
@@ -96,22 +97,20 @@
   function buildOwn() {
     var list = UI.state.own();
     cs.own.textContent = '';
+    cs.own.appendChild(UI.lenta.frame(UI.NONE, { rank: 1, tap: tapFrame }));
     list.forEach(function (o, i) {
       cs.own.appendChild(UI.lenta.frame('own:' + o.id, { rank: 1, ring: true, tap: tapFrame,
         tab: i === 0 ? UI.t('films.tab.own') : null }));
     });
     var words = UI.t('films.save').split(' ');
-    var plus = button('cs-plus');
+    var plus = cs.plus = button('cs-plus');
     plus.setAttribute('aria-label', UI.t('films.save'));
     plus.innerHTML = UI.icon('plus');
     plus.appendChild(el('span', 't-label t-fixed', words[0]));
     plus.appendChild(el('span', 't-label t-fixed', words.slice(1).join(' ')));
-    UI.lenta.press(plus, { tap: function () {
-      var own = UI.state.saveOwn();
-      if (own) UI.edge.note(UI.t('own.saved', { name: own.name }));
-    } });
+    UI.lenta.press(plus, { tap: UI.lenta.saveOwn });
     cs.own.appendChild(plus);
-    cs.own.classList.toggle('is-many', list.length > 4);   // only then is it a scroller (a scroller clips the rings)
+    cs.own.classList.toggle('is-many', list.length > 3);   // only then is it a scroller (a scroller clips the rings)
     if (!list.length) cs.own.appendChild(el('span', 'cs-empty t-label', UI.t('films.empty')));
   }
 
@@ -135,11 +134,14 @@
       list[i].classList.toggle('is-still', !!still);
       list[i].classList.toggle('is-ringed', st.onStrip(e));
     }
+    cs.plus.classList.toggle('is-inert', applied === UI.NONE);
   }
 
   function foot() {
     if (!cs) return;
-    var st = UI.state, applied = st.applied(), own = applied.indexOf('own:') === 0;
+    var st = UI.state, applied = st.applied(), own = applied.indexOf('own:') === 0, none = applied === UI.NONE;
+    cs.btnStrip.classList.toggle('is-inert', none && !undo);
+    cs.btnAbout.classList.toggle('is-inert', none);
     if (undo) {
       cs.who.textContent = UI.t('own.deleted', { name: undo.name });
       cs.btnStrip.textContent = UI.t('act.undo');
@@ -295,7 +297,12 @@
     lb.body = body.appendChild(el('div', 'lb-body v-scroll'));
     lb.text = lb.body.appendChild(el('div', 'lb-text'));
 
-    function refresh() { if (UI.sheets.shown === 'label') { fillLabel(); UI.sheets.resize(); } }
+    function refresh() {
+      if (UI.sheets.shown !== 'label') return;
+      if (UI.state.applied() === UI.NONE) { UI.sheets.close(); return; }     // «Оригинал» has no card
+      fillLabel();
+      UI.sheets.resize();
+    }
     ['frame', 'look', 'commit', 'history', 'own', 'layout'].forEach(function (t) { UI.on(t, refresh); });
   }
 

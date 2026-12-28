@@ -711,6 +711,11 @@ group('Selection');
 
 draft(); events = [];
 eq('a tap on the open place does nothing', [S.select('texture'), types()], [false, '']);
+S.select('film', 'strength'); events = [];
+eq('but a tap on «Плёнка» while «Сила» is open leads back to the films', [S.select('film'), S.frame.sel.control, types(), events[0].p, S.select('film')], [true, 'film', 'select', { place: 'film', control: 'film' }, false]);
+S.select('texture', 'grainSize'); events = [];
+eq('a tap on another open place never does, whatever is selected in it', [S.select('texture'), S.frame.sel.control, types()], [false, 'grainSize', '']);
+S.select('texture', 'grain'); events = [];
 eq('another place opens on its remembered control', [S.select('light'), S.frame.sel.place, S.frame.sel.control, events[0].p], [true, 'light', 'exposure', { place: 'light', control: 'exposure' }]);
 S.select('light', 'tint'); S.select('dev');
 eq('the place remembers its control', [S.select('light'), S.frame.sel.control, S.frame.sel.last.light], [true, 'tint', 'tint']);
@@ -1016,10 +1021,10 @@ group('New photo');
 draft();
 S.set('push', 1); S.set('temp', 12); S.setPaper('edge'); S.select('print', 'density'); S.setView({ zoom: 2, cx: 0.3, cy: 0.6 }); tick(2000); events = [];
 eq('a demo frame never opened', [S.openFrame('golden'), S.frameId, events.length, events[0].type, events[0].p], [true, 'golden', 1, 'frame', { id: 'golden', prev: 'night', source: null, fresh: true }]);
-eq('starts with the recipe of the frame just left', [S.film().id, S.frame.paperHand, S.get('push'), S.get('grain'), S.isTouched('grain')], ['cs800t', 'edge', 1, G, true]);
+eq('opens as shot: nothing comes from the frame just left', [S.frame, S.formula().text], [UI.frameNew('none'), 'ОРИГИНАЛ']);
 eq('neutral light, fitted view, fresh history', [S.frame.light, S.view(), S.history().steps.length, UI.stepText(S.history().steps[0]), S.canUndo()], [{ exposure: 0, temp: 0, tint: 0 }, { zoom: 1, cx: 0.5, cy: 0.5 }, 1, 'Кадр открыт', false]);
-eq('the selection comes along', [S.frame.sel.place, S.frame.sel.control], ['print', 'density']);
-S.set('push', -1); S.applyFilm('velvia50');
+eq('the tape is open', [S.frame.sel.place, S.frame.sel.control], ['film', 'film']);
+S.applyFilm('velvia50'); S.set('push', -1);
 eq('a demo frame seen before reopens in its own state', [S.openFrame('night'), S.film().id, S.get('push'), S.get('temp'), S.view(), S.history().steps.length, events[events.length - 1].p.fresh], [true, 'cs800t', 1, 12, { zoom: 2, cx: 0.3, cy: 0.6 }, 4, false]);
 eq('and so does the other', [S.openFrame('golden'), S.film().id, S.get('push'), S.history().steps.length], [true, 'velvia50', -1, 3]);
 eq('opening the frame that is open does nothing', S.openFrame('golden'), false);
@@ -1029,18 +1034,103 @@ eq('no own photo yet', [S.openFrame('own'), S.ownPhoto()], [false, null]);
   events = [];
   eq('an own photo', [S.openFrame('own', source), S.frameId, S.ownPhoto()], [true, 'own', { width: 4096, height: 2731 }]);
   ok('the source reaches the listeners untouched', events[0].p.source === source && events[0].p.fresh === true && events[0].p.prev === 'golden');
-  eq('starts with the recipe just used and neutral light', [S.film().id, S.get('push'), S.frame.light, S.history().steps.length], ['velvia50', -1, { exposure: 0, temp: 0, tint: 0 }, 1]);
-  S.set('exposure', 1); S.applyFilm('trix400');
+  eq('opens as shot too', [S.frame, S.history().steps.length], [UI.frameNew('none'), 1]);
+  S.applyFilm('trix400'); S.set('exposure', 1);
   eq('the last demo frame is remembered', S.lastDemo, 'golden');
   S.openFrame('night');
   eq('the own photo held in memory reopens as it was left', [S.openFrame('own'), S.film().id, S.get('exposure'), S.history().steps.length], [true, 'trix400', 1, 3]);
-  eq('another own photo starts afresh from the one before', [S.openFrame('own', { base: {}, width: 800, height: 600 }), S.film().id, S.get('exposure'), S.history().steps.length, S.ownPhoto()], [true, 'trix400', 0, 1, { width: 800, height: 600 }]);
+  eq('another own photo opens as shot, whatever the one before has', [S.openFrame('own', { base: {}, width: 800, height: 600 }), S.film().id, S.get('exposure'), S.history().steps.length, S.ownPhoto()], [true, 'none', 0, 1, { width: 800, height: 600 }]);
   tick(1000);
   var stored = JSON.parse(mem['proyavka.v1']);
   eq('own photos are not stored: the store names the last demo frame', [stored.frame, Object.keys(stored.frames).sort()], ['night', ['golden', 'night']]);
   events = [];
   eq('a lost own photo: back to the last demo frame', [S.closeOwn(), S.frameId, S.ownPhoto(), S.frames.own, events[0].p], [true, 'night', null, undefined, { id: 'night', prev: 'own', source: null, fresh: false }]);
   eq('nothing more to close', S.closeOwn(), false);
+})();
+
+// ---------------------------------------------------------------------------
+group('«Оригинал»');
+// ---------------------------------------------------------------------------
+
+(function () {
+  var BARE = { film: 'none', paperHand: null, ownId: null, strength: 100, light: { exposure: 0, temp: 0, tint: 0 },
+    recipe: { push: 0, chroma: 0, print: 0, grade: 0, grain: 0, grainSize: 1, halation: 0, halationRadius: 1, bloom: 0, vignette: 0 },
+    touched: { grain: false, grainSize: false, halation: false, halationRadius: false, bloom: false } };
+  function kept(f) { f = UI.frameCopy(f); delete f.sel; return f; }
+
+  ok('it is not a film of the catalogue', FilmLab.films.length === 20 && FilmLab.filmById('none') === null && UI.NONE === 'none');
+  var rec = UI.filmOf('none');
+  eq('yet it has a record where a film stands', [rec.id, rec.name, rec.short, rec.code, rec.type, rec.paper, rec.papers], ['none', 'Оригинал', 'Оригинал', 'ОРИГИНАЛ', 'none', null, []]);
+  eq('UI.filmOf knows the films and nothing else', [UI.filmOf('gold200') === gold, UI.filmOf(gold) === gold, UI.filmOf('agfa'), UI.filmOf(null)], [true, true, null, null]);
+
+  // the table
+  eq('the five places stay, the other four have nothing', UI.places('none').map(function (p) { return [p.id, p.label, p.controls.slice(), p.cells.map(function (c) { return c.id; }), p.first, p.note]; }),
+    [['film', 'Плёнка', ['film'], ['film'], 'film', null], ['light', 'Свет', [], [], null, null], ['dev', 'Проявка', [], [], null, null], ['print', 'Печать', [], [], null, null], ['texture', 'Фактура', [], [], null, null]]);
+  eq('no control but the film is there', UI.ids.controls.filter(function (id) { return UI.control(id, 'none').available; }), ['film']);
+
+  // the frame
+  eq('the frame is the photo as shot', kept(UI.frameNew('none')), BARE);
+  var f = UI.frameNew('none');
+  UI.ids.controls.forEach(function (id) { UI.frameSet(f, id, id === 'paper' ? 'edge' : 1); });
+  eq('no value can be written into it', f, UI.frameNew('none'));
+  eq('nothing is modified in it', UI.ids.controls.filter(function (id) { return UI.frameModified(f, id); }).concat(UI.ids.places.filter(function (id) { return UI.placeModified(f, id); })), []);
+  eq('a hold without a control or a place shows the same', [UI.frameWithout(f, 'control', 'grain'), UI.frameWithout(f, 'place', 'light'), UI.frameWithout(f, 'place', 'film')], [f, f, f]);
+  eq('stored data with it is read as that frame, whatever else it holds', UI.frameNormal({ film: 'none', paperHand: 'edge', ownId: 3, strength: 40, light: { exposure: 1 }, recipe: { grain: 50, vignette: 30 }, touched: { grain: true }, sel: { place: 'light', control: 'exposure' } }), UI.frameNew('none'));
+  var e = UI.toEngine(f);
+  eq('the engine gets a valid film at strength 0 and neutral parameters', [e.film === FilmLab.films[0], e.paper === FilmLab.paperById(e.film.paper), e.strength, e.params],
+    [true, true, 0, { exposure: 0, temp: 0, tint: 0, push: 0, chroma: 0, print: 0, grade: 0, grain: 0, grainSize: 1, halation: 0, halationRadius: 1, bloom: 0, vignette: 0 }]);
+  eq('the formula', UI.formula(f), { text: 'ОРИГИНАЛ', parts: [{ id: 'film', lead: '', text: 'ОРИГИНАЛ', tail: '' }] });
+  eq('the cell of the film', [UI.fmt.cell('film', 'none'), UI.fmt.code('film', 'none'), UI.fmt.read('film', 'none')], ['Оригинал', 'ОРИГИНАЛ', { num: 'Оригинал', word: '' }]);
+
+  // choosing it
+  draft(); S.setPaper('edge'); S.set('temp', 12); S.set('strength', 60); tick(2000);
+  S.select('texture', 'grainSize');
+  var was = kept(S.frame), n = S.history().steps.length;
+  events = [];
+  eq('choosing it is one step named «Оригинал»', [UI.stepText(S.applyFilm('none')), S.history().steps.length], ['Оригинал', n + 1]);
+  eq('nothing of the development and of the light is left', kept(S.frame), BARE);
+  eq('the tape is open, whatever was', [S.frame.sel.place, S.frame.sel.control, types()], ['film', 'film', 'look select commit history']);
+  eq('its events', [events[0].p, events[2].p.step.sel, S.applied(), S.film() === rec, S.paper()], [{ film: 'none', paper: null }, { place: 'film', control: 'film' }, 'none', true, null]);
+  eq('again: nothing', [S.applyFilm('none'), S.set('film', 'none'), S.history().steps.length], [null, 'none', n + 1]);
+  S.undo();
+  eq('undo brings the development back', [kept(S.frame), S.frame.sel.control], [was, 'film']);
+  eq('redo takes it away again', [UI.stepText(S.redo()), kept(S.frame)], ['Оригинал', BARE]);
+
+  // a frame without a film
+  tick(2000); events = [];
+  eq('the other places do not open', ['light', 'dev', 'print', 'texture'].map(function (p) { return S.select(p); }).concat(S.select('light', 'exposure'), S.select('film', 'strength'), S.pick('grain'), S.walk(1), S.walk(-1)), [false, false, false, false, false, false, false, false, false]);
+  eq('nothing can be set, reset or picked', [S.set('exposure', 1), S.set('grain', 40, true), S.commit(), S.set('strength', 50), S.setPaper('edge'), S.reset('grain'), S.reset('paper'), S.resetPlace(), S.resetPlace('light'), S.resetAll()], [0, 0, null, 100, null, null, null, null, null, null]);
+  eq('it is no own recipe and no entry of the strip', [S.saveOwn(), S.toggleStrip(), S.toggleStrip('none'), S.onStrip(), S.strip().indexOf('none')], [null, null, null, false, -1]);
+  eq('and nobody hears of any of it', [types(), kept(S.frame), S.anyModified()], ['', BARE, false]);
+
+  // to a film and to an own recipe
+  eq('a film comes with its defaults', [UI.stepText(S.applyFilm('gold200')), kept(S.frame)], ['Плёнка Gold 200', kept(UI.frameNew('gold200'))]);
+  S.setPaper('crystal'); S.set('push', 1); S.set('exposure', 0.5); var mine = S.saveOwn(); tick(2000);
+  S.applyFilm('none'); S.applyOwn(mine.id);
+  eq('an own recipe comes as ever, the light stays neutral', [S.applied(), S.paper().id, S.get('push'), S.get('exposure')], ['own:' + mine.id, 'crystal', 1, 0]);
+  eq('the look of the original for the small pictures', [S.lookFor('none').strength, S.lookFor({ film: 'none' }).params.exposure, S.lookFor('gold200').strength], [0, 0, 1]);
+
+  // as text
+  eq('the recipe as text', UI.recipe.text(UI.frameNew('none')), 'Darkslide · рецепт\nплёнка: Оригинал');
+  eq('no light under it, no facts on a card', [UI.recipe.lightLines(UI.frameNew('none')), UI.recipe.facts(UI.frameNew('none'))], [[], []]);
+  S.applyFilm('trix400'); S.set('exposure', 1); tick(2000);
+  eq('pasted, it takes the film away; lines after it change nothing', [S.paste('плёнка: Оригинал\nзерно: 35').understood, kept(S.frame)], [2, BARE]);
+  eq('a recipe without a film has nothing to land on', [S.paste('зерно: 35').step, kept(S.frame)], [null, BARE]);
+  S.paste('плёнка: Tri-X 400\nзерно: 97');
+  eq('one with a film does', [S.film().id, S.get('grain')], ['trix400', 97]);
+
+  // stored
+  S.applyFilm('none'); tick(1000);
+  var stored = JSON.parse(mem['proyavka.v1']);
+  eq('it is stored as a film is', stored.frames.night.film, 'none');
+  stored.own.push({ id: 7, name: 'Своя 7', film: 'none' });
+  stored.strip.push('none', 'own:7');
+  stored.frames.night.recipe.grain = 50;
+  fresh(stored);
+  eq('and read back in its one form; as an own recipe or an entry of the strip it is dropped', [kept(S.frame), S.own().map(function (o) { return o.id; }), S.strip().indexOf('none'), S.strip().indexOf('own:7')], [BARE, [mine.id], -1, -1]);
+  S.applyFilm('gold200'); S.applyFilm('none');
+  var snap = JSON.parse(JSON.stringify(S.dump()));
+  eq('a history through it survives a hot reload', [S.load(snap).from, S.history().steps.length, UI.stepText(S.undo()), S.film().id, S.undo() && S.film().id], ['hot', 3, 'Оригинал', 'gold200', 'none']);
 })();
 
 // ---------------------------------------------------------------------------
@@ -1288,7 +1378,7 @@ group('Hot snapshot');
 (function () {
   fresh();
   S.set('grain', FAR_GRAIN); tick(2000); S.applyFilm('gold200'); tick(2000); S.set('push', 1); tick(2000); S.undo();
-  S.openFrame('golden'); S.set('vignette', 20); S.saveOwn(); S.toggleStrip('ektar100'); S.setting('ruler', 'needle');
+  S.openFrame('golden'); S.applyFilm('cs800t'); S.set('vignette', 20); S.saveOwn(); S.toggleStrip('ektar100'); S.setting('ruler', 'needle');
   S.ui.hidden = true; S.ui.view = 'films';
   var snapshot = S.dump();
   var json = JSON.stringify(snapshot);
@@ -1304,19 +1394,19 @@ group('Hot snapshot');
   eq('nothing but their owners changes them: an event on the bus before the page is ready does not lose them', S.ui, { hidden: true, view: 'films' });
   S.ui.hidden = false; S.ui.view = null;
   eq('what the stage and the sheets write goes into the next snapshot', S.dump().ui, { hidden: false, view: null });
-  eq('histories are back: undo and redo work across the reload', [S.history().steps.length, UI.stepText(S.undo()), S.get('vignette'), S.openFrame('night'), S.history().i, UI.stepText(S.redo()), S.get('push'), UI.stepText(S.undo()), UI.stepText(S.undo()), S.film().id], [2, 'Виньетка 0 → 20', 0, true, 2, 'Пуш 0 → +1,00', 1, 'Пуш 0 → +1,00', 'Плёнка Gold 200', 'cs800t']);
+  eq('histories are back: undo and redo work across the reload', [S.history().steps.length, UI.stepText(S.undo()), S.get('vignette'), S.openFrame('night'), S.history().i, UI.stepText(S.redo()), S.get('push'), UI.stepText(S.undo()), UI.stepText(S.undo()), S.film().id], [3, 'Виньетка 0 → 20', 0, true, 2, 'Пуш 0 → +1,00', 1, 'Пуш 0 → +1,00', 'Плёнка Gold 200', 'cs800t']);
 
   fresh();
-  S.openFrame('golden'); S.openFrame('own', { base: {}, width: 10, height: 10 }); S.set('push', 1);
+  S.openFrame('golden'); S.openFrame('own', { base: {}, width: 10, height: 10 }); S.applyFilm('gold200'); S.set('push', 1); S.set('exposure', 1);
   var withOwn = JSON.parse(JSON.stringify(S.dump()));
   eq('an own photo is not in the snapshot', [withOwn.lostOwn, withOwn.store.frame, Object.keys(withOwn.store.frames).sort(), Object.keys(withOwn.histories).sort()], [true, 'golden', ['golden', 'night'], ['golden', 'night']]);
   eq('the page returns to the last demo frame and says so', [S.load(withOwn), S.frameId, S.ownPhoto(), plain(UI.t('hot.own'))], [{ from: 'hot', lostOwn: true, ui: { hidden: false, view: null } }, 'golden', null, 'Страница обновилась. Открой фото заново']);
 
   // The state of the lost own photo waits for the file to be opened again, until a step is written
-  eq('the lost photo\'s state is kept through the reload', [S.dump().store.ownOpen, S.dump().store.ownLast.recipe.push, S.get('push')], [true, 1, 0]);
-  eq('the photo opened again takes its state up, with neutral light', [S.openFrame('own', { base: {}, width: 10, height: 10 }), S.get('push'), S.get('exposure'), S.history().steps.length], [true, 1, 0, 1]);
-  S.load(withOwn); S.set('grain', FAR_GRAIN); tick(2000);
-  eq('after a step on the demo frame a new photo starts from that frame, as any new photo', [S.openFrame('own', { base: {}, width: 10, height: 10 }), S.get('push'), S.get('grain'), S.dump().store.ownLast.recipe.push], [true, 0, FAR_GRAIN, 0]);
+  eq('the lost photo\'s state is kept through the reload', [S.dump().store.ownOpen, S.dump().store.ownLast.recipe.push, S.film().id], [true, 1, 'none']);
+  eq('the photo opened again takes its state up, with neutral light', [S.openFrame('own', { base: {}, width: 10, height: 10 }), S.film().id, S.get('push'), S.get('exposure'), S.history().steps.length], [true, 'gold200', 1, 0, 1]);
+  S.load(withOwn); S.applyFilm('trix400'); tick(2000);
+  eq('after a step on the demo frame a photo opens as shot, as any new photo', [S.openFrame('own', { base: {}, width: 10, height: 10 }), S.film().id, S.dump().store.ownLast], [true, 'none', UI.frameNew('none')]);
   S.openFrame('golden');
   eq('with a demo frame in hand the store has the plain shape', [S.dump().store.ownOpen, S.dump().store.ownLast], [undefined, undefined]);
 
@@ -1603,7 +1693,7 @@ group('In a browser-like global');
   eq('load() then reads it', [b.S.load({}).from, b.S.frameId, b.S.film().id, b.S.strip(), b.S.get('grain')], ['storage', 'golden', 'gold200', ['gold200'], own(b, 'grain', 'gold200')]);
   eq('a frame of a scene the page does not have is dropped', Object.keys(b.S.frames), ['golden']);
   eq('an unknown scene is not opened', [b.S.openFrame('moon'), b.S.openFrame('target'), b.S.frameId], [false, true, 'target']);
-  b.S.set('grain', FAR_GRAIN); b.later();
+  b.S.applyFilm('gold200'); b.S.set('grain', FAR_GRAIN); b.later();
   eq('and changes are written to localStorage', [JSON.parse(b.box['proyavka.v1']).frames.target.recipe.grain, JSON.parse(b.box['proyavka.v1']).frame], [FAR_GRAIN, 'target']);
   var c = page(JSON.stringify({ v: 1, frame: 'moon', frames: { moon: { film: 'portra400' } } }));
   eq('a store whose frame is unknown opens the night scene by the opening rule', [c.S.load({}).from, c.S.frameId, c.S.film().id, c.S.get('exposure')], ['storage', 'night', 'cs800t', 0.3]);

@@ -97,7 +97,8 @@
  *
  *   renderThumb({ film, paper, size, params }) -> ImageData
  *                                one thumbnail of the centre crop (film or paper left out:
- *                                the current one; size 96 by default): 0.3 to 0.5 ms
+ *                                the current one; size 96 by default): 0.3 to 0.5 ms.
+ *                                With strength: 0 it is the untouched original
  *   renderThumbs(list, { size }) -> ImageData[]
  *                                a thumbnail for each { film, paper, params } of the list,
  *                                each the same as renderThumb gives, drawn on one sheet
@@ -1728,14 +1729,15 @@ void main() {
     // --- thumbnails ----------------------------------------------------------
 
     // What one thumbnail shows: the given look with its film's default glow, the current
-    // exposure and white balance, then the given parameters on top. No grain, full strength.
+    // exposure and white balance, then the given parameters on top. No grain, and full strength
+    // unless the entry gives its own (0: the untouched original).
     function thumbJob(opt) {
       opt = opt || {};
       var thumbLook = { film: opt.film || look.film, paper: opt.paper || look.paper };
       var p = mergeParams(thumbLook.film.defaults, { exposure: params.exposure, temp: params.temp, tint: params.tint });
       p = mergeParams(p, opt.params);
       p.grain = 0;
-      return { look: thumbLook, p: p, pxPerWidth: 0 };
+      return { look: thumbLook, p: p, pxPerWidth: 0, original: 1 - clamp(num(opt.strength, 1), 0, 1) };
     }
 
     // Copies one square out of a sheet of pixels (both top row first).

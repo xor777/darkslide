@@ -40,7 +40,8 @@
  *   first ends it as commit() would and says so ('value', 'commit', 'history'), then does its
  *   own work. A discrete step: 'value', 'commit', 'history'. Film, paper, own recipe, resets,
  *   paste: 'look', perhaps 'select', 'commit', 'history'. Undo, redo, jump: 'look', perhaps
- *   'select', 'history'.
+ *   'select', 'history'. «Оригинал» is a film change: 'look' (film 'none', paper null),
+ *   'select' when anything but the film was selected, 'commit' (the step «Оригинал»), 'history'.
  *
  * SHAPES (plain JSON)
  *   frame     { film, paperHand, ownId, strength,
@@ -59,6 +60,11 @@
  *   step      { label, sel, state }  label: { id, from, to } (shown values) or { text };
  *             sel: { place, control } of what changed; state: the frame after the step, without
  *             sel. Step 0 of every history is «Кадр открыт». Draw labels with UI.stepLabel.
+ *             film 'none' (UI.NONE) is «Оригинал», the photo as shot: such a frame has the one form of
+ *             UI.frameNew('none') (js/controls.js), and stored data with it is read as that form.
+ *             A photo opened for the first time starts so. While a frame has no film, only the
+ *             film, an own recipe or a pasted recipe with a film changes it: set, reset, setPaper,
+ *             select of another place and saveOwn do nothing.
  *   own       { id, name, film, paperHand, strength, recipe, touched }
  *   store     { v: 1, frame, frames: { id: frame }, strip: [filmId | 'own:<n>'], own: [own],
  *               settings: { ruler: 'tape' | 'needle', click, histogram, exportEdge (0 | 3000 |
@@ -76,7 +82,7 @@
  *                          stage writes hidden, the sheets write view (the open view's name or
  *                          null); after load() they hold what the snapshot had, until those
  *                          two modules write again
- *   .film() -> film record              .paper() -> paper record | null
+ *   .film() -> film record (at 'none' that of UI.filmOf('none'))      .paper() -> paper record | null
  *   .get(id) -> shown value             density = −print, lamp = +print, paper and film: ids
  *   .read(id) -> { num, word }          the readout of the current value (UI.fmt.read)
  *   .cell(id) -> string                 the cell text of the current value (UI.fmt.cell)
@@ -92,14 +98,15 @@
  *   .history() -> { i, steps }          the current frame's history; steps[i] is the present
  *   .canUndo() -> boolean               .canRedo() -> boolean
  *   .strip() -> [entry]                 a copy; entries are film ids and 'own:<n>'
- *   .onStrip(entry) -> boolean          .applied() -> entry of the look in force
+ *   .onStrip(entry) -> boolean          .applied() -> entry of the look in force; 'none' without a
+ *                          film: it is never an entry of the strip
  *   .own() -> [own]                     a copy, by id      .ownById(n) -> own | null
  *   .ownPhoto() -> { width, height } | null    the own photo held in memory
  *   .view() -> { zoom, cx, cy }         the current frame's view (memory only)
  *   .setView(view)                      remembers it; no event
  *   .lookFor(spec) -> { film, paper, params, strength } | null
  *                          what the engine needs to show another look on the current frame:
- *                          spec is a film id, 'own:<n>', { film: id } or { own: n }. For thumbnails
+ *                          spec is a film id, 'none' (the original: strength 0), 'own:<n>', { film: id } or { own: n }. For thumbnails
  *                          and for the film peek
  *   .hintSeen(id) -> boolean
  *
@@ -110,7 +117,7 @@
  *                          that must stand alone: set(id, v, true), then commit())
  *   .commit() -> step | null            ends the gesture: one step if the value changed
  *   .cancel() -> boolean                ends the gesture and puts the start value back; no step
- *   .applyFilm(id) -> step | null       film change; also takes 'own:<n>'
+ *   .applyFilm(id) -> step | null       film change; also takes 'own:<n>' and 'none'
  *   .setPaper(id) -> step | null        a paper of the current film; its usual paper lets go of
  *                          the hand-picked one
  *   .applyOwn(n) -> step | null
@@ -122,17 +129,22 @@
  *   .undo() -> step | null              the step undone        .redo() -> step | null
  *   .jump(i) -> step | null             to step i of the history; writes no step
  *   .select(place, control) -> boolean  control omitted: the place's remembered control (for
- *                          «Плёнка»: the film), and nothing when the place is already open
+ *                          «Плёнка»: the film), and nothing when the place is already open, but
+ *                          for «Плёнка» with «Сила» selected: the film. False for a place with
+ *                          no controls (every one but «Плёнка» without a film)
  *   .pick(cellId) -> boolean            a tap on a cell: selects it; the selected two-faced cell
  *                          turns over
  *   .walk(dir) -> boolean               the next (+1) or previous (−1) control of the open
  *                          place, second faces included; stops at the ends
  *   .openFrame(id, source) -> boolean   id: a scene id or 'own'. source { base, width, height }
- *                          starts a NEW own photo; 'own' without a source reopens the one held
+ *                          starts a NEW own photo; 'own' without a source reopens the one held.
+ *                          A frame that starts its life has no film and takes nothing from the
+ *                          one before; only an own photo lost in a reload gets its recipe back
  *   .closeOwn() -> boolean              forgets the own photo (its source is gone)
  *   .toggleStrip(entry) -> boolean | null     entry defaults to .applied(); returns whether it
  *                          is on the strip now
- *   .saveOwn() -> own                   stores the current recipe as «Своя N», smallest free N
+ *   .saveOwn() -> own | null            stores the current recipe as «Своя N», smallest free N; null
+ *                          without a film
  *   .deleteOwn(n) -> token | null       the token restores it: .restoreOwn(token)
  *   .restoreOwn(token) -> boolean
  *   .setting(key, v) -> boolean         .setting(key) -> value
@@ -233,7 +245,7 @@
   var ownPhoto = null;       // { width, height } of the own photo in memory
   var lastDemo = null;
   var pendingOwn = null;     // the state of an own photo that a reload took away; the next file opened takes it up,
-                             // unless a step was written first
+                             // unless a step was written first (then it opens as shot, as any new photo)
   var gesture = null;        // the open gesture: { id, before, live }
   var noMerge = true;        // the next step starts a new run
   var canPersist = true;     // false once a foreign `v` was found under our key
@@ -310,7 +322,8 @@
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
   function cur() { return store.frames[store.frame]; }
-  function curFilm() { return FilmLab.filmById(cur().film); }
+  function curFilm() { return UI.filmOf(cur().film); }
+  function bare() { return cur().film === UI.NONE; }         // «Оригинал»: no film
   function paperId(f) { var p = UI.paperOf(f); return p ? p.id : null; }
 
   // --- history -----------------------------------------------------------------
@@ -344,7 +357,7 @@
   // caller first emits what changed and then calls tellStep, so that every listener, from the
   // first event on, finds the frame and its history complete.
   function writeStep(label, sel, after, runId) {
-    pendingOwn = null;        // work has gone on: a photo opened now starts from this frame, as any new photo
+    pendingOwn = null;        // work has gone on: a photo opened now is a new one
     var h = hist(), t = now(), top = h.steps[h.i];
     if (runId && !noMerge && h.i > 0 && h.i === h.steps.length - 1 && top.run === runId && t - top.t < MERGE_MS) {
       if (label.text !== undefined) top.label = label; else top.label.to = label.to;
@@ -390,8 +403,9 @@
     return true;
   }
 
-  // After a film change the selected control may not exist any more.
+  // After a film change the selected control may not exist any more; without a film there is one.
   function reselect(f) {
+    if (f.film === UI.NONE) return setSel(f, 'film', 'film');
     return setSel(f, f.sel.place, UI.selResolve(f, f.sel.place, f.sel.control));
   }
 
@@ -429,6 +443,7 @@
     if (!c) return undefined;
     if (c.kind === 'film') { applyFilm(v); return cur().film; }
     if (c.kind === 'paper') { setPaper(v); return paperId(cur()); }
+    if (bare()) return UI.frameGet(cur(), id);        // no film, nothing to set
     if (gesture && gesture.id !== id) finish();       // another control: the open gesture ends first
     begin(id);
     if (live) gesture.live = true;
@@ -476,10 +491,10 @@
 
   function applyFilm(id) {
     if (typeof id === 'string' && id.indexOf('own:') === 0) return applyOwn(Number(id.slice(4)));
-    var film = FilmLab.filmById(id);
+    var film = UI.filmOf(id);
     if (!film || !store) return null;
     return bulk(function (f) { put(f, UI.frameWithFilm(f, film.id)); },
-      { text: UI.t('step.film', { short: film.short }) }, { place: 'film', control: 'film' });
+      { text: film.id === UI.NONE ? film.short : UI.t('step.film', { short: film.short }) }, { place: 'film', control: 'film' });
   }
 
   function setPaper(id) {
@@ -501,7 +516,7 @@
   function reset(id) {
     if (!store) return null;
     var c = UI.control(id, curFilm());
-    if (!c || c.kind === 'film') return null;
+    if (!c || c.kind === 'film' || bare()) return null;
     if (c.kind === 'paper') {
       return bulk(function (f) { UI.frameSet(f, 'paper', null); },
         function (f) { var p = UI.paperOf(f); return { text: UI.t('step.paper', { short: p ? p.short : '' }) }; },
@@ -559,7 +574,7 @@
     put(f, stateOfStep);
     if (f.ownId !== null && !carries(f, ownById(f.ownId))) f.ownId = null;     // the own recipe was deleted since
     var moved = false;
-    if (sel && UI.place(sel.place, f.film)) moved = setSel(f, sel.place, UI.selResolve(f, sel.place, sel.control));
+    if (sel && f.film !== UI.NONE && UI.place(sel.place, f.film)) moved = setSel(f, sel.place, UI.selResolve(f, sel.place, sel.control));
     else moved = reselect(f);
     noMerge = true;
     scheduleSave();
@@ -611,10 +626,11 @@
 
   function select(place, control) {
     if (!store) return false;
-    var f = cur();
-    if (!UI.place(place, f.film)) return false;
+    var f = cur(), pl = UI.place(place, f.film);
+    if (!pl || !pl.controls.length) return false;             // no such place, or it waits for a film
     var given = control !== undefined && control !== null;
-    if (!given && f.sel.place === place) return false;        // a tap on the open place does nothing
+    // a tap on the open place does nothing, but from «Сила» it leads back to the films
+    if (!given && f.sel.place === place && !(place === 'film' && f.sel.control !== 'film')) return false;
     finish();
     // entering «Плёнка» selects the film: the strip shows
     var want = given ? control : (place === 'film' ? 'film' : f.sel.last[place]);
@@ -657,9 +673,11 @@
   // Frames
   // ===========================================================================
 
-  // A frame that starts its life: the recipe of the frame just left, neutral light.
-  function frameFrom(prev) {
-    var f = UI.frameCopy(prev);
+  // A frame that starts its life is the photo as shot: nothing comes from the frame just left. Only an own
+  // photo that a reload took away has a state of its own to go on from: its recipe, with neutral light.
+  function freshFrame(kept) {
+    if (!kept) return UI.frameNew(UI.NONE);
+    var f = UI.frameCopy(kept);
     f.light = { exposure: 0, temp: 0, tint: 0 };
     return f;
   }
@@ -673,14 +691,14 @@
     finish();
     var prev = store.frame, fresh = false;
     if (isOwn && source) {
-      store.frames.own = frameFrom(pendingOwn || cur());
+      store.frames.own = freshFrame(pendingOwn);
       pendingOwn = null;
       histories.own = null;
       views.own = null;
       ownPhoto = { width: Number(source.width) || 0, height: Number(source.height) || 0 };
       fresh = true;
     } else if (!store.frames[id]) {
-      store.frames[id] = frameFrom(cur());
+      store.frames[id] = freshFrame(null);
       histories[id] = null;
       views[id] = null;
       fresh = true;
@@ -760,7 +778,7 @@
   }
 
   function saveOwn() {
-    if (!store) return null;
+    if (!store || bare()) return null;       // «Оригинал» is no recipe
     finish();
     var n = 1;
     while (ownById(n)) n++;
@@ -931,7 +949,7 @@
     (Array.isArray(data.own) ? data.own : []).forEach(function (o) {
       if (!o || typeof o.id !== 'number' || !(o.id >= 1) || Math.floor(o.id) !== o.id || seen[o.id]) return;
       var f = UI.frameNormal({ film: o.film, paperHand: o.paperHand, strength: o.strength, recipe: o.recipe, touched: o.touched });
-      if (!f) return;
+      if (!f || f.film === UI.NONE) return;         // an own recipe is a film's
       seen[o.id] = { id: o.id, name: typeof o.name === 'string' && o.name ? o.name : UI.t('own.name', { n: o.id }),
                      film: f.film, paperHand: f.paperHand, strength: f.strength, recipe: f.recipe, touched: f.touched };
       out.own.push(seen[o.id]);
@@ -1090,7 +1108,7 @@
       var own = ownById(Number(spec.own));
       return own ? UI.toEngine(UI.frameWithOwn(f, own)) : null;
     }
-    return FilmLab.filmById(spec.film) ? UI.toEngine(UI.frameWithFilm(f, spec.film)) : null;
+    return UI.filmOf(spec.film) ? UI.toEngine(UI.frameWithFilm(f, spec.film)) : null;
   }
 
   function anyModified() {

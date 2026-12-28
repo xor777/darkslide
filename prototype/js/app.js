@@ -14,7 +14,8 @@
  *   UI.keys.grab(fn)         a modal owner of the keyboard (the keypad): fn(event) sees every keydown first
  *                            and returns true for the keys it took. Returns a function that lets go
  *   UI.onEscape(fn, order)   one link of the Escape chain; the highest order is asked first and the first
- *                            fn that returns true ends it. Orders: 40 drag, 30 keypad, 20 «Проба», 10 view
+ *                            fn that returns true ends it. Orders: 40 drag, 30 keypad, 20 «Проба», 10 view,
+ *                            5 the hidden interface, 4 the enlarged photo, 3 a second face, 2 «Сила»
  *   UI.perf.frame(ms)        the stage reports a drawn frame of a drag; .tier is the pixel ratio
  *   UI.perf.report()         of the next drag (2, 1.5 or 1); .report() -> { frame, thumb, tier }
  *   UI.check.count(kind)     «Проверка»: 'cancelled' | 'undone' | 'savetouch'; .counts() -> the three numbers
@@ -276,7 +277,7 @@
   //   Backspace, Delete     UI.ruler.reset()
   //   Enter                 UI.ruler.keypad(true)
   //   ↑ ↓                   UI.state.walk(−1 | +1)
-  //   1 … 5                 UI.state.select(place)
+  //   1 … 5                 UI.panel.open(place)
   //   Ctrl/⌘+Z              UI.state.undo();   Shift+Ctrl/⌘+Z, Ctrl+Y: UI.state.redo()
   //   [ ]                   UI.lenta.stepFilm(−1 | +1)
   //   A, R                  UI.sheets.open('films' | 'recipe'), or close when it is the open one
@@ -392,7 +393,7 @@
         var m = /^(?:Digit|Numpad)([1-5])$/.exec(c);
         if (m && !e.repeat && !e.shiftKey) {
           var place = st.places()[Number(m[1]) - 1];
-          if (place) st.select(place.id);
+          if (place) call('panel', 'open', place.id);
         } else handled = false;
     }
     if (handled) e.preventDefault();               // no page scroll, no button click from Space

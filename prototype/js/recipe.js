@@ -14,11 +14,12 @@
  *       items: [{ id, lead, text, tail }] with id a control id ('film', 'paper', 'exposure', …),
  *       lead what stands before the item (« (», « · », « › », « »), tail what closes it
  *       («)» or ''). text === parts.map(p => p.lead + p.text + p.tail).join(''). Spaces are
- *       ordinary spaces: the line never wraps.
+ *       ordinary spaces: the line never wraps. Without a film: «ОРИГИНАЛ» and nothing after it.
  *
  *   UI.recipe.text(frame) -> string
  *       The recipe as plain text, lines separated by '\n', the first line «Darkslide · рецепт»,
- *       then one «key: value» per control the film has, values as in the cells.
+ *       then one «key: value» per control the film has, values as in the cells. Without a film
+ *       two lines: the first one and «плёнка: Оригинал» (understood by the parser as any film).
  *   UI.recipe.lightLines(frame) -> string[]
  *       The lines of the light («экспозиция: +0,30», …), shown under the recipe: the light
  *       stays with the frame and is not part of a recipe.
@@ -40,7 +41,7 @@
  *       back on the seat the text names («2½»), and a touched value equal to the film's
  *       default comes back untouched.
  *   UI.recipe.facts(frame) -> string[]
- *       The sentences of «В этом кадре» on the label card, in order.
+ *       The sentences of «В этом кадре» on the label card, in order; none without a film.
  *
  *   UI.stepLabel(step) -> [part]
  *       The label of a history step as parts: { text } or { icon: 'arrow' } (draw it with
@@ -62,7 +63,7 @@
   var TEXTURE = ['grain', 'grainSize', 'halation', 'halationRadius', 'bloom', 'vignette'];
   var GIVEN = ['grain', 'grainSize', 'halation', 'halationRadius', 'bloom'];
 
-  function filmOf(frame) { return FilmLab.filmById(frame.film); }
+  function filmOf(frame) { return UI.filmOf(frame.film); }
 
   // ===========================================================================
   // The formula
@@ -81,6 +82,7 @@
 
     // 1. the film
     add('film', '', film.code);
+    if (film.id === UI.NONE) return { text: film.code, parts: parts };
 
     // 2. the frame's own values, in parentheses
     var light = ['exposure', 'temp', 'tint'].filter(mod);
@@ -225,7 +227,7 @@
       if (!id) { skipped++; return; }
       var value = line.slice(at + 1), v = null, rec;
       if (id === 'film') {
-        rec = findRecord(FilmLab.films || [], value);
+        rec = findRecord((FilmLab.films || []).concat(UI.filmOf(UI.NONE)), value);
         v = rec ? rec.id : null;
       } else if (id === 'paper') {
         rec = findRecord(FilmLab.papers || [], value);
@@ -255,7 +257,8 @@
     var f = UI.frameCopy(frame);
     if (!patch) return f;
     // the same film again is no film change: an own recipe stays applied until a value differs
-    if (patch.film && patch.film !== f.film && FilmLab.filmById(patch.film)) f = UI.frameWithFilm(f, patch.film);
+    // «Оригинал» takes no values: the lines after it, or on it, change nothing.
+    if (patch.film && patch.film !== f.film && UI.filmOf(patch.film)) f = UI.frameWithFilm(f, patch.film);
     ['strength', 'push', 'chroma', 'density', 'lamp', 'grade'].concat(TEXTURE).forEach(function (id) {
       if (typeof patch[id] === 'number') UI.frameSet(f, id, patch[id]);
     });
@@ -269,7 +272,7 @@
 
   function facts(frame) {
     var film = filmOf(frame), out = [];
-    if (!film) return out;
+    if (!film || film.id === UI.NONE) return out;
     if (film.type === 'slide') {
       out.push(UI.t('label.fact.slide'));
     } else {

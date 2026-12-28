@@ -23,6 +23,8 @@
  * PUBLIC, under FilmLab.ui:
  *   UI.panel.init(), .render()         render: everything again from the state
  *   UI.panel.mode() -> string          the mode above
+ *   UI.panel.open(place)               a tap on a place, also by its key: opens it; a place that waits for a
+ *                                      film (js/controls.js, UI.NONE) says «Сначала плёнка» instead
  *   UI.panel.keypad(on)                the ruler opens or closes its keypad: the rows change
  *   UI.panel.entry(text, range)        the readout while a number is typed: line 2 is text with a caret
  *                                      and, while text is '', the range in --ink-3; entry(null) ends it
@@ -348,6 +350,9 @@
     var st = UI.state, sel = st.frame.sel, id = sel.control;
     var film = sel.place === 'film' && id === 'film';
     D.win.classList.toggle('is-film', film);
+    // «Оригинал» has no card and nothing to mix
+    D.about.classList.toggle('is-inert', st.film().id === UI.NONE);
+    D.strength.classList.toggle('is-inert', st.film().id === UI.NONE);
     setText(D.strengthNum, st.cell('strength'));
     if (!film) {
       setText(D.roLabel, st.label(id));
@@ -476,14 +481,22 @@
       box.appendChild(b);
       D.places[p.id] = { el: b, text: text };
       UI.press(b, {
-        tap: function () { UI.state.select(p.id); },
+        tap: function () { openPlace(p.id); },
         // the frame without this place's corrections; «Плёнка» shows the original
         hold: function () {
+          if (waits(p.id)) return;
           if (p.id === 'film') call('stage', 'hold', 'was'); else call('stage', 'hold', 'place', p.id);
         },
         release: function () { call('stage', 'release'); }
       });
     });
+  }
+
+  // Does this place wait for a film?
+  function waits(id) { var p = UI.place(id, UI.state.film()); return !!p && !p.controls.length; }
+
+  function openPlace(id) {
+    if (waits(id)) UI.edge.note(UI.t('none.first')); else UI.state.select(id);
   }
 
   function renderRail() {
@@ -496,6 +509,7 @@
       r.el.classList.toggle('is-on', on);
       if (on) r.el.setAttribute('aria-current', 'true'); else r.el.removeAttribute('aria-current');
       r.el.classList.toggle('is-mod', st.placeModified(p.id));
+      r.el.classList.toggle('is-pale', !p.controls.length);
     });
   }
 
@@ -617,11 +631,20 @@
       UI.on('drag', function (d) { dragOn = !!(d && d.on); if (!dragOn) dragEnd = now(); });
       UI.on('layout', measureEdge);
       UI.on('fonts', measureEdge);
+
+      // the way back inside the panel: from a second face to the first one, from «Сила» to the films
+      UI.onEscape(function () {
+        var c = UI.control(UI.state.frame.sel.control);
+        return !!(c && c.faceOf) && UI.state.select(c.place, c.faceOf);
+      }, 3);
+      UI.onEscape(function () { return UI.state.frame.sel.control === 'strength' && UI.state.select('film', 'film'); }, 2);
     },
 
     render: renderAll,
 
     mode: function () { return modeNow; },
+
+    open: openPlace,
 
     keypad: function (on) {
       keypadOn = !!on;

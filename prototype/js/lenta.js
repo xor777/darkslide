@@ -4,18 +4,21 @@
  *
  * The strip is a native snap scroller with two 24 px guards over its side edges. Its order is set
  * when it is built (on entering the place, on a frame change, when the film changed from outside the
- * strip, when the strip's set or the own recipes changed): the applied look first (as a guest with a
- * hairline gap if it is not on the strip), own recipes marked for the strip, the strip's films in
- * catalogue order, the tile «Все». A tap along the strip never reorders it: the mark moves.
+ * strip, when the strip's set or the own recipes changed): «Оригинал» (always; it is no entry of the
+ * strip), own recipes marked for the strip, the cell with a plus that saves an own one, the strip's films
+ * in catalogue order, the tile «Все». The applied look leads its own kind, own recipes or films (as a
+ * guest with a hairline gap after it if it is not on the strip). A tap along the strip never reorders it:
+ * the mark moves.
  *
  * PUBLIC, under FilmLab.ui.lenta:
  *   init()
  *   stepFilm(dir)         applies the previous (−1) or next (+1) frame of the strip (keys [ ], ← →)
  *   stepPaper(dir)        chooses the softer (−1) or harder (+1) paper («−» «+», ← → on «Бумага»)
- *   frame(entry, opt)     -> <button class="fr">: a film frame. entry: a film id or 'own:<n>'.
+ *   frame(entry, opt)     -> <button class="fr">: a film frame. entry: a film id, 'none' or 'own:<n>'.
  *                         opt: { rank (0 strip, 1 sheet), ring (carries the pencil ring's svg),
  *                         tab (text of the group tab), tap(entry, wasApplied) }. Hold peeks.
  *   applied(entry)        applies a look as a user's own action (counts for the hints peek and hide)
+ *   saveOwn()             «Сохранить как свою»: the plus of the strip and of the sheet «Все плёнки»
  *   name(entry)           the short name of a look: film.short or the own recipe's name
  *   press(el, options)    UI.press for a button inside a native scroller (scroll: true is set here): a
  *                         touch that lands while the scroller still glides only stops it, as in any
@@ -37,7 +40,7 @@
     'M 65 78 C 41 82, 16 80, 0 74 C -7 70, -7 45, -5 25 C -4 6, -1 -4, 17 -5 C 39 -6, 61 -6, 72 -1 C 80 3, 81 27, 79 49 C 78 67, 75 75, 61 77'
   ];
 
-  var strip = null, scroller = null, tiles = null;
+  var strip = null, scroller = null, tiles = null, plus = null;
   var built = false, stale = true;   // stale: the order has to be set again when the strip next shows
   var marked = null;                 // the look that wears the applied mark
   var self = false;                  // a film change of the strip's own (no reorder)
@@ -88,7 +91,7 @@
   function nameOf(entry) {
     var own = ownOf(entry);
     if (own) return own.name;
-    var film = FilmLab.filmById(entry);
+    var film = UI.filmOf(entry);
     return film ? film.short : '';
   }
 
@@ -106,7 +109,7 @@
 
   function frame(entry, opt) {
     opt = opt || {};
-    var own = ownOf(entry), film = own ? FilmLab.filmById(own.film) : FilmLab.filmById(entry);
+    var own = ownOf(entry), film = UI.filmOf(own ? own.film : entry);
     var b = el('button', 'fr');
     b.type = 'button';
     b.dataset.entry = entry;
@@ -162,14 +165,20 @@
   // The strip
   // ---------------------------------------------------------------------------
 
+  // The film frames of the strip by kind; the plus stands between the two.
   function order() {
-    var st = UI.state, on = st.strip(), applied = st.applied(), out = [];
-    out.push(applied);
-    on.forEach(function (e) { if (e !== applied && ownOf(e)) out.push(e); });
+    var st = UI.state, on = st.strip(), applied = st.applied(), own = [], films = [];
+    if (ownOf(applied)) own.push(applied); else if (applied !== UI.NONE) films.push(applied);
+    on.forEach(function (e) { if (e !== applied && ownOf(e)) own.push(e); });
     (FilmLab.films || []).forEach(function (f) {
-      if (f.id !== applied && on.indexOf(f.id) >= 0) out.push(f.id);
+      if (f.id !== applied && on.indexOf(f.id) >= 0) films.push(f.id);
     });
-    return out;
+    return { own: [UI.NONE].concat(own), films: films };
+  }
+
+  function saveOwn() {
+    var own = UI.state.saveOwn();
+    if (own) UI.edge.note(UI.t('own.saved', { name: own.name }));
   }
 
   function tapStrip(entry, wasApplied) {
@@ -184,11 +193,21 @@
   function build() {
     if (!strip) return;
     var st = UI.state, applied = st.applied(), list = order();
-    scroller.textContent = '';
-    list.forEach(function (entry, i) {
+    var guest = applied !== UI.NONE && !st.onStrip(applied);
+    function add(entry) {
       scroller.appendChild(frame(entry, { rank: 0, tap: tapStrip }));
-      if (i === 0 && !st.onStrip(applied)) scroller.appendChild(el('span', 'st-gap'));   // the guest's hairline
-    });
+      if (guest && entry === applied) scroller.appendChild(el('span', 'st-gap'));   // the guest's hairline
+    }
+    scroller.textContent = '';
+    list.own.forEach(add);
+    plus = scroller.appendChild(el('button', 'st-plus'));
+    plus.type = 'button';
+    plus.setAttribute('aria-label', UI.t('films.save'));
+    plus.appendChild(el('span', 'st-plus-box')).innerHTML = UI.icon('plus');
+    plus.appendChild(el('span', 'fr-bar'));
+    plus.appendChild(el('span', 'fr-name t-code t-tight t-fixed', UI.t('strip.add')));
+    press(plus, { tap: saveOwn });
+    list.films.forEach(add);
     var all = el('button', 'st-all');
     all.type = 'button';
     all.appendChild(el('span', 'st-all-box')).appendChild(el('span', 't-word t-bound', UI.t('strip.all')));
@@ -198,6 +217,7 @@
     scroller.scrollLeft = 0;
     built = true; stale = false;
     mark();
+    reveal(applied);
   }
 
   function mark() {
@@ -205,6 +225,7 @@
     if (!scroller) return;
     var list = scroller.querySelectorAll('.fr');
     for (var i = 0; i < list.length; i++) list[i].classList.toggle('is-on', list[i].dataset.entry === marked);
+    if (plus) plus.classList.toggle('is-inert', marked === UI.NONE);
   }
 
   function reveal(entry) {
@@ -321,6 +342,7 @@
         for (var i = 0; i < nodes.length; i++) list.push(nodes[i].dataset.entry);
       } else {
         list = order();
+        list = list.own.concat(list.films);
       }
       var at = list.indexOf(UI.state.applied());
       var next = list[at < 0 ? 0 : at + dir];
@@ -345,6 +367,7 @@
     frame: frame,
     press: press,
     applied: function (entry) { return apply(entry, false); },
+    saveOwn: saveOwn,
     name: nameOf
   };
 })(typeof window !== 'undefined' ? window : this);

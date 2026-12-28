@@ -117,17 +117,31 @@
   // Opening
   // ---------------------------------------------------------------------------
 
+  var waiting = false;         // the strip of «Формат» opens when the photo has come to 100 %
+
+  function arrived() {
+    if (waiting && open()) return;
+    waiting = false;
+    UI.stage.far();
+  }
+
   function open() {
     var engine = UI.stage && UI.stage.engine, S = UI.state;
     if (P.isOpen) return true;
     if (!engine || engine.isLost() || !engine.hasSource()) return false;
     if (UI.pointers && UI.pointers.n > 0) return false;        // the strip is made with no pointer down
+    var id = S.sel && S.sel.control ? S.sel.control : (S.frame.sel && S.frame.sel.control);
+    // On the whole photo five formats look alike: their strip is cut from the photo at 100 %, once it is there.
+    if (id === 'grainSize' && UI.stage.near) {
+      waiting = true;
+      if (!UI.stage.near(arrived)) return true;
+      waiting = false;
+    }
     // a hold or «Проявление» may have view-only values in the engine: the strip is made from the state's
-    if (UI.stage.settle) UI.stage.settle();
+    if (UI.stage.settle) UI.stage.settle(id === 'grainSize');
     // the interface may still be on its way back: the photo stands where it will stay before it is measured
     if (UI.stage.pad) UI.stage.pad();
 
-    var id = S.sel && S.sel.control ? S.sel.control : (S.frame.sel && S.frame.sel.control);
     var film = S.film(), frame = S.frame;
     var now = S.get(id), values = UI.probaSteps(id, now, film);
     if (!values) return false;
@@ -210,7 +224,8 @@
     return true;
   }
 
-  function close() {
+  function close(why) {
+    if (why !== 'view') waiting = false;           // the glide to 100 % says 'view' all the way
     if (!P.isOpen) return;
     P.isOpen = false;
     if (raf) { root.cancelAnimationFrame(raf); raf = 0; }
@@ -266,6 +281,7 @@
       });
       // Any press elsewhere closes it unchanged; the button «Проба» closes it by its own tap.
       root.addEventListener('pointerdown', function (e) {
+        waiting = false;
         if (!P.isOpen || e.target === canvas) return;
         if (e.target && e.target.closest && e.target.closest('#btn-proba')) return;
         close();
@@ -274,7 +290,7 @@
       UI.onEscape(function () { if (!P.isOpen) return false; close(); return true; }, 20);
       // whatever changes the picture or its place makes the copies untrue
       ['frame', 'look', 'value', 'select', 'history', 'layout', 'sheet', 'hidden', 'view', 'engine'].forEach(function (type) {
-        UI.on(type, close);
+        UI.on(type, function () { close(type); });
       });
     },
     open: open,

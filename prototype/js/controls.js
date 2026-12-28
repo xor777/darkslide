@@ -23,9 +23,19 @@
  *             paper: a paper id, film: a film id. Always rounded to the control's fine step.
  *   frame     a plain object (js/state.js): { film, paperHand, ownId, strength, light, recipe,
  *             touched, sel }. 'film' arguments accept a film record or a film id.
+ *   no film   frame.film === 'none' (UI.NONE): «Оригинал», the photo as shot. It is not a film of the
+ *             catalogue (FilmLab.films, FilmLab.filmById do not know it), but every 'film' argument
+ *             here takes it. Such a frame has one form only: every value neutral, the light too,
+ *             nothing touched, no hand-picked paper, no own id, strength 100. Its one place with
+ *             anything in it is «Плёнка», its one control the film: the other places have no
+ *             controls (controls and cells empty, first null), and frameSet writes nothing into it.
  *
  * PUBLIC, under FilmLab.ui (UI):
  *
+ *   UI.NONE                               'none', the film id of a frame without a film
+ *   UI.filmOf(film) -> film record | null the record of a film id, or the record given. For 'none' a
+ *                                         record of the same shape: id and type 'none', name and short
+ *                                         «Оригинал», code «ОРИГИНАЛ», no papers, neutral defaults
  *   UI.places(film) -> [place]            the five places for this film, in rail order. A place:
  *       { id, label, labelId, controls, cells, first, note }
  *       controls  ids in walking order, second faces included
@@ -60,6 +70,8 @@
  *       film, paper   catalogue records (paper null for slide film)
  *       params        the thirteen engine parameters; tint and chroma are 0 for b/w film
  *       strength      0…1, for engine.setStrength
+ *       At 'none': the catalogue's first film with its paper, neutral parameters, strength 0, which
+ *       the engine draws as the untouched original.
  *   UI.probaSteps(id, v, film) -> [5 values] | null   the values of «Проба» around v; null for
  *                                         a control without a test strip
  *   UI.scale(id, film) -> scale | null    the tape of a control (null for film and paper):
@@ -97,7 +109,9 @@
  *                                         when a recipe value changed. paper: v is a paper id
  *                                         (the usual one, or null, lets go of the hand-picked one)
  *   UI.frameWith(frame, id, v) -> frame   a copy with that value
- *   UI.frameWithFilm(frame, filmId) -> frame   a copy after a film change
+ *   UI.frameWithFilm(frame, filmId) -> frame   a copy after a film change; 'none' leaves nothing of the
+ *                                         development and the light, and from 'none' a film comes with
+ *                                         its defaults
  *   UI.frameWithOwn(frame, own) -> frame  a copy carrying an own recipe; the light stays
  *   UI.frameWithout(frame, kind, arg) -> frame   a copy for a hold: kind 'control' (arg: control
  *                                         id) or 'place' (arg: place id) at neutral values
@@ -105,7 +119,8 @@
  *                                         paper is in force); false for a control the film lacks
  *   UI.placeModified(frame, placeId) -> boolean
  *   UI.frameNormal(data) -> frame | null  a stored frame made safe: values clamped and rounded,
- *                                         missing parts filled in; null when the film is unknown
+ *                                         missing parts filled in; null when the film is unknown;
+ *                                         film 'none' gives UI.frameNew('none'), whatever else is there
  *   UI.selResolve(frame, place, control) -> control id   the control to select in a place for
  *                                         the frame's film (the wanted one if the film has it)
  *   UI.ids                                { places, controls, light, recipe, given }: the ids of
@@ -140,7 +155,16 @@
   function log2(v) { return Math.log(v) / Math.LN2; }
   function hundredths(v) { return Math.round(v * 100); }
 
+  // «Оригинал»: what stands in place of a film record while the frame has no film
+  var NONE = 'none';
+  var NO_FILM = Object.freeze({
+    id: NONE, name: UI.t('film.none'), short: UI.t('film.none'), code: UI.t('film.none').toUpperCase(),
+    group: NONE, type: NONE, iso: 0, paper: null, papers: Object.freeze([]),
+    defaults: Object.freeze({ grain: 0, grainSize: 1, halation: 0, halationRadius: 1, bloom: 0 }), label: Object.freeze({})
+  });
+
   function filmRec(film) {
+    if (film === NONE) return NO_FILM;
     if (typeof film === 'string') return FilmLab.filmById ? FilmLab.filmById(film) : null;
     return film || null;
   }
@@ -274,6 +298,7 @@
     var c = CONTROLS[id];
     film = filmRec(film);
     if (!c || !film) return false;
+    if (id === 'film') return true;
     if (c.types.indexOf(film.type) < 0) return false;
     if (id === 'paper') return !!(film.papers && film.papers.length > 1);
     return true;
@@ -362,7 +387,7 @@
       return Object.freeze({
         id: id, label: UI.t(labelId), labelId: labelId,
         controls: Object.freeze(ids), cells: Object.freeze(cells),
-        first: first, note: note || null
+        first: first || null, note: note || null
       });
     }
 
@@ -375,6 +400,12 @@
       place('print', slide ? 'place.projector' : 'place.print', print, slide ? 'lamp' : 'density', slide ? 'slide.note' : null),
       place('texture', 'place.texture', ['grain', 'grainSize', 'halation', 'halationRadius', 'bloom', 'vignette'], 'grain')
     ];
+    if (type === NONE) {
+      // the five stations stay on the rail; without a film only the first one has anything
+      list = [place('film', 'place.film', ['film'], 'film')].concat(list.slice(1).map(function (p) {
+        return place(p.id, p.labelId, [], null);
+      }));
+    }
     placesCache[key] = Object.freeze(list);
     return placesCache[key];
   }
@@ -388,7 +419,8 @@
   function placeOf(id) { return has(id) ? CONTROLS[id].place : null; }
 
   // The control to select in a place: the wanted one when the film has it; density and lamp
-  // stand in for each other (one stored number); otherwise the place's first control.
+  // stand in for each other (one stored number); otherwise the place's first control (null in a
+  // place that has none: every place but «Плёнка» without a film).
   function selResolve(frame, placeId, wanted) {
     var pl = place(placeId, frame.film);
     if (!pl) return null;
@@ -487,6 +519,7 @@
     if (!c) return undefined;
     var film = filmRec(frame.film);
     if (c.store === 'film') return frame.film;
+    if (film === NO_FILM) return frameGet(frame, id);        // the photo as shot takes no values
     if (c.store === 'paper') {
       var hand = (v && film && v !== film.paper && paperRec(v)) ? v : null;
       if (hand !== (frame.paperHand || null)) { frame.paperHand = hand; frame.ownId = null; }
@@ -520,10 +553,16 @@
 
   // Film change: every untouched film-given value takes the new film's default; touched
   // values, development, print, vignette, strength and the light stay; ownId clears.
+  // «Оригинал» takes everything away; what is selected is not part of that.
   function frameWithFilm(frame, filmId) {
     var film = filmRec(filmId);
     var f = frameCopy(frame);
     if (!film) return f;
+    if (film === NO_FILM) {
+      var n = frameNew(NONE);
+      if (f.sel) n.sel = f.sel; else delete n.sel;
+      return n;
+    }
     f.film = film.id;
     f.ownId = null;
     GIVEN.forEach(function (k) {
@@ -535,7 +574,7 @@
   // An own recipe replaces exactly the recipe: film, paper, strength, values, touched flags.
   function frameWithOwn(frame, own) {
     var f = frameCopy(frame);
-    if (!own || !filmRec(own.film)) return f;
+    if (!own || own.film === NONE || !filmRec(own.film)) return f;
     var src = frameNormal({ film: own.film, paperHand: own.paperHand, strength: own.strength, recipe: own.recipe, touched: own.touched });
     f.film = src.film;
     f.paperHand = src.paperHand;
@@ -594,6 +633,7 @@
     var film = filmRec(data.film);
     if (!film) return null;
     var f = frameNew(film.id);
+    if (film === NO_FILM) return f;               // it has one form, whatever else was stored
     var light = data.light || {}, recipe = data.recipe || {}, touched = data.touched || {};
     f.paperHand = paperRec(data.paperHand) ? data.paperHand : null;
     f.ownId = (typeof data.ownId === 'number' && isFinite(data.ownId)) ? data.ownId : null;
@@ -635,7 +675,9 @@
   // ===========================================================================
 
   function toEngine(frame) {
-    var film = filmRec(frame.film);
+    var film = filmRec(frame.film), none = film === NO_FILM;
+    // without a film the engine still wants one: any will do at strength 0
+    if (none) film = FilmLab.films[0];
     var bw = !!film && film.type === 'bw';
     var l = frame.light, r = frame.recipe;
     return {
@@ -656,7 +698,7 @@
         bloom: r.bloom / 100,
         vignette: r.vignette / 100
       },
-      strength: frame.strength / 100
+      strength: none ? 0 : frame.strength / 100
     };
   }
 
@@ -867,6 +909,8 @@
   // Export
   // ===========================================================================
 
+  UI.NONE = NONE;
+  UI.filmOf = filmRec;
   UI.places = places;
   UI.place = place;
   UI.placeOf = placeOf;

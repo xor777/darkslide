@@ -427,6 +427,9 @@
     return TIMES + Math.abs(Number(v)).toFixed(2).replace('.', ',');
   }
 
+  // A film id as a record; «Оригинал» has one too (controls.js, read at call time).
+  function filmOf(id) { return UI.filmOf ? UI.filmOf(id) : (FilmLab.filmById ? FilmLab.filmById(id) : null); }
+
   function shortOf(list, v) {
     if (v && typeof v === 'object') return v;
     return list ? list(v) : null;
@@ -439,7 +442,7 @@
     var rec;
     switch (f.kind) {
       case 'film':
-        rec = shortOf(FilmLab.filmById, v === undefined ? film : v);
+        rec = shortOf(filmOf, v === undefined ? film : v);
         return rec ? rec.short : '';
       case 'paper':
         rec = shortOf(FilmLab.paperById, v);
@@ -489,7 +492,7 @@
     var f = FORMAT[id], rec;
     if (!f) return String(v);
     if (f.kind === 'film') {
-      rec = shortOf(FilmLab.filmById, v === undefined ? film : v);
+      rec = shortOf(filmOf, v === undefined ? film : v);
       return rec ? rec.code : '';
     }
     if (f.kind === 'paper') {

@@ -113,7 +113,8 @@
     var r = run = { off: false, busy: true, ctrl: new root.AbortController() };
     var type = UI.state.settings.exportType === 'png' ? 'png' : 'jpeg';
     var t0 = now(), canvas = null;
-    var look = UI.state.film().id + '_' + (UI.state.paper() ? UI.state.paper().id : 'slide');
+    var look = UI.state.applied() === UI.NONE ? 'original'
+      : UI.state.film().id + '_' + (UI.state.paper() ? UI.state.paper().id : 'slide');
     setState('print');
     busy(true);                                 // thumbnails pause, «Проявление» ends
 

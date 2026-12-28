@@ -5,7 +5,8 @@
  * that asks for its picture with want(). A picture is the current photo through that film (or own
  * recipe) exactly as applying it would print it: UI.state.lookFor(spec) gives film, paper and the
  * thirteen parameters, and all of them are passed, so nothing is left to the engine's state of the
- * moment (grain is ignored and strength is full by the engine's own rules).
+ * moment (grain is ignored and strength is full by the engine's own rules). The picture of
+ * «Оригинал» is the photo as shot: strength 0 is passed.
  *
  * Queue: at most two pictures per animation frame in one renderThumbs call at 192 px; frames on
  * screen first (strip, then sheet), grouped by the halation radius each uses, the photo's own radius
@@ -17,7 +18,7 @@
  *
  * PUBLIC, under FilmLab.ui.thumbs:
  *   init()
- *   want(canvas, spec)    spec: { film: id } or { own: n }; optional spec.rank (0: strip, 1: sheet)
+ *   want(canvas, spec)    spec: { film: id } ('none' too) or { own: n }; optional spec.rank (0: strip, 1: sheet)
  *   stale()               look again at every canvas (keys are signatures: only what changed is drawn)
  *   pause(why), resume(why)
  *   flush()               draw everything wanted now, in one call (a page loaded in the background)
@@ -51,6 +52,9 @@
     if (!r) return null;
     var p = {};
     for (var k in r.params) if (k !== 'grain' && k !== 'grainSize') p[k] = r.params[k];
+    if (spec.film === UI.NONE) {
+      return { entry: { film: r.film, paper: r.paper, params: p, strength: 0 }, radius: p.halationRadius, key: UI.state.frameId + '|' + UI.NONE };
+    }
     return {
       entry: { film: r.film, paper: r.paper, params: p },
       radius: p.halationRadius,

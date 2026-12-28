@@ -128,7 +128,7 @@
     try {
       var st = UI.stage, en = st && st.engine;
       if (!en || !en.hasSource() || en.isLost()) return;
-      st.shots[UI.state.frameId] = en.renderThumb({ size: 96 });
+      st.shots[UI.state.frameId] = en.renderThumb({ size: 96, strength: UI.toEngine(UI.state.frame).strength ? 1 : 0 });
     } catch (e) { /* the row keeps its outline */ }
   }
 
@@ -257,6 +257,8 @@
   function applyPaste(area) {
     var res = UI.state.paste(area.value);
     if (!res || !res.understood) { say(UI.t('paste.fail')); return; }
+    // «Оригинал» takes a film, not values
+    if (!res.step && UI.state.applied() === UI.NONE && !UI.recipe.parse(area.value).patch.film) { say(UI.t('none.first')); return; }
     var text = UI.t('paste.ok');
     if (res.skipped > 0) text += ' · ' + UI.t('paste.skipped', { n: res.skipped });
     pasting = false;
@@ -342,12 +344,15 @@
     UI.recipe.text(frame).split('\n').forEach(function (l) { pre.appendChild(el('div', null, l)); });
     page.appendChild(pre);
 
-    var light = el('div', 'vw-light vw-lines t-val');
-    light.appendChild(el('div', null, UI.t('recipe.frame')));
-    var lines = UI.recipe.lightLines(frame);
-    lines.forEach(function (l) { light.appendChild(el('div', null, l)); });
-    page.appendChild(light);
-    setLines([{ node: pre, lead: 2 }, { node: light, lead: 1 + lines.length % 2 }]);
+    var lines = UI.recipe.lightLines(frame), boxes = [{ node: pre, lead: 2 }];
+    if (lines.length) {                           // «Оригинал» has no light of its own
+      var light = el('div', 'vw-light vw-lines t-val');
+      light.appendChild(el('div', null, UI.t('recipe.frame')));
+      lines.forEach(function (l) { light.appendChild(el('div', null, l)); });
+      page.appendChild(light);
+      boxes.push({ node: light, lead: 1 + lines.length % 2 });
+    }
+    setLines(boxes);
 
     // what the page is for stays in sight: pinned under the text
     var acts = el('div', 'vw-foot');

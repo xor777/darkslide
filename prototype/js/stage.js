@@ -17,6 +17,14 @@
  * re-derives the engine's zoom in every frame of a padding tween, so the picture keeps its scale on
  * screen when the interface hides or a sheet opens.
  *
+ * «Формат» at 100 %. With the whole photo on the screen a grain of any format is about one pixel, so while
+ * grainSize changes the stage shows the photo at the scale of the double tap, about the middle of what is
+ * seen (`loupe`), and goes back when the change ends: a drag at its end, a discrete change 1200 ms after
+ * the last one. A photo the user has enlarged already stays as it is, and a zoom or pan of the user's
+ * meanwhile keeps the view. The loupe is never stored as the frame's view. «Проба» of «Формат» is cut from
+ * the enlarged photo too: js/proba.js asks for it (near), and it goes back like after a discrete change.
+ * Undo, redo and whatever else says 'look' do not enlarge.
+ *
  * Gestures on #stage come from Pointer Events only: pointerup settles a gesture and
  * forgets the pointer; pointercancel, or lostpointercapture of a pointer still known, cancels it. No
  * click, dblclick or mousedown is listened to.
@@ -30,13 +38,18 @@
  *   plate(text | null)       a line in the middle of the free rect, or none
  *   shots                    { frameId: ImageData 96 px } of frames, taken when they were last left
  *   hide(on)                 hide or show the interface; no argument: toggle. Emits 'hidden' { on }
- *   hold(kind, arg)          'was' | 'control', id | 'place', placeId | 'film', spec. Shows, never changes
+ *   hold(kind, arg)          'was' | 'control', id | 'place', placeId | 'film', spec ('none': the original).
+ *                            Shows, never changes
  *   release()                ends any hold; safe when nothing is held
  *   was(ms)                  the original for ms
  *   zoomToggle(x, y)         fit <-> 1:1 about a point of the page (no point: the middle of the free rect)
  *   fit()                    back to fit
  *   holding                  the kind of the hold in force, or null
- *   settle()                 every view-only value out of the engine at once (before a module reads it)
+ *   settle()                 every view-only value out of the engine at once, and the loupe of «Формат»
+ *                            (before a module reads the engine or lays something over the photo);
+ *                            settle(true) leaves the loupe
+ *   near(fn) -> boolean      the loupe for the strip of «Формат»: true when the photo stands ready, false when
+ *                            it glides there, and fn is called on arrival; far() lets it go 1200 ms later
  *   tag(text | null)         the tag «ПРОБА: …» of the test strip, kept while the strip is open
  * Bus events emitted: 'hidden' { on }, 'view' { zoom }, 'engine' { kind }, 'busy' { on, why } with why
  * 'develop' | 'tween' | 'hold' | 'open' | 'lost'.
@@ -376,7 +389,7 @@
 
   function developStart() {
     developing = null;
-    if (!truth || reduced() || doc.visibilityState !== 'visible') return false;
+    if (!truth || !truth.strength || reduced() || doc.visibilityState !== 'visible') return false;   // an original does not develop
     var p = truth.params;
     developing = truth.film && truth.film.type === 'slide' ? { exposure: p.exposure + 1.0 }
                                                              : { print: p.print + 1.2, grade: p.grade - 0.4 };
@@ -563,7 +576,7 @@
     if (was > 1.001 !== zoomed()) plates();
     if (store) {
       want = zoomed() ? { zoom: v.zoom, cx: v.cx, cy: v.cy, k: fitOf(padNow) } : null;
-      UI.state.setView(want ? { zoom: v.zoom, cx: v.cx, cy: v.cy } : null);
+      if (!loupe) UI.state.setView(want ? { zoom: v.zoom, cx: v.cx, cy: v.cy } : null);
     }
     var on = zoomed();
     if (on) {
@@ -600,26 +613,109 @@
   }
 
   // A zoom that glides: geometric in the zoom, so the picture grows evenly.
-  function zoomTo(x, y, z) {
+  function zoomTo(x, y, z, done) {
     var z0 = engine.getView().zoom;
-    if (!(z0 > 0) || Math.abs(z - z0) < 1e-6) return;
-    tween('zoom', 200, EASE, function (k) { zoomAbout(x, y, z0 * Math.pow(z / z0, k)); });
+    if (!(z0 > 0) || Math.abs(z - z0) < 1e-6) { if (done) done(); return; }
+    tween('zoom', 200, EASE, function (k) { zoomAbout(x, y, z0 * Math.pow(z / z0, k)); }, done);
   }
 
-  function fit() {
-    if (!engine || !zoomed()) return;
+  function fit() { mine(); whole(); }
+
+  function whole(done) {
+    if (!engine || !zoomed()) { if (done) done(); return; }
     var A = centre(), r = engine.imageRect();
     // about the point of the picture that stands in the middle now, so the way back is straight
-    zoomTo(Math.min(Math.max(A.x, r.x), r.x + r.width), Math.min(Math.max(A.y, r.y), r.y + r.height), 1);
+    zoomTo(Math.min(Math.max(A.x, r.x), r.x + r.width), Math.min(Math.max(A.y, r.y), r.y + r.height), 1, done);
+  }
+
+  // The zoom of the double tap: one image pixel per pixel of the screen; a small photo twice its fit.
+  function closeUp() {
+    var z1 = 1 / (fitOf(padNow) * rho());
+    return z1 < 1.25 ? 2 : z1;
+  }
+
+  // ---- «Формат» at 100 % ----
+
+  var LOUPE_MS = 1200;         // how long a discrete change holds it
+  var loupe = null;            // { timer, back, ready }: the photo is enlarged for «Формат»; back: it is on its way
+                               // back; ready: called once when it stands enlarged
+  var formatDrag = false;      // «Формат» is being dragged
+
+  function loupeOn() {
+    if (!engine || !engine.hasSource()) return;
+    if (loupe) {
+      root.clearTimeout(loupe.timer);
+      if (!loupe.back) return;
+      loupe.back = false;
+    } else {
+      if (zoomed()) return;                          // enlarged by the user: nothing moves
+      loupe = { timer: 0, back: false, ready: null };
+    }
+    var A = centre(), l = loupe;
+    zoomTo(A.x, A.y, closeUp(), function () {
+      var fn = l.ready;
+      l.ready = null;
+      if (fn && loupe === l) fn();
+    });
+  }
+
+  // For the strip of «Формат»: true when the photo stands as the strip needs it (enlarged, or as the user
+  // has it); false when it is on its way there, and then fn is called on arrival.
+  function near(fn) {
+    loupeOn();
+    if (!loupe || !anims.some(function (a) { return a.name === 'zoom'; })) return true;
+    loupe.ready = fn;
+    return false;
+  }
+
+  function loupeOff() {
+    if (!loupe || loupe.back) return;
+    root.clearTimeout(loupe.timer);
+    loupe.back = true;
+    var l = loupe;
+    whole(function () { if (loupe === l) loupe = null; });
+  }
+
+  function loupeLater() {
+    if (!loupe || loupe.back) return;
+    root.clearTimeout(loupe.timer);
+    loupe.timer = root.setTimeout(loupeOff, LOUPE_MS);
+  }
+
+  // The user takes the view over: there is no way back to run, and from now on it is the frame's own view.
+  function mine() {
+    if (!loupe) return;
+    root.clearTimeout(loupe.timer);
+    loupe = null;
+    stop('zoom');
+    showZoom(true);
+  }
+
+  // The whole photo at once: something is about to be laid over it, or it is about to go.
+  function loupeDrop() {
+    if (!loupe) return;
+    root.clearTimeout(loupe.timer);
+    stop('zoom');
+    engine.setView({ zoom: 1, cx: 0.5, cy: 0.5 });
+    showZoom(true);
+    loupe = null;
+  }
+
+  // Every change of «Формат» outside a drag: a stop, «−» «+», keys, keypad, wheel, a pick of «Проба», the glide
+  // of a reset.
+  function onFormat(e) {
+    if (!e || e.id !== 'grainSize' || e.cancelled || formatDrag) return;
+    loupeOn();
+    loupeLater();
   }
 
   function zoomToggle(x, y) {
     if (!engine || !engine.hasSource()) return;
     endDevelop();
     if (zoomed()) { fit(); return; }
+    mine();
     var A = centre();
-    var z1 = 1 / (fitOf(padNow) * rho());
-    zoomTo(typeof x === 'number' ? x : A.x, typeof y === 'number' ? y : A.y, z1 < 1.25 ? 2 : z1);
+    zoomTo(typeof x === 'number' ? x : A.x, typeof y === 'number' ? y : A.y, closeUp());
   }
 
   // ---------------------------------------------------------------------------
@@ -684,7 +780,7 @@
     ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
     nPtr++;
     try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer */ }
-    stop('zoom');
+    if (!loupe) stop('zoom');            // the loupe of «Формат» goes on until this turns out to be a zoom or a pan
 
     if (nPtr === 2) {
       // a second pointer ends a hold, drops the tap and starts a pinch
@@ -693,6 +789,7 @@
         if (g.held) endHoldOfPhoto();
       }
       dropTap();
+      mine();
       g = { kind: 'pinch' };
       return;
     }
@@ -741,6 +838,7 @@
         // on a zoomed photo 8 px of travel ends the hold and the gesture goes on as a pan
         if (g.held) endHoldOfPhoto(); else if (!canPan) cancelled();
         g = { kind: canPan ? 'pan' : 'dead' };
+        if (canPan) mine();
         p.x = x; p.y = y;                // the pan starts here: nothing jumps by the threshold
       }
       return;
@@ -795,6 +893,7 @@
     if (e.target !== stageEl || !engine || !engine.hasSource()) return;
     e.preventDefault();
     endDevelop();
+    mine();
     stop('zoom');
     var dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
     zoomAbout(e.clientX, e.clientY, engine.getView().zoom * Math.exp(-0.002 * dy));
@@ -807,13 +906,16 @@
   function onFrame(f) {
     if (!engine || !f) return;
     endDevelop();
+    if (loupe) { root.clearTimeout(loupe.timer); stop('zoom'); loupe = null; }
+    formatDrag = false;
     if (held) { held = null; S.holding = null; showTag(null); busy(false, 'hold'); }
     snapBack();
     // The tray picture of the frame being left, as it was left: the engine still holds its picture and
-    // `truth` its values. (Grain and «Сила» cannot show: the engine draws thumbnails without them.)
+    // `truth` its values. (Grain and «Сила» cannot show: the engine draws thumbnails without them; a photo
+    // that is all original stays one.)
     if (f.prev && truth && currentId === f.prev && engine.hasSource() && !engine.isLost()) {
       try {
-        S.shots[f.prev] = engine.renderThumb({ film: truth.film, paper: truth.paper, size: 96, params: truth.params });
+        S.shots[f.prev] = engine.renderThumb({ film: truth.film, paper: truth.paper, size: 96, params: truth.params, strength: truth.strength ? 1 : 0 });
       } catch (e) { /* the tray keeps its outline */ }
     }
     S.plate(UI.t('stage.opening'));
@@ -950,6 +1052,10 @@
 
   function onDrag(d) {
     if (!engine || !d) return;
+    if (d.id === 'grainSize') {
+      formatDrag = !!d.on;
+      if (d.on) loupeOn(); else loupeOff();
+    }
     if (d.on) {
       dropTap();
       endTimed();
@@ -1110,6 +1216,10 @@
       root.addEventListener('blur', release);
 
       UI.on('value', onValue);
+      UI.on('value', onFormat);
+      // the way back over the bare photo brings the interface, over an enlarged one the whole photo
+      UI.onEscape(function () { if (!hiddenNow) return false; hide(false); return true; }, 5);
+      UI.onEscape(function () { if (!zoomed() || loupe) return false; fit(); return true; }, 4);
       UI.on('look', onLook);
       UI.on('frame', onFrame);
       UI.on('layout', onLayout);
@@ -1117,6 +1227,7 @@
       UI.on('drag', onDrag);
       // io and proba read the engine right after saying so: no hold or «Проявление» may be in it then
       UI.on('busy', function (b) { if (b && b.on && (b.why === 'export' || b.why === 'proba')) settle(); });
+      UI.on('busy', function (b) { if (b && !b.on && b.why === 'proba') loupeLater(); });
       UI.on('commit', histSoon);
       UI.on('pointers', function (p) { if (p && p.n === 0 && histOn()) histSoon(); });
       UI.on('setting', function (s) { if (s && s.key === 'histogram') histSoon(); });
@@ -1147,7 +1258,9 @@
     hide: hide,
     hold: hold,
     release: release,
-    settle: settle,
+    settle: function (keepLoupe) { if (!keepLoupe) loupeDrop(); settle(); },
+    near: near,
+    far: loupeLater,
 
     // For js/proba.js: the tag of the test strip, in the stage's own tag (null takes it away)
     tag: function (text) {
