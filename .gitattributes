@@ -1,0 +1,6 @@
+# Written by the generators in android/tools from the mockup: folded in diffs,
+# left out of the language count.
+android/core/src/main/kotlin/app/darkslide/core/DeckData.kt linguist-generated
+android/core/src/main/kotlin/app/darkslide/core/CatalogueData.kt linguist-generated
+android/film/src/main/assets/film/*.json linguist-generated
+android/core/src/test/resources/model-vectors.json.gz binary

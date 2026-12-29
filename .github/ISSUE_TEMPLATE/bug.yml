@@ -1,0 +1,36 @@
+name: Ошибка
+description: Что-то работает не так
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что делал и что вышло
+      description: По шагам. Что ожидал увидеть?
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Телефон
+      placeholder: Pixel 8
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Версия Android
+      placeholder: "15"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия Darkslide
+      description: Настройки телефона → Приложения → Darkslide, в самом низу.
+      placeholder: "0.7"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Снимок экрана или фото
+      description: Если дело в конкретном фото, приложи его или похожее.

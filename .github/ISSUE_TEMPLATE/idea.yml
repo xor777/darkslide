@@ -1,0 +1,11 @@
+name: Идея
+description: Чего не хватает или что неудобно
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что хочешь сделать с фото
+      description: И где сейчас неудобно.
+    validations:
+      required: true
